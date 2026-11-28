@@ -158,7 +158,7 @@ namespace merutilm::rff2 {
                     return isAbs ? iteration : ptbSettings.maxIteration;
 
                 itt::ptb maxIteration = i == 1 ? ptbSettings.maxIteration
-                                               : data.hnreTarget->longestPeriod() * ptbSettings.autoIterationMultiplier;
+                                               : data.hnreTarget->longestPeriod() * ptbSettings.hnreMaxIterationMultiplier;
                 iteration += hnreIterate(dz, data, dc, maxIteration, i > 1);
 
                 if (i > 1) {
@@ -185,6 +185,7 @@ namespace merutilm::rff2 {
             const float interiorDetectRadius =
                     ptbSettings.interiorDetectRadiusPower == 0 ? 0 : pow(10, -ptbSettings.interiorDetectRadiusPower);
             const double bailout2 = generalSettings.bailout * generalSettings.bailout;
+            const double hnreRadiusThreshold = std::pow(10, -ptbSettings.hnreRadiusThresholdPower);
 
             // basic interior detection
             HNREReferenceView<Num> referenceView = data.hnreTarget->makeReferenceView();
@@ -224,7 +225,7 @@ namespace merutilm::rff2 {
                 dz = dz.try_normalized_value();
 
                 updateDistance(z, prevDistance2, currDistance2);
-                if (currDistance2 < Constants::Fractal::HNRE_Z_RADIUS) {
+                if (currDistance2 < hnreRadiusThreshold) {
                     smallZStore = z;
                     smallDzIterationStore = iteration;
                 }

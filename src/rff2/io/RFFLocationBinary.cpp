@@ -58,7 +58,7 @@ namespace merutilm::rff2 {
         std::string i = im.data();
 
         std::vector<itt::ref> hnrePeriodRequests;
-        if (version < 6) {
+        if (version >= 6) {
             IOUtilities::readAndDecode(in, &len);
             hnrePeriodRequests.resize(len);
             IOUtilities::readAndDecode(in, &hnrePeriodRequests);

@@ -137,6 +137,7 @@ namespace merutilm::rff2 {
         void loadSettingsFromRenderData(Settings &s) const;
 
         RFFResult prepareRenderData(double startTime, const Settings &s);
+
         void loadSnapshot() const;
 
 
@@ -198,6 +199,7 @@ namespace merutilm::rff2 {
         void onResize(VkExtent2D newExtent);
 
         void onQuit();
+
         void resolveRequests();
 
         [[nodiscard]] RFFResult
@@ -208,9 +210,12 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] VideoProgressInfo &getVideoProgressInfo() { return videoProgressInfo; }
 
+        static std::string periodToStatusString(itt::ref period);
 
         auto getFnFindingMBCenter(double startTime);
+
         auto getFnCreatingTable(double startTime);
+
         auto getFnRefCalc(double startTime);
 
     protected:
@@ -464,7 +469,7 @@ namespace merutilm::rff2 {
             if (elapsed > Constants::Status::UI_REFRESH_INTERVAL) {
                 time = rootWindowContext->getWindow()->getTime();
                 setStatusMessage(Constants::Status::RENDER_STATUS,
-                                 std::format("Period : {}", Utilities::formatThousands(p)));
+                                 periodToStatusString(p));
                 setStatusMessage(Constants::Status::TIME_STATUS,
                                  std::format("Time : {}", Utilities::formatTime(time - startTime)));
             }

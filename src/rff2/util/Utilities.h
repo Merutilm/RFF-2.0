@@ -11,9 +11,9 @@
 #include <format>
 #include <sstream>
 #include <stack>
-#include <iomanip>
 
 #include "../settings/Selectable.h"
+#include "../calc/iteration_types.hpp"
 #include "imgui.h"
 #include "vulkan-helper/util/ExecutableUtils.hpp"
 
@@ -95,6 +95,8 @@ namespace merutilm::rff2::Utilities {
         return std::format("{:d} B", size);
     }
 
+
+
     template<typename T>
     std::string formatThousands(T value) {
         if (value == 0) return "0";
@@ -114,5 +116,20 @@ namespace merutilm::rff2::Utilities {
         } while (value != 0);
         assert(p >= buffer.data());
         return std::string(p);
+    }
+
+    inline std::string numToString(const itt::ref num) {
+        if (num >= 1.0e10) {
+            const double exp = std::floor(std::log10(num));
+            const double mantissa = num / std::pow(10.0, exp);
+            return std::format("{:.6f}E{}", mantissa, exp);
+        }else {
+            return formatThousands(num);
+        }
+    }
+    inline std::string logToString(const double log) {
+        const double exp = std::floor(log);
+        const double mantissa = std::pow(10, std::fmod(log, 1));
+        return std::format("{:.6f}E{}", mantissa, exp);
     }
 } // namespace merutilm::rff2::Utilities

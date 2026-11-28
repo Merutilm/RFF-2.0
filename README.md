@@ -14,12 +14,21 @@
 
 - The application is built with the `Vulkan`.
 
-- This program uses `Fast-period-guessing`*(a.k.a. FPG)* which I developed. It automatically generates the `longest period` of the selected location.
+- This program uses `FPG(Fast-period-guessing)` which I developed. It automatically generates the `longest period` of the selected location.
 This value is unmodifiable.
 
-- This program uses an `Multi-Periodic Approximation` algorithm which I developed.
+- This program uses `MPA(Multi-Periodic Approximation)` which I developed.
 It is derived from `BLA` but completely replaces traditional `BLA`, achieving speedups of more than 2 times. \
 To put it simply, it skips to the `Periodic point` directly.
+
+- This program uses `SRPC(Segment-based Recursive Pattern-approximate Compression)` which I developed.
+This algorithm significantly reduces the lookup time for compressed references. 
+Although it is less efficient than zhuoran's existing waypoint-based reference compression,
+it is very fast.
+
+- This program uses `HNRE(Hierarchical Nested Reference Estimation)` which I developed.
+Drawing inspiration from the Nested Minibrot calculation in the `Lavaurs` algorithm. 
+However, the approach is entirely different and can be generalized.
 
 - You can specify a compressor to render even extremely long period using less memory. \
 Of course, the approximation table can also be compressed using this algorithm, and jumps a <u>**HUGE**</u> process! \
@@ -186,6 +195,8 @@ the extension of `info` file is `.rfsm`.
 ## Uses of AI
 - The installer and some shaders have been rewritten based on `AI-generated code`. 
 This accounts for approximately `0.5%` of the total source code.
+
+- `Claude Sonnet 5.5` was used solely to validate and benchmark my `HNRE` algorithm.
 
 - The new algorithm: `STMS` for `Locate Minibrot` was developed by `GPT-6 Astra`. 
 

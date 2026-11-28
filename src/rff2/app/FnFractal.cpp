@@ -175,7 +175,7 @@ namespace merutilm::rff2 {
         ImGui::InputScalar("Auto Iteration Multiplier", ImGuiDataType_U16, &calc.perturb.autoIterationMultiplier);
         ImGuiUtils::HelpMarker("Set auto iteration multiplier. It is disabled when Auto iteration is disabled.");
 
-        if (ImGui::InputFloat("Set Bailout", &calc.general.bailout)) {
+        if (ImGui::InputFloat("Bailout", &calc.general.bailout)) {
             calc.general.bailout = std::clamp(calc.general.bailout, 2.001f, 32767.f);
         }
         ImGuiUtils::HelpMarker("Sets The Bailout radius");
@@ -233,32 +233,64 @@ namespace merutilm::rff2 {
     void FnFractal::hnre(RFF2 &app) {
         ImGuiUtils::BeginSettings("HNRE");
         auto &hnreRequests = app.getSettings().fractal.reference.hnrePeriodRequests;
-        itt::ref lastPeriod = app.getCurrentRenderData() && app.getCurrentRenderData()->getReference()
-                                      ? app.getCurrentRenderData()->getReference()->hnreHighestData().longestPeriod()
-                                      : 1;
+        auto &ptb = app.getSettings().fractal.perturb;
+        auto *ref = app.getCurrentRenderData() ? app.getCurrentRenderData()->getReference() : nullptr;
+        itt::ref lastPeriod = ref ? ref->hnreHighestData().longestPeriod() : 1;
 
         bool addCheck = (lastPeriod > Constants::Fractal::HNRE_MIN_PERIOD);
         if (!addCheck) {
             ImGui::BeginDisabled();
         }
 
-        if (ImGui::Button("Push", ImVec2(-FLT_MIN, 0))) {
+        if (ImGui::Button("Capture Period", ImVec2(-FLT_MIN, 0))) {
             hnreRequests.emplace_back(lastPeriod);
+            app.getRequests().requestRecompute();
         }
         if (!addCheck) {
             ImGui::EndDisabled();
         }
 
+        ImGui::SameLine();
+        const bool removeCheck = ref && ref->hnreCount() < hnreRequests.size() + 1;
+        if (!removeCheck) {
+            ImGui::BeginDisabled();
+        }
+        if (ImGui::Button("Remove Unused Captures", ImVec2(-FLT_MIN, 0))) {
+            while (ref->hnreCount() < hnreRequests.size() + 1) {
+                hnreRequests.pop_back();
+            }
+        }
+        if (!removeCheck) {
+            ImGui::EndDisabled();
+        }
+        ImGuiUtils::HelpMarker("Hierarchical Nested Reference Estimation:\n"
+                               "This feature allows you to quickly perform recursive zooming on a captured period.\n "
+                               "There must be no nearby Minibrots larger than the captured Minibrot. \n"
+                               "Additionally, the zoom location must be within the Minibrot area corresponding to the "
+                               "captured period.\n"
+                               "If you continue zooming outside this area, the image will appear distorted.");
+
+
+        ImGui::InputScalar("HNRE Radius Threshold Power", ImGuiDataType_U8, &ptb.hnreRadiusThresholdPower);
+        ImGuiUtils::HelpMarker(
+                "The exponent for the distance between z and the origin that is allowed for use at lower levels. \n"
+                "A smaller value results in faster processing but reduces image quality.");
+
+        ImGui::InputScalar("HNRE Max Iteration Multiplier", ImGuiDataType_U16, &ptb.hnreMaxIterationMultiplier);
+        ImGuiUtils::HelpMarker("Max Iteration multiplier of each level period. if HNRE radius is too small, \n"
+                               "The iterations has reached its maximum before escaping, \n"
+                               "so the iteration cannot be displayed correctly.");
 
         ImGuiUtils::BeginSmoothScrollableChild("##TxtList", ImVec2(-FLT_MIN, Constants::UI::LIST_HEIGHT));
 
         const int end = std::min(Constants::UI::LIST_ELEMENTS_PER_PAGE, static_cast<int>(hnreRequests.size()));
 
         if (ImGui::BeginTable("##TxtTable", 4)) {
+            itt::ref p = 1;
             for (int i = 0; i < end; ++i) {
                 ImGui::TableNextColumn();
                 ImGui::PushID(i);
-                std::string formatThousand = Utilities::formatThousands(hnreRequests[i]);
+                std::string formatThousand = Utilities::numToString(p *= hnreRequests[i]);
                 ImGui::Text("%s", formatThousand.data());
                 ImGui::SameLine();
 
