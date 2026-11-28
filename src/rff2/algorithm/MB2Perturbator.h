@@ -62,9 +62,9 @@ namespace merutilm::rff2 {
             const auto cos = rff_math::cos(rot);
             const auto sin = rff_math::sin(rot);
 
-            const auto rad2 = s * s * cOffSqr;
+            const auto r2 = s * s * cOffSqr;
             const auto t2 = s * (cOff.re * cos - cOff.im * sin);
-            return rad2 * rad2 < 6 * rad2 + 8 * t2 + 3;
+            return r2 * r2 < 6 * r2 + 8 * t2 + 3;
         }
 
         [[nodiscard]] bool checkInteriorBasic(const complex<Num> &c, const complex<Num> &dc) const {

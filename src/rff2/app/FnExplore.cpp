@@ -58,7 +58,9 @@ namespace merutilm::rff2 {
             ImGui::BeginDisabled();
         if (!frt.reference.reuse && ImGui::Button("Move To Center", ImVec2(-FLT_MIN, 0))) {
             assert(renderData->getReference());
-            frt.reference.center = renderData->getReference()->hnreHighestData().mbNucleus;
+            const int64_t exp10 = Perturbator::logZoomToExp10(frt.general.logZoom);
+            frt.reference.center.set_exp10(exp10);
+            fixed_point_complex::add(frt.reference.center, frt.reference.center, renderData->getReference()->hnreCalcNucleusOffset(exp10));
             app.getRequests().requestRecompute();
         }
         if (disable)

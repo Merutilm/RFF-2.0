@@ -85,7 +85,7 @@ namespace merutilm::rff2 {
         static void refreshInfos(const complex<dex> &fzgAn, const complex<dex> &fpgBn, const fixed_point_complex &dc,
                                  complex<dex> &mbScale, double &aimLogZoom, int64_t &aimExp10, dex &dcd);
 
-        static bool shouldAbort(const ParallelRenderState &state, const std::vector<PartitionStatus> &status);
+        bool shouldAbort();
 
     };
 } // namespace merutilm::rff2

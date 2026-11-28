@@ -35,6 +35,8 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] virtual const HNREDataBase &hnreHighestData() const = 0;
 
+        [[nodiscard]] virtual fixed_point_complex hnreCalcNucleusOffset(int64_t exp10) const = 0;
+
         [[nodiscard]] virtual size_t calcTotalLength() const = 0;
 
         [[nodiscard]] virtual size_t hnreCount() const = 0;
@@ -70,6 +72,18 @@ namespace merutilm::rff2 {
         }
 
         [[nodiscard]] const HNREDataBase &hnreHighestData() const override { return hnreList.back(); }
+
+        [[nodiscard]] fixed_point_complex hnreCalcNucleusOffset(const int64_t exp10) const override {
+            fixed_point_complex off = hnreList.back().mbNucleusOff.create_variant(exp10);
+            auto temps = fixed_point_util::create_temps(exp10);
+            for (size_t i = 0; i < hnreList.size() - 1; ++i) {
+                const complex<dex> transform0 = hnreList[i].dcTransform;
+                fixed_point_complex transform(transform0.re, transform0.im, exp10);
+                fixed_point_complex::div(off, off, transform, temps);
+            }
+            return off;
+        }
+
 
         [[nodiscard]] size_t hnreCount() const override { return hnreList.size(); }
 

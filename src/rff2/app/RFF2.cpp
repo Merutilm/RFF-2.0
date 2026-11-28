@@ -186,8 +186,8 @@ namespace merutilm::rff2 {
                                                                         "-0.85", "0", Perturbator::logZoomToExp10(2)),
                                                                 .useParallelRefCalculation = false,
                                                                 .sync = ClcSyncPresets::Fast().genRefSync(),
-                                                                .compression = {.minCompressSize = 1000,
-                                                                                .compressionThresholdPower = 6},
+                                                                .compression = {.minCompressSize = 0,
+                                                                                .compressionThresholdPower = 0},
                                                                 .reuse = false,
                                                                 .useFixedPrecision = false,
                                                                 .partitionSize = 512,
@@ -992,7 +992,7 @@ namespace merutilm::rff2 {
         setStatusMessage(Constants::Status::PERIOD_STATUS, periodToStatusString(period));
 
         setTooltipMessage(Constants::Status::PERIOD_STATUS,
-                          std::format("Reference Size : {}\nMP-Approx Size : {}", Utilities::formatThousands(refLength),
+                          std::format("Period : {}\nReference Size : {}\nMP-Approx Size : {}", Utilities::formatThousands(period), Utilities::formatThousands(refLength),
                                       Utilities::formatThousands(mpaLen)));
         if (state.interruptRequested())
             return RFFResult::TERMINATED;
@@ -1116,8 +1116,13 @@ namespace merutilm::rff2 {
 
         const auto floatDat = dynamic_cast<FloatMB2RenderData *>(renderData.get());
         const auto fexDat = dynamic_cast<FexMB2RenderData *>(renderData.get());
-        if ((floatDat || fexDat) && s.render.computeShader.use && renderData->getReference() &&
-            renderData->getReference()->hnreCount() == 1) {
+        if ((floatDat || fexDat) && s.render.computeShader.use && renderData->getReference()) {
+            if (renderData->getReference()->hnreCount() > 1) {
+                Utilities::updateNotice("\"Compute shader\" feature in HNRE reference");
+                return false;
+            }
+
+
             renderer->rg0->iterationPalette->setPerturbationMainIterator(PerturbationMainIterator::GPU);
             if (floatDat) {
                 fillIterationComputeShader<float, fex>(startTime, s);

@@ -15,9 +15,10 @@ namespace merutilm::rff2 {
         fixed_point_complex mbNucleus{};
         fixed_point_complex mbNucleusOff{};
         std::vector<itt::ref> generatedPeriods;
+
         complex<dex> dcTransform;
         complex<dex> dzTransform;
-        fixed_point_complex transformedC{};
+        fixed_point_complex nextCInput{};
 
 
         HNREDataBase() = default;
@@ -47,7 +48,8 @@ namespace merutilm::rff2 {
 
             mbNucleusOff.set_exp10(exp10);
             mbNucleus.set_exp10(exp10);
-            transformedC.set_exp10(exp10);
+
+            nextCInput.set_exp10(exp10);
             fzgAn.set_exp10(exp10);
             z.set_exp10(exp10);
             c.set_exp10(exp10);
@@ -57,12 +59,13 @@ namespace merutilm::rff2 {
             }
 
             auto fzgAn0 = static_cast<complex<dex>>(fzgAn);
+
             dcTransform = fzgAn0 * fpgBn;
             dzTransform = fzgAn0;
 
             ReferenceUtils::calcCenterOffset(mbNucleusOff, z, fixed_point_complex(fpgBn.re, fpgBn.im, exp10), temps);
 
-            fixed_point_complex::mul(transformedC, fzgAn, z, temps);
+            fixed_point_complex::mul(nextCInput, fzgAn, z, temps);
             fixed_point_complex::add(mbNucleus, c, mbNucleusOff);
             scale = Num(std::max(transformedDcMax, estimateDcMaxScale()));
         }

@@ -154,7 +154,6 @@ namespace merutilm::rff2 {
             return out << obj.to_string();
         }
 
-        [[nodiscard]] static std::array<fixed_point_decimal, fixed_point_util::TEMPS_COUNT> create_temps(int64_t exp10);
     };
 
 

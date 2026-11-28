@@ -231,7 +231,7 @@ namespace merutilm::rff2 {
         ImGui::Checkbox("Absolute Iteration Mode", &app.getSettings().fractal.perturb.absoluteIterationMode);
     }
     void FnFractal::hnre(RFF2 &app) {
-        ImGuiUtils::BeginSettings("HNRE");
+        ImGuiUtils::BeginSettings("HNRE (Experimental)");
         auto &hnreRequests = app.getSettings().fractal.reference.hnrePeriodRequests;
         auto &ptb = app.getSettings().fractal.perturb;
         auto *ref = app.getCurrentRenderData() ? app.getCurrentRenderData()->getReference() : nullptr;
@@ -250,7 +250,7 @@ namespace merutilm::rff2 {
             ImGui::EndDisabled();
         }
 
-        ImGui::SameLine();
+        // ImGui::SameLine();"
         const bool removeCheck = ref && ref->hnreCount() < hnreRequests.size() + 1;
         if (!removeCheck) {
             ImGui::BeginDisabled();

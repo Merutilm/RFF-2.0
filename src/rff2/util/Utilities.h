@@ -7,6 +7,7 @@
 #include <cmath>
 #include <filesystem>
 #include <string>
+#include <vulkan-helper/base/logger.hpp>
 
 #include <format>
 #include <sstream>
@@ -132,4 +133,10 @@ namespace merutilm::rff2::Utilities {
         const double mantissa = std::pow(10, std::fmod(log, 1));
         return std::format("{:.6f}E{}", mantissa, exp);
     }
+
+
+    inline void updateNotice(const char *str) {
+        vkh::logger::log_err("{} is currently unavailable. Please wait for the next update :(", str);
+    }
+
 } // namespace merutilm::rff2::Utilities

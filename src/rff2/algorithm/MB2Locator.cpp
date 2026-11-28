@@ -140,6 +140,8 @@ namespace merutilm::rff2 {
         prevCenter = currCenter;
         fixed_point_complex::add(temp, t, checkpoints.back().z);
         ReferenceUtils::calcCenterOffset(dc, temp, u, threadTempCaches[0].temps);
+        // TODO dc transform for HNRE feature
+
         fixed_point_complex::add(currCenter, currCenter, dc);
     }
 
@@ -309,7 +311,7 @@ namespace merutilm::rff2 {
         dcd = static_cast<complex<dex>>(dc).max();
     }
 
-    bool MB2Locator::shouldAbort(const ParallelRenderState &state, const std::vector<PartitionStatus> &status) {
+    bool MB2Locator::shouldAbort() {
         if (state.interruptRequested()) {
             return true;
         }
@@ -318,6 +320,12 @@ namespace merutilm::rff2 {
     }
 
     std::optional<MB2LocateResult> MB2Locator::locate() {
+
+        // TODO remove me
+        if (reference.hnreCount() > 1) {
+            Utilities::updateNotice("\"Locate Minibrot\" feature in HNRE reference");
+            return std::nullopt;
+        }
 
         const int64_t refExp10 = Perturbator::logZoomToExp10(reference.generalSettings.logZoom);
         double aimLogZoom = reference.generalSettings.logZoom * 2;
@@ -375,7 +383,7 @@ namespace merutilm::rff2 {
 
             prepareApproxAmplitudes();
             solvePartitionsParallel(aimExp10, dcCurrExp10);
-            if (shouldAbort(state, status))
+            if (shouldAbort())
                 return std::nullopt;
             setExp10(dc, tt, ut, aimExp10);
             calculateAmplitudes(fzgAn, fpgBn, tt, ut);
