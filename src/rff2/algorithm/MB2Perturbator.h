@@ -74,26 +74,33 @@ namespace merutilm::rff2 {
         static void perturbationStep(HNREReferenceView<Num> &view, complex<Num> &dz, const complex<Num> &dc,
                                      itt::ptb &iteration, itt::ref &refIteration);
 
+        template<bool AbsIterationMode>
         double computeLogIterationInternal(const complex<dex> &dc) const noexcept;
 
+        template<bool AbsIterationMode>
         double hnreComputeLogIterationInternal(complex<dex> dc) const noexcept;
 
-        double iterate(const complex<dex> &dc) const noexcept;
-
+        void iterate(const complex<dex> &dc, double &accIteration, itt::ptb &absIteration) const noexcept;
 
         template<bool SmallDzRequired>
         void hnreIterate(complex<Num> &dz, const HNREMPAData<Num> &data, const complex<dex> &dc, dex &accIteration,
                          const itt::ptb hnreMaxIteration, itt::ptb &absIteration) const noexcept;
-
-
     };
 
     template<Number Num>
     double MB2Perturbator<Num>::compute(const complex<dex> dc) const noexcept {
         if (table.hnreList.size() == 1) {
-            return computeLogIterationInternal(dc);
+            if (ptbSettings.absoluteIterationMode) {
+                return computeLogIterationInternal<true>(dc);
+            } else {
+                return computeLogIterationInternal<false>(dc);
+            }
         } else {
-            return hnreComputeLogIterationInternal(dc);
+            if (ptbSettings.absoluteIterationMode) {
+                return hnreComputeLogIterationInternal<true>(dc);
+            } else {
+                return hnreComputeLogIterationInternal<false>(dc);
+            }
         }
     }
 
@@ -201,15 +208,21 @@ namespace merutilm::rff2 {
 
 
     template<Number Num>
+    template<bool AbsIterationMode>
     double MB2Perturbator<Num>::computeLogIterationInternal(const complex<dex> &dc) const noexcept {
-        const double iteration = iterate(dc);
-        if (!ptbSettings.absoluteIterationMode && iteration >= maxIteration0)
-            return ptbSettings.logMaxIteration;
-        return rff_math::log10(iteration);
+        double iteration = 0;
+        itt::ptb absIteration = 0;
+        iterate(dc, iteration, absIteration);
+        if constexpr (AbsIterationMode) {
+            return rff_math::log10(iteration);
+        } else {
+            return iteration >= maxIteration0 ? ptbSettings.logMaxIteration : iteration;
+        }
     }
 
 
     template<Number Num>
+    template<bool AbsIterationMode>
     double MB2Perturbator<Num>::hnreComputeLogIterationInternal(complex<dex> dc) const noexcept {
         complex<Num> dz = complex<Num>::ZERO;
         itt::ptb absIteration = 0;
@@ -220,17 +233,19 @@ namespace merutilm::rff2 {
         for (size_t i = table.hnreList.size(); i > 0; --i) {
             const HNREMPAData<Num> &data = table.hnreList[i - 1];
 
-            iteration *= dex(data.hnreTarget->longestPeriod());
+            iteration *= static_cast<double>(data.hnreTarget->longestPeriod());
 
             if (iteration >= maxIteration)
-                return ptbSettings.absoluteIterationMode ? rff_math::log10(dex(absIteration)) : ptbSettings.logMaxIteration;
+                return AbsIterationMode ? rff_math::log10(static_cast<double>(absIteration))
+                                        : ptbSettings.logMaxIteration;
 
 
-            if (iteration + data.hnreTarget->mergedPeriod * dex(ptbSettings.hnreMaxIterationMultiplier) == iteration) {
+            if (iteration + data.hnreTarget->mergedPeriod * ptbSettings.hnreMaxIterationMultiplier == iteration) {
                 for (int j = i - 1; j > 0; --j) {
                     iteration *= dex(table.hnreList[j - 1].hnreTarget->longestPeriod());
                 }
-                return ptbSettings.absoluteIterationMode ? rff_math::log10(dex(absIteration)) : rff_math::log10(iteration); // precision cutting. no longer available
+                return AbsIterationMode ? rff_math::log10(static_cast<double>(absIteration))
+                                        : rff_math::log10(iteration); // precision cutting. no longer available
             }
 
             const itt::ptb hnreMaxIteration = data.hnreTarget->longestPeriod() * ptbSettings.hnreMaxIterationMultiplier;
@@ -248,16 +263,19 @@ namespace merutilm::rff2 {
                 dc /= table.hnreList[i - 2].hnreTarget->dcTransform;
             }
         }
-        if (!ptbSettings.absoluteIterationMode && iteration >= maxIteration)
-            return ptbSettings.logMaxIteration;
-        return rff_math::log10(ptbSettings.absoluteIterationMode ? dex(absIteration) : iteration);
+        if constexpr (AbsIterationMode) {
+            return rff_math::log10(static_cast<double>(absIteration));
+        } else {
+            return iteration >= maxIteration ? ptbSettings.logMaxIteration : rff_math::log10(iteration);
+        }
     }
 
 
     template<Number Num>
-    double MB2Perturbator<Num>::iterate(const complex<dex> &dc) const noexcept {
+    void MB2Perturbator<Num>::iterate(const complex<dex> &dc, double &accIteration,
+                                      itt::ptb &absIteration) const noexcept {
         if (state.interruptRequested())
-            return 0.0;
+            return;
 
         // field reference
         const HNREMPAData<Num> &data = table.hnreList[0];
@@ -271,8 +289,11 @@ namespace merutilm::rff2 {
         if (data.buffer)
             mpaView.emplace(data.makeMPAView());
         referenceView.next();
+
+
         if (checkInteriorBasic(referenceView.get() + dc0, dc0)) {
-            return maxIteration0;
+            accIteration = maxIteration0;
+            return;
         }
         referenceView.reset();
 
@@ -288,7 +309,6 @@ namespace merutilm::rff2 {
 
         // start!!
         complex<Num> dz = complex<Num>::ZERO;
-        itt::ptb absIteration = 0;
 
         for (; currDistance2 <= bailout2 && iteration < maxIteration0; ++absIteration) {
 
@@ -298,7 +318,8 @@ namespace merutilm::rff2 {
             const complex<Num> z = referenceView.get() + dz;
             if (tryRebase(referenceView, z, dz, refIteration, maxRefIteration) &&
                 checkInteriorAndApply(dz, scale, interiorDetectRadius, pdz, pdzIndex)) {
-                return ptbSettings.absoluteIterationMode ? absIteration : maxIteration0;
+                accIteration = maxIteration0;
+                return;
             }
 
             dz = dz.try_normalized_value();
@@ -310,7 +331,7 @@ namespace merutilm::rff2 {
 
             if ((absIteration - 1) % Constants::Fractal::HOTPATH_INTERRUPT_CHECK_INTERVAL == 0 &&
                 state.interruptRequested())
-                return 0.0;
+                return;
         }
 
         // refine the result
@@ -320,7 +341,7 @@ namespace merutilm::rff2 {
                                    ? FrtDecimalizeIterationMethodUtil::getExteriorDoubleValueIterationRatio(
                                              prevDistance, currDistance, generalSettings.bailout)
                                    : 0;
-        return iteration + inc;
+        accIteration = iteration + inc;
     }
     template<Number Num>
     template<bool SmallDzRequired>

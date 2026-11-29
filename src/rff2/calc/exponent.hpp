@@ -241,11 +241,19 @@ namespace merutilm::rff2 {
             return exponent{a.exp2 - b.exp2, a.mantissa / b.mantissa};
         }
 
+        friend exponent &operator+=(exponent &a, const Mantissa b) { return a = a + b; }
+
         friend exponent &operator+=(exponent &a, const exponent b) { return a = a + b; }
+
+        friend exponent &operator-=(exponent &a, const Mantissa b) { return a = a - b; }
 
         friend exponent &operator-=(exponent &a, const exponent b) { return a = a - b; }
 
+        friend exponent &operator*=(exponent &a, const Mantissa b) { return a = a * b; }
+
         friend exponent &operator*=(exponent &a, const exponent b) { return a = a * b; }
+
+        friend exponent &operator/=(exponent &a, const Mantissa b) { return a = a / b; }
 
         friend exponent &operator/=(exponent &a, const exponent b) { return a = a / b; }
 
