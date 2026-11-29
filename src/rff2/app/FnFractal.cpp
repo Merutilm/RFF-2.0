@@ -163,7 +163,8 @@ namespace merutilm::rff2 {
 
         auto &calc = app.getSettings().fractal;
         ImGui::InputDouble("Log Max Iteration", &calc.perturbation.logMaxIteration);
-        ImGuiUtils::HelpMarker("Set the logarithm of maximum iteration. It is disabled when Auto iteration is enabled.");
+        ImGuiUtils::HelpMarker(
+                "Set the logarithm of maximum iteration. It is disabled when Auto iteration is enabled.");
 
 
         ImGui::InputScalar("Auto Iteration Multiplier", ImGuiDataType_U16, &calc.perturbation.autoIterationMultiplier);
@@ -175,7 +176,8 @@ namespace merutilm::rff2 {
         ImGuiUtils::HelpMarker("Sets The Bailout radius");
 
 
-        ImGui::InputScalar("Interior Detection Threshold", ImGuiDataType_U8, &calc.perturbation.interiorDetectRadiusPower);
+        ImGui::InputScalar("Interior Detection Threshold", ImGuiDataType_U8,
+                           &calc.perturbation.interiorDetectRadiusPower);
         ImGuiUtils::HelpMarker("Set the interior detection threshold. It calculates the distance between the "
                                "previous and current z at the periodic point.\n"
                                "if the distance is smaller than \"10^-value\", this pixel is set to interior and "
@@ -279,21 +281,16 @@ namespace merutilm::rff2 {
 
         const int end = std::min(Constants::UI::LIST_ELEMENTS_PER_PAGE, static_cast<int>(hnreRequests.size()));
 
-        if (ImGui::BeginTable("##TxtTable", 4)) {
-            dex p(1);
-            for (int i = 0; i < end; ++i) {
-                ImGui::TableNextColumn();
-                ImGui::PushID(i);
-                std::string formatThousand = Utilities::numToString(p *= dex(hnreRequests[i]));
-                p.try_normalize();
-                ImGui::BeginDisabled();
-                ImGui::Button(formatThousand.data());
-                ImGui::EndDisabled();
-                ImGui::SameLine();
 
-                ImGui::PopID();
-            }
-            ImGui::EndTable();
+        dex p(1);
+        for (int i = 0; i < end; ++i) {
+            if ((i & 3) != 0)
+                ImGui::SameLine();
+            std::string formatThousand = Utilities::numToString(p *= dex(hnreRequests[i]));
+            p.try_normalize();
+            ImGui::BeginDisabled();
+            ImGui::Button(formatThousand.data());
+            ImGui::EndDisabled();
         }
 
         ImGui::EndChild();
