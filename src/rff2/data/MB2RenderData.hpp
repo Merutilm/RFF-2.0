@@ -129,7 +129,7 @@ namespace merutilm::rff2 {
         if (ptbSettings.autoMaxIteration) {
             ptbSettings.logMaxIteration =
                     std::max(ptbSettings.logMaxIteration,
-                             rff_math::log10(reference->calcPeriod() * dex(ptbSettings.autoIterationMultiplier)));
+                             rff_math::log10(reference->hnreMergedPeriod() * dex(ptbSettings.autoIterationMultiplier)));
         }
     }
 

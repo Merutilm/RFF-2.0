@@ -220,17 +220,17 @@ namespace merutilm::rff2 {
         for (size_t i = table.hnreList.size(); i > 0; --i) {
             const HNREMPAData<Num> &data = table.hnreList[i - 1];
 
-            if (!ptbSettings.absoluteIterationMode)
-                iteration *= dex(data.hnreTarget->longestPeriod());
+            iteration *= dex(data.hnreTarget->longestPeriod());
 
             if (iteration >= maxIteration)
-                return ptbSettings.absoluteIterationMode ? rff_math::log10(iteration) : ptbSettings.logMaxIteration;
+                return ptbSettings.absoluteIterationMode ? rff_math::log10(dex(absIteration)) : ptbSettings.logMaxIteration;
 
-            const itt::ptb hnreMaxIteration = data.hnreTarget->longestPeriod() * ptbSettings.hnreMaxIterationMultiplier;
 
-            if (iteration + dex(hnreMaxIteration) == iteration) {
+            if (iteration + data.hnreTarget->mergedPeriod * dex(ptbSettings.hnreMaxIterationMultiplier) == iteration) {
                 return rff_math::log10(iteration); // precision cutting. no longer available
             }
+
+            const itt::ptb hnreMaxIteration = data.hnreTarget->longestPeriod() * ptbSettings.hnreMaxIterationMultiplier;
             if (i > 1) {
                 hnreIterate<true>(dz, data, dc, iteration, hnreMaxIteration, absIteration);
             } else {
@@ -247,7 +247,7 @@ namespace merutilm::rff2 {
         }
         if (!ptbSettings.absoluteIterationMode && iteration >= maxIteration)
             return ptbSettings.logMaxIteration;
-        return rff_math::log10(iteration);
+        return rff_math::log10(ptbSettings.absoluteIterationMode ? dex(absIteration) : iteration);
     }
 
 

@@ -996,7 +996,7 @@ namespace merutilm::rff2 {
         const ReferenceDataBase &reference = *renderData->getReference();
         const size_t refLength = reference.calcTotalLength();
         const size_t mpaLen = approxTableCache ? approxTableCache->mpaTable.sizeUsed : 0;
-        const dex period = reference.calcPeriod();
+        const dex period = reference.hnreMergedPeriod();
 
         setStatusMessage(Constants::Status::PERIOD_STATUS, periodToStatusString(period));
 

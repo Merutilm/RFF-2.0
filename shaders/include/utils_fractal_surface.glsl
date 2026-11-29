@@ -1,6 +1,7 @@
 #include <desc_fractal_surface.glsl>
 #include <desc_iteration.glsl>
 #include <desc_time.glsl>
+#include <common.glsl>
 #include <utils_iteration.glsl>
 
 #ifndef UTILS_FRACTAL_SURFACE_INCLUDE
@@ -20,8 +21,8 @@ vec3 get_normal(
     double ru = get_log_iteration(iter_coord, ivec2(1, 1));
     float multiplier = float(iteration_info_settings.extent.x) / 1280.0 * m;
 
-    float dzDx = float((rd + 2.0 * r + ru) - (ld + 2.0 * l + lu)) * multiplier;
-    float dzDy = float((lu + 2.0 * u + ru) - (ld + 2.0 * d + rd)) * multiplier;
+    float dzDx = clamp(float(exp10(rd + 2.0 * r + ru) - exp10(ld + 2.0 * l + lu)) * multiplier, -1e20, 1e20);
+    float dzDy = clamp(float(exp10(lu + 2.0 * u + ru) - exp10(ld + 2.0 * d + rd)) * multiplier, -1e20, 1e20);
 
     vec2 uv = vec2(iter_coord) / vec2(iteration_info_settings.extent) + surface_settings.wave_offset;
     float t = float(time_settings.time);

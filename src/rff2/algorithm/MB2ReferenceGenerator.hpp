@@ -94,8 +94,8 @@ namespace merutilm::rff2 {
         std::unique_ptr<ReferenceData<Num>> extract() &&;
 
     private:
-
-        [[nodiscard]] RFFResult generateHNRE(itt::ref periodMultiplier, size_t initialCapacity, itt::ref periodLimit);
+        [[nodiscard]] RFFResult generateHNRE(itt::ref periodMultiplier, size_t initialCapacity, itt::ref periodLimit,
+                                             dex &mergedPeriod);
 
         void resetAnBn();
 
@@ -119,8 +119,8 @@ namespace merutilm::rff2 {
             const FrtReferenceSettings &refSettings, const int32_t exp10, const size_t highestHNRERefInitialCapacity,
             const dex dcMax, std::vector<itt::ref> requestedHNREPeriods, FnRefCalc &&fnRefCalc) :
         state(state), generalSettings(generalSettings), refSettings(refSettings), exp10(exp10),
-        highestHNRERefInitialCapacity(highestHNRERefInitialCapacity), hnrePeriodRequests(std::move(requestedHNREPeriods)),
-        fnRefCalc(std::move(fnRefCalc)), transformedDcMax(dcMax) {}
+        highestHNRERefInitialCapacity(highestHNRERefInitialCapacity),
+        hnrePeriodRequests(std::move(requestedHNREPeriods)), fnRefCalc(std::move(fnRefCalc)), transformedDcMax(dcMax) {}
 
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
@@ -149,7 +149,8 @@ namespace merutilm::rff2 {
             z.set_exp10(currentExp10);
             c = cTrans;
             c.set_exp10(currentExp10);
-             if (!hnrePeriodRequests.empty()) fzgAnArb.set_exp10(currentExp10);
+            if (!hnrePeriodRequests.empty())
+                fzgAnArb.set_exp10(currentExp10);
             for (auto &temp: temps) {
                 temp.set_exp10(currentExp10, false);
             }
@@ -245,25 +246,29 @@ namespace merutilm::rff2 {
         itt::ref periodMultiplier = 1;
         cOrig = refSettings.center.create_variant(exp10);
         cTrans = cOrig;
-        for (const itt::ref hnrePeriod : hnrePeriodRequests) {
-            if (RFFResult result; (result = generateHNRE(periodMultiplier, hnrePeriod, hnrePeriod)) != RFFResult::SUCCESS) {
+        dex mergedPeriod = dex::ONE;
+        for (const itt::ref hnrePeriod: hnrePeriodRequests) {
+            if (RFFResult result;
+                (result = generateHNRE(periodMultiplier, hnrePeriod, hnrePeriod, mergedPeriod)) != RFFResult::SUCCESS) {
                 return result;
             }
             periodMultiplier *= hnrePeriod;
 
-            if (hnreList.back().longestPeriod() < hnrePeriod) return RFFResult::SUCCESS;
+            if (hnreList.back().longestPeriod() < hnrePeriod)
+                return RFFResult::SUCCESS;
 
             transformedDcMax *= hnreList.back().dcTransform.norm();
             transformedDcMax.try_normalize();
             cTrans = hnreList.back().nextCInput;
         }
-        return generateHNRE(periodMultiplier, highestHNRERefInitialCapacity, 0);
+        return generateHNRE(periodMultiplier, highestHNRERefInitialCapacity, 0, mergedPeriod);
     }
 
 
-
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
-    RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::generateHNRE(const itt::ref periodMultiplier, size_t initialCapacity, const itt::ref periodLimit) {
+    RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::generateHNRE(const itt::ref periodMultiplier,
+                                                                  size_t initialCapacity, const itt::ref periodLimit,
+                                                                  dex &mergedPeriod) {
         if (state.interruptRequested()) {
             return RFFResult::TERMINATED;
         }
@@ -316,9 +321,10 @@ namespace merutilm::rff2 {
         periodArray.push_back(refIteration);
         checkpoints.emplace_back(z, refIteration, static_cast<complex<dex>>(fzgAnPartition));
         tryOverwriteApproximatedDerivatives();
-        hnreList.emplace_back(std::move(processor).finish(), z, cTrans, fzgAnArb,
-                              static_cast<complex<dex>>(fpgBn), transformedDcMax, exp10, temps, std::move(periodArray));
 
+        hnreList.emplace_back(std::move(processor).finish(), z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn),
+                              transformedDcMax, exp10, temps, std::move(periodArray),
+                              mergedPeriod *= dex(refIteration));
 
         return RFFResult::SUCCESS;
     }

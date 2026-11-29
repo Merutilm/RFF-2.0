@@ -31,7 +31,7 @@ namespace merutilm::rff2 {
 
         virtual ~ReferenceDataBase() = default;
 
-        [[nodiscard]] virtual dex calcPeriod() const = 0;
+        [[nodiscard]] virtual dex hnreMergedPeriod() const = 0;
 
         [[nodiscard]] virtual const HNREDataBase &hnreHighestData() const = 0;
 
@@ -63,13 +63,8 @@ namespace merutilm::rff2 {
             return length;
         }
 
-        [[nodiscard]] dex calcPeriod() const override {
-            dex period(1);
-            for (auto &hnreData: hnreList) {
-                period *= dex(hnreData.generatedPeriods.back());
-                period.try_normalize();
-            }
-            return period;
+        [[nodiscard]] dex hnreMergedPeriod() const override {
+            return hnreList.back().mergedPeriod;
         }
 
         [[nodiscard]] const HNREDataBase &hnreHighestData() const override { return hnreList.back(); }

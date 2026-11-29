@@ -16,6 +16,8 @@ namespace merutilm::rff2 {
         fixed_point_complex mbNucleusOff{};
         std::vector<itt::ref> generatedPeriods;
 
+        dex mergedPeriod;
+
         complex<dex> dcTransform;
         complex<dex> dzTransform;
         fixed_point_complex nextCInput{};
@@ -23,12 +25,12 @@ namespace merutilm::rff2 {
 
         HNREDataBase() = default;
 
-        virtual ~HNREDataBase() = default;
+        explicit HNREDataBase(std::vector<itt::ref> &&generatedPeriods, const dex mergedPeriod) :
+            generatedPeriods(std::move(generatedPeriods)), mergedPeriod(mergedPeriod) {}
 
-        explicit HNREDataBase(std::vector<itt::ref> &&generatedPeriods) :
-            generatedPeriods(std::move(generatedPeriods)) {}
-
-        virtual itt::ref longestPeriod() const = 0;
+        itt::ref longestPeriod() const {
+            return generatedPeriods.back();
+        }
     };
 
     // HNRE (Hierarchical Nested Reference Estimation) Info
@@ -43,8 +45,8 @@ namespace merutilm::rff2 {
                                    fixed_point_complex &c, fixed_point_complex &fzgAn, const complex<dex> &fpgBn,
                                    const dex transformedDcMax, const int64_t exp10,
                                    std::array<fixed_point_decimal, fixed_point_util::TEMPS_COUNT> &temps,
-                                   std::vector<itt::ref> &&generatedPeriods) :
-            HNREDataBase(std::move(generatedPeriods)), SRPCData<itt::ref, complex<Num>>(std::move(data)) {
+                                   std::vector<itt::ref> &&generatedPeriods, const dex mergedPeriod) :
+            HNREDataBase(std::move(generatedPeriods), mergedPeriod), SRPCData<itt::ref, complex<Num>>(std::move(data)) {
 
             mbNucleusOff.set_exp10(exp10);
             mbNucleus.set_exp10(exp10);
@@ -76,9 +78,6 @@ namespace merutilm::rff2 {
         [[nodiscard]] const ReferenceCompressor &getCompressor() const {
             return SRPCData<itt::ref, complex<Num>>::compressor;
         }
-
-        [[nodiscard]] itt::ref longestPeriod() const override { return generatedPeriods.back(); }
-
 
         [[nodiscard]] HNREReferenceView<Num> makeReferenceView() const;
 

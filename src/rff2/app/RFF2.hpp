@@ -177,7 +177,7 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] RFFDynamicMapBinary generateMap() const {
             return RFFDynamicMapBinary{renderData->fractalSettings.general.logZoom,
-                                       renderData->getReference()->calcPeriod(),
+                                       renderData->getReference()->hnreMergedPeriod(),
                                        renderData->fractalSettings.perturbation.logMaxIteration,
                                        renderer->visibleIterationBufferData->getData(),
                                        renderer->visibleIterationBufferData->getWidth(),
