@@ -227,7 +227,10 @@ namespace merutilm::rff2 {
 
 
             if (iteration + data.hnreTarget->mergedPeriod * dex(ptbSettings.hnreMaxIterationMultiplier) == iteration) {
-                return rff_math::log10(iteration); // precision cutting. no longer available
+                for (int j = i - 1; j > 0; --j) {
+                    iteration *= dex(table.hnreList[j - 1].hnreTarget->longestPeriod());
+                }
+                return ptbSettings.absoluteIterationMode ? rff_math::log10(dex(absIteration)) : rff_math::log10(iteration); // precision cutting. no longer available
             }
 
             const itt::ptb hnreMaxIteration = data.hnreTarget->longestPeriod() * ptbSettings.hnreMaxIterationMultiplier;

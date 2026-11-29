@@ -259,6 +259,7 @@ namespace merutilm::rff2 {
 
             transformedDcMax *= hnreList.back().dcTransform.norm();
             transformedDcMax.try_normalize();
+            mergedPeriod.try_normalize();
             cTrans = hnreList.back().nextCInput;
         }
         return generateHNRE(periodMultiplier, highestHNRERefInitialCapacity, 0, mergedPeriod);

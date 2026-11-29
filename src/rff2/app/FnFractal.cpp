@@ -233,7 +233,7 @@ namespace merutilm::rff2 {
         auto *ref = app.getCurrentRenderData() ? app.getCurrentRenderData()->getReference() : nullptr;
         itt::ref lastPeriod = ref ? ref->hnreHighestData().longestPeriod() : 1;
 
-        bool addCheck = (lastPeriod > Constants::Fractal::HNRE_MIN_PERIOD);
+        bool addCheck = lastPeriod > Constants::Fractal::HNRE_MIN_PERIOD && ref->hnreCount() == hnreRequests.size() + 1;
         if (!addCheck) {
             ImGui::BeginDisabled();
         }
@@ -246,7 +246,6 @@ namespace merutilm::rff2 {
             ImGui::EndDisabled();
         }
 
-        // ImGui::SameLine();"
         const bool removeCheck = ref && ref->hnreCount() < hnreRequests.size() + 1;
         if (!removeCheck) {
             ImGui::BeginDisabled();
