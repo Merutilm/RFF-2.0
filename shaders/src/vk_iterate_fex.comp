@@ -84,13 +84,15 @@ void main() {
 
     uint64_t iteration = batch_data.staging_values[index].iteration;
     uint64_t ref_iteration = batch_data.staging_values[index].ref_iteration;
+    uint64_t max_iteration = uint64_t(exp10(render_meta.log_max_iteration));
+
     FexComplex dc = fex_complex_add(offset_conversion(pixel, extent), render_meta.offset);
     float prev_distance2 = 0;
     float curr_distance2 = batch_data.staging_values[index].distance2;
     uint batch_iteration = 0;
     uint batch_size = batch_info.batch_size;
 
-    while (iteration < render_meta.log_max_iteration && batch_iteration < batch_size)
+    while (iteration < max_iteration && batch_iteration < batch_size)
     {
         if (ignore_mpa == 0 && mp_table_info.len != 0) {
             FexPA pa = lookup(ref_iteration, dz);
@@ -100,7 +102,7 @@ void main() {
                 ref_iteration += pa.skip;
                 ++batch_iteration;
 
-                if (iteration >= render_meta.log_max_iteration) {
+                if (iteration >= max_iteration) {
                     break;
                 }
             }
@@ -140,7 +142,7 @@ void main() {
 
     }
 
-    if (iteration >= render_meta.log_max_iteration) {
+    if (iteration >= max_iteration) {
         iteration_settings.log_iterations[index] = render_meta.log_max_iteration;
         batch_result_data.completed[index] = 1;
         return;

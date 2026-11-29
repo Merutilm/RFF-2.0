@@ -28,7 +28,6 @@ layout (std430, set = DESC_RENDER_META, binding = 0) readonly buffer RenderMeta 
 
 layout (set = DESC_RENDER_META, binding = 1) uniform MPTableInfo {
     uint64_t len;
-    uint selection_method;
 } mp_table_info;
 
 layout (std430, set = DESC_RENDER_META, binding = 2) readonly buffer MPTableData {

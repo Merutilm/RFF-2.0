@@ -177,11 +177,11 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] RFFDynamicMapBinary generateMap() const {
             return RFFDynamicMapBinary{renderData->fractalSettings.general.logZoom,
-                    renderData->getReference()->calcPeriod(),
-                    renderData->fractalSettings.perturbation.logMaxIteration,
-                    renderer->visibleIterationBufferData->getData(),
-                    renderer->visibleIterationBufferData->getWidth(),
-                    renderer->visibleIterationBufferData->getHeight()};
+                                       renderData->getReference()->calcPeriod(),
+                                       renderData->fractalSettings.perturbation.logMaxIteration,
+                                       renderer->visibleIterationBufferData->getData(),
+                                       renderer->visibleIterationBufferData->getWidth(),
+                                       renderer->visibleIterationBufferData->getHeight()};
         }
 
 
@@ -202,9 +202,9 @@ namespace merutilm::rff2 {
 
         void resolveRequests();
 
-        [[nodiscard]] RFFResult
-        createAppropriateRenderData(bool computeShader, double logZoomTest, double startTime,
-                                    const FractalSettings &frt, dex dcMax, int64_t exp10, uint64_t refInitialCapacity);
+        [[nodiscard]] RFFResult createAppropriateRenderData(bool computeShader, double logZoomTest, double startTime,
+                                                            const FractalSettings &frt, dex dcMax, int64_t exp10,
+                                                            uint64_t refInitialCapacity);
 
         [[nodiscard]] VideoKeyframeProgressInfo &getKeyframeProgressInfo() { return videoKeyframeProgressInfo; }
 
@@ -259,10 +259,7 @@ namespace merutilm::rff2 {
         target->setMeta(
                 s.fractal, s.render,
                 dynamic_cast<ReferenceData<Num> *>(renderData->getReference())->hnreList.back().getCompressedArray(),
-                dynamic_cast<ReferenceData<Num> *>(renderData->getReference())
-                        ->hnreList.back()
-                        .getCompressedArray()
-                        .size(),
+                dynamic_cast<ReferenceData<Num> *>(renderData->getReference())->hnreList.back().longestPeriod(),
                 static_cast<complex<Num>>(renderData->getPerturbator()->off),
                 static_cast<double>(s.fractal.perturbation.logMaxIteration), tableData, mapperData, commandPool);
 
@@ -473,8 +470,7 @@ namespace merutilm::rff2 {
             const double elapsed = rootWindowContext->getWindow()->getTime() - time;
             if (elapsed > Constants::Status::UI_REFRESH_INTERVAL) {
                 time = rootWindowContext->getWindow()->getTime();
-                setStatusMessage(Constants::Status::RENDER_STATUS,
-                                 periodToStatusString(dex(p)));
+                setStatusMessage(Constants::Status::RENDER_STATUS, periodToStatusString(dex(p)));
                 setStatusMessage(Constants::Status::TIME_STATUS,
                                  std::format("Time : {}", Utilities::formatTime(time - startTime)));
             }

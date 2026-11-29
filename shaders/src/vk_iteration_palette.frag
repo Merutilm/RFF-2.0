@@ -32,7 +32,7 @@ layout (constant_id = 0) const uint perturbation_main_iterator = 0;
 void main() {
 
     ivec2 iter_coord = ivec2(gl_FragCoord.xy);
-    double iteration = get_iteration(iter_coord);
+    double iteration = get_log_iteration(iter_coord);
 
     if (iteration == 0) {;
         color = vec4(0, 0, 0, 1);

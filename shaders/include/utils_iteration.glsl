@@ -39,7 +39,7 @@ double get_iteration_interpolated(vec2 iter_coord) {
     return min(it_max, it0 * itd.y + it1 * (1 - itd.y));
 }
 
-double get_iteration(ivec2 iter_coord) {
+double get_log_iteration(ivec2 iter_coord) {
     return iteration_settings.log_iterations[get_iteration_index(iter_coord, ivec2(0))];
 }
 
