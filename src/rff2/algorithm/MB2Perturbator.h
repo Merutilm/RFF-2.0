@@ -216,7 +216,7 @@ namespace merutilm::rff2 {
         if constexpr (AbsIterationMode) {
             return rff_math::log10(iteration);
         } else {
-            return iteration >= maxIteration0 ? ptbSettings.logMaxIteration : iteration;
+            return iteration >= maxIteration0 ? ptbSettings.logMaxIteration : rff_math::log10(iteration);
         }
     }
 
