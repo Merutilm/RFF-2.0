@@ -84,7 +84,8 @@ namespace merutilm::rff2 {
 
 
         static exponent sqrt(const exponent v) {
-            return exponent{v.exp2 >> 1, v.sgn() * std::sqrt(std::abs(v.mantissa))};
+            RFF_ASSERT(v.mantissa >= 0);
+            return exponent{v.exp2 >> 1, std::sqrt(v.mantissa * ((v.exp2 & 1) ? 2 : 1))};
         }
 
 
@@ -346,7 +347,7 @@ namespace merutilm::rff2 {
             }
 
 
-            return std::format("{}e{}", mantissa10, exp10);
+            return std::format("{:.6f}E{}", mantissa10, exp10);
         }
 
 
@@ -376,8 +377,7 @@ namespace merutilm::rff2 {
 #ifdef SAFE_EXP_OPERATOR
 
     template<Number Exp, Number Mantissa, Number Bit>
-    constexpr exponent<Exp, Mantissa, Bit> exponent<Exp, Mantissa, Bit>::NN =
-            exponent{0, static_cast<Mantissa>(NAN)};
+    constexpr exponent<Exp, Mantissa, Bit> exponent<Exp, Mantissa, Bit>::NN = exponent{0, static_cast<Mantissa>(NAN)};
 
     template<Number Exp, Number Mantissa, Number Bit>
     constexpr exponent<Exp, Mantissa, Bit> exponent<Exp, Mantissa, Bit>::PINF =

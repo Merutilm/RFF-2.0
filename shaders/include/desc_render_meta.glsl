@@ -14,7 +14,7 @@ struct BatchStagingData {
 
 
 layout (std430, set = DESC_RENDER_META, binding = 0) readonly buffer RenderMeta {
-    uint64_t max_iteration;
+    double log_max_iteration;
     uint64_t max_ref_iteration;
     float log_zoom;
     float bailout;

@@ -22,7 +22,7 @@
 #include "vulkan-helper/util/RenderContextUtils.hpp"
 
 namespace merutilm::rff2 {
-    struct RFF2Renderer final : public vkh::RendererImGui {
+    struct RFF2Renderer final : vkh::RendererImGui {
 
 
         const Settings &settings;

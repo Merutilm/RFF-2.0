@@ -13,14 +13,14 @@
 namespace merutilm::rff2 {
     struct RFFDynamicMapBinary final : RFFMapBinary{
 
-        itt::ptb period;
-        itt::ptb maxIteration;
-        std::vector<double> iterations;
+        dex period;
+        double logMaxIteration;
+        std::vector<double> logIterations;
         uint16_t width;
         uint16_t height;
         static const RFFDynamicMapBinary DEFAULT;
 
-        RFFDynamicMapBinary(double logZoom, itt::ptb period, itt::ptb maxIteration, std::vector<double> iterations,
+        explicit RFFDynamicMapBinary(double logZoom, dex period, double logMaxIteration, std::vector<double> logIterations,
                             uint16_t width, uint16_t height);
 
         [[nodiscard]] static RFFDynamicMapBinary read(std::ifstream &in);

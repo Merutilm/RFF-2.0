@@ -176,9 +176,9 @@ namespace merutilm::rff2 {
         [[nodiscard]] BackgroundThreads &getBackgroundThreads() { return backgroundThreads; }
 
         [[nodiscard]] RFFDynamicMapBinary generateMap() const {
-            return {renderData->fractalSettings.general.logZoom,
+            return RFFDynamicMapBinary{renderData->fractalSettings.general.logZoom,
                     renderData->getReference()->calcPeriod(),
-                    renderData->fractalSettings.perturb.maxIteration,
+                    renderData->fractalSettings.perturbation.logMaxIteration,
                     renderer->visibleIterationBufferData->getData(),
                     renderer->visibleIterationBufferData->getWidth(),
                     renderer->visibleIterationBufferData->getHeight()};
@@ -210,7 +210,7 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] VideoProgressInfo &getVideoProgressInfo() { return videoProgressInfo; }
 
-        static std::string periodToStatusString(itt::ref period);
+        static std::string periodToStatusString(dex period);
 
         auto getFnFindingMBCenter(double startTime);
 
@@ -256,10 +256,15 @@ namespace merutilm::rff2 {
         target->setMPAIgnore(s.render.computeShader.completelyIgnoreMpa);
         target->setBatchSize(Constants::Render::COMPUTE_SHADER_INIT_BATCH_SIZE);
         target->clearWriteBuffer(commandPool);
-        target->setMeta(s.fractal, s.render, dynamic_cast<ReferenceData<Num> *>(renderData->getReference())->hnreList.back().getCompressedArray(),
-                        renderData->getReference()->calcPeriod(),
-                        static_cast<complex<Num>>(renderData->getPerturbator()->off),
-                        static_cast<uint64_t>(s.fractal.perturb.maxIteration), tableData, mapperData, commandPool);
+        target->setMeta(
+                s.fractal, s.render,
+                dynamic_cast<ReferenceData<Num> *>(renderData->getReference())->hnreList.back().getCompressedArray(),
+                dynamic_cast<ReferenceData<Num> *>(renderData->getReference())
+                        ->hnreList.back()
+                        .getCompressedArray()
+                        .size(),
+                static_cast<complex<Num>>(renderData->getPerturbator()->off),
+                static_cast<double>(s.fractal.perturbation.logMaxIteration), tableData, mapperData, commandPool);
 
         // preparing render meta scope
 
@@ -279,7 +284,7 @@ namespace merutilm::rff2 {
 
         std::vector<uint32_t> stagingData(width * height);
         uint32_t glitches = width * height;
-        itt::ptb currentBatchIteration = 0;
+        uint64_t currentBatchIteration = 0;
         uint32_t batchSizeMultiplier = 1;
         bool prevIgnoreMpa = s.render.computeShader.completelyIgnoreMpa;
 
@@ -469,7 +474,7 @@ namespace merutilm::rff2 {
             if (elapsed > Constants::Status::UI_REFRESH_INTERVAL) {
                 time = rootWindowContext->getWindow()->getTime();
                 setStatusMessage(Constants::Status::RENDER_STATUS,
-                                 periodToStatusString(p));
+                                 periodToStatusString(dex(p)));
                 setStatusMessage(Constants::Status::TIME_STATUS,
                                  std::format("Time : {}", Utilities::formatTime(time - startTime)));
             }

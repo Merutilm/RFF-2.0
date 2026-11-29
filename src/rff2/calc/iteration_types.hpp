@@ -8,10 +8,11 @@
 #include <string>
 #include <gmp.h>
 #include <array>
+#include "exponent.hpp"
 
 namespace merutilm::rff2::itt {
     using uint128_t = __uint128_t;
-    using ref = uint128_t;
+    using ref = uint64_t;
     using ptb = uint128_t;
 
 

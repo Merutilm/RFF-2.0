@@ -29,14 +29,14 @@ namespace merutilm::rff2 {
     }
 
 
-    void CPCCombine2Map::setAllIterations(const std::vector<double> &normal,
+    void CPCCombine2Map::setAllLogIterations(const std::vector<double> &normal,
                                                   const std::vector<double> &zoomed) const {
         using namespace SharedDescriptorTemplate;
         auto &map2Desc = getDescriptor(SET_I2MAP);
         auto &map2DescNormalSSBO = map2Desc.get<vkh::ShaderStorage>(0, BINDING_I2MAP_SSBO_NORMAL);
-        map2DescNormalSSBO.getHostObject().set<double>(TARGET_I2MAP_SSBO_NORMAL_ITERATION, normal);
+        map2DescNormalSSBO.getHostObject().set<double>(TARGET_I2MAP_SSBO_NORMAL_LOG_ITERATION, normal);
         auto &map2DescZoomedSSBO = map2Desc.get<vkh::ShaderStorage>(0, BINDING_I2MAP_SSBO_ZOOMED);
-        map2DescZoomedSSBO.getHostObject().set<double>(TARGET_I2MAP_SSBO_ZOOMED_ITERATION, zoomed);
+        map2DescZoomedSSBO.getHostObject().set<double>(TARGET_I2MAP_SSBO_ZOOMED_LOG_ITERATION, zoomed);
 
         map2DescNormalSSBO.update();
         map2DescZoomedSSBO.update();
@@ -48,16 +48,16 @@ namespace merutilm::rff2 {
         setExtent(extent);
         auto &iter = getDescriptor(SET_I2MAP);
         auto &iterNormalSSBO = iter.get<vkh::ShaderStorage>(0, BINDING_I2MAP_SSBO_NORMAL);
-        iterNormalSSBO.getHostObject().resizeAndClear<double>(TARGET_I2MAP_SSBO_NORMAL_ITERATION, width * height);
+        iterNormalSSBO.getHostObject().resizeAndClear<double>(TARGET_I2MAP_SSBO_NORMAL_LOG_ITERATION, width * height);
         iterNormalSSBO.reloadBuffer();
 
         auto &iterZoomedSSBO = iter.get<vkh::ShaderStorage>(0, BINDING_I2MAP_SSBO_ZOOMED);
-        iterZoomedSSBO.getHostObject().resizeAndClear<double>(TARGET_I2MAP_SSBO_ZOOMED_ITERATION, width * height);
+        iterZoomedSSBO.getHostObject().resizeAndClear<double>(TARGET_I2MAP_SSBO_ZOOMED_LOG_ITERATION, width * height);
         iterZoomedSSBO.reloadBuffer();
 
         auto &iterOut = getDescriptor(SET_OUTPUT_ITERATION);
         auto &iterOutSSBO = iterOut.get<vkh::ShaderStorage>(0, DescIteration::BINDING_SSBO_ITERATION_MATRIX);
-        iterOutSSBO.getHostObject().resizeAndClear<double>(DescIteration::TARGET_SSBO_ITERATION_BUFFER, width * height);
+        iterOutSSBO.getHostObject().resizeAndClear<double>(DescIteration::TARGET_SSBO_LOG_ITERATION_BUFFER, width * height);
         iterOutSSBO.reloadBuffer();
         iterOutSSBO.localize(wc.getCommandPool());
 
@@ -81,11 +81,11 @@ namespace merutilm::rff2 {
     void CPCCombine2Map::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
         using namespace SharedDescriptorTemplate;
         auto normal = vkh::HostDataObjectManager();
-        normal.reserveArray<double>(TARGET_I2MAP_SSBO_NORMAL_ITERATION, 1);
+        normal.reserveArray<double>(TARGET_I2MAP_SSBO_NORMAL_LOG_ITERATION, 1);
         auto normalSSBO = std::make_unique<vkh::ShaderStorage>(wc.core, std::move(normal),
                                                                vkh::BufferLocalization::ALWAYS_EXPOSED, false);
         auto zoomed = vkh::HostDataObjectManager();
-        zoomed.reserveArray<double>(TARGET_I2MAP_SSBO_ZOOMED_ITERATION, 1);
+        zoomed.reserveArray<double>(TARGET_I2MAP_SSBO_ZOOMED_LOG_ITERATION, 1);
         auto zoomedSSBO = std::make_unique<vkh::ShaderStorage>(wc.core, std::move(zoomed),
                                                                vkh::BufferLocalization::ALWAYS_EXPOSED, false);
 

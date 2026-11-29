@@ -162,9 +162,9 @@ namespace merutilm::rff2 {
             y >= getIterationBufferHeight()) {
             return;
         }
-        auto it = static_cast<itt::ptb>((*renderer->visibleIterationBufferData)(x, y));
+        const auto it = (*renderer->visibleIterationBufferData)(x, y);
         setStatusMessage(Constants::Status::ITERATION_STATUS,
-                         std::format("Iterations : {}", Utilities::numToString(it)));
+                         std::format("Iterations : {}", Utilities::numToString(rff_math::exp10(it))));
     }
 
     void RFF2::update() {
@@ -195,14 +195,14 @@ namespace merutilm::rff2 {
                                                                 .hnrePeriodRequests = {},
                                                         },
                                                 .mpa = ClcApproxPresets::UltraFast().genMPA(),
-                                                .perturb = {.maxIteration = 300,
-                                                            .smoothIteration = true,
-                                                            .autoMaxIteration = true,
-                                                            .interiorDetectRadiusPower = 9,
-                                                            .autoIterationMultiplier = 100,
-                                                            .absoluteIterationMode = false,
-                                                            .hnreRadiusThresholdPower = 1,
-                                                            .hnreMaxIterationMultiplier = 100}},
+                                                .perturbation = {.logMaxIteration = 3,
+                                                                 .smoothIteration = true,
+                                                                 .autoMaxIteration = true,
+                                                                 .interiorDetectRadiusPower = 9,
+                                                                 .autoIterationMultiplier = 100,
+                                                                 .absoluteIterationMode = false,
+                                                                 .hnreRadiusThresholdPower = 1,
+                                                                 .hnreMaxIterationMultiplier = 100}},
                         .render = {.display = RndDisplayPresets::Low().genDisplay(),
                                    .computeShader = RndComputePresets::None().genComputeShader()},
                         .shader = {.palette = ShdPalettePresets::LongRandom64().genPalette(),
@@ -237,14 +237,14 @@ namespace merutilm::rff2 {
                                                            .hnrePeriodRequests = {},
                                                    },
                                            .mpa = ClcApproxPresets::UltraFast().genMPA(),
-                                           .perturb = {.maxIteration = 300,
-                                                       .smoothIteration = true,
-                                                       .autoMaxIteration = true,
-                                                       .interiorDetectRadiusPower = 9,
-                                                       .autoIterationMultiplier = 100,
-                                                       .absoluteIterationMode = false,
-                                                       .hnreRadiusThresholdPower = 1,
-                                                       .hnreMaxIterationMultiplier = 100}},
+                                           .perturbation = {.logMaxIteration = 3,
+                                                            .smoothIteration = true,
+                                                            .autoMaxIteration = true,
+                                                            .interiorDetectRadiusPower = 9,
+                                                            .autoIterationMultiplier = 100,
+                                                            .absoluteIterationMode = false,
+                                                            .hnreRadiusThresholdPower = 1,
+                                                            .hnreMaxIterationMultiplier = 100}},
                 .render = {.display = RndDisplayPresets::High().genDisplay(),
                            .computeShader = RndComputePresets::None().genComputeShader()},
                 .shader = {.palette = ShdPalettePresets::LongRandom64().genPalette(),
@@ -468,7 +468,7 @@ namespace merutilm::rff2 {
                 loadSnapshot();
             }
 
-            renderer->descriptorStorage->iteration->applyMaxIteration();
+            renderer->descriptorStorage->iteration->applyLogMaxIteration();
             zoomAnimationInfo.reset();
         }
 
@@ -618,7 +618,6 @@ namespace merutilm::rff2 {
             if (ImGuiUtils::BeginTabItem("Render")) {
                 FnRender::setResolutionProperties(*this);
                 FnRender::setRenderProperties(*this);
-                FnRender::setSIMD(*this);
                 FnRender::setComputeShader(*this);
                 ImGuiUtils::EndTabItem();
             }
@@ -763,9 +762,9 @@ namespace merutilm::rff2 {
             return;
         }
 
-        renderer->descriptorStorage->iteration->setMaxIteration(static_cast<double>(map.maxIteration));
-        renderer->descriptorStorage->iteration->applyMaxIteration();
-        renderer->visibleIterationBufferData->fill(map.iterations);
+        renderer->descriptorStorage->iteration->setLogMaxIteration(map.logMaxIteration);
+        renderer->descriptorStorage->iteration->applyLogMaxIteration();
+        renderer->visibleIterationBufferData->fill(map.logIterations);
         renderer->updateStagingBuffer = true;
     }
 
@@ -785,8 +784,19 @@ namespace merutilm::rff2 {
     void RFF2::saveCurrentLocation(const std::filesystem::path &path) const {
         const auto frt = settings.fractal; // clone the settings
         const auto &center = frt.reference.center;
+        std::vector<uint64_t> hnreConverted;
+
+        if constexpr (std::is_same_v<itt::ref, uint64_t>) {
+            hnreConverted = frt.reference.hnrePeriodRequests;
+        } else {
+            hnreConverted.resize(frt.reference.hnrePeriodRequests.size());
+            for (uint64_t i = 0; i < hnreConverted.size(); ++i) {
+                hnreConverted[i] = frt.reference.hnrePeriodRequests[i];
+            }
+        }
+
         RFFBinary::exportFile(RFFLocationBinary(frt.general.logZoom, center.real.to_string(), center.imag.to_string(),
-                                                frt.perturb.maxIteration, frt.reference.hnrePeriodRequests),
+                                                frt.perturbation.logMaxIteration, std::move(hnreConverted)),
                               path);
     }
 
@@ -810,7 +820,7 @@ namespace merutilm::rff2 {
                 locationBinary.real, locationBinary.imag,
                 Perturbator::getExp10WithSettings(settings.fractal.reference, locationBinary.logZoom));
         settings.fractal.general.logZoom = locationBinary.logZoom;
-        settings.fractal.perturb.maxIteration = locationBinary.maxIteration;
+        settings.fractal.perturbation.logMaxIteration = locationBinary.logMaxIteration;
         std::swap(settings.fractal.reference.hnrePeriodRequests, locationBinary.hnrePeriodRequests);
         requests.requestRecompute();
     }
@@ -925,7 +935,7 @@ namespace merutilm::rff2 {
             moveCursorToCenter();
         }
 
-        renderer->descriptorStorage->iteration->setMaxIteration(static_cast<double>(s.fractal.perturb.maxIteration));
+        renderer->descriptorStorage->iteration->setLogMaxIteration(s.fractal.perturbation.logMaxIteration);
 
         if (settings.file.autoSaveBackup)
             saveBackup();
@@ -948,8 +958,7 @@ namespace merutilm::rff2 {
         const auto &frt = s.fractal;
         const double logZoom = frt.general.logZoom;
 
-        setStatusMessage(Constants::Status::ZOOM_STATUS,
-                         std::format("Zoom : {}", Utilities::logToString(logZoom)));
+        setStatusMessage(Constants::Status::ZOOM_STATUS, std::format("Zoom : {}", Utilities::logToString(logZoom)));
 
         const dex dcMax = calcDcMax(logZoom, settings.render.display.clarityMultiplier);
 
@@ -968,7 +977,7 @@ namespace merutilm::rff2 {
             if (!renderData || !renderData->getReference()) {
                 return RFFResult::ERROR_NULL;
             }
-            if (const RFFResult r = renderData->translate(frt.general.logZoom, frt.perturb, frt.reference.center);
+            if (const RFFResult r = renderData->translate(frt.general.logZoom, frt.perturbation, frt.reference.center);
                 r != RFFResult::SUCCESS) {
                 return r;
             }
@@ -987,12 +996,12 @@ namespace merutilm::rff2 {
         const ReferenceDataBase &reference = *renderData->getReference();
         const size_t refLength = reference.calcTotalLength();
         const size_t mpaLen = approxTableCache ? approxTableCache->mpaTable.sizeUsed : 0;
-        itt::ref period = reference.calcPeriod();
+        const dex period = reference.calcPeriod();
 
         setStatusMessage(Constants::Status::PERIOD_STATUS, periodToStatusString(period));
 
         setTooltipMessage(Constants::Status::PERIOD_STATUS,
-                          std::format("Period : {}\nReference Size : {}\nMP-Approx Size : {}", Utilities::formatThousands(period), Utilities::formatThousands(refLength),
+                          std::format("Reference Size : {}\nMP-Approx Size : {}", Utilities::formatThousands(refLength),
                                       Utilities::formatThousands(mpaLen)));
         if (state.interruptRequested())
             return RFFResult::TERMINATED;
@@ -1001,7 +1010,7 @@ namespace merutilm::rff2 {
     }
 
 
-    std::string RFF2::periodToStatusString(const itt::ref period) {
+    std::string RFF2::periodToStatusString(const dex period) {
         return std::format("Period : {}", Utilities::numToString(period));
     }
 
@@ -1030,7 +1039,7 @@ namespace merutilm::rff2 {
         }
 
         multithreadedManager->fence->wait();
-        renderer->visibleIterationBufferData->loadIfZero();
+        renderer->visibleIterationBufferData->loadIfDefault();
     }
 
     void RFF2::fillIterationMultithreaded(const double startTime, const Settings &s) {
@@ -1053,14 +1062,10 @@ namespace merutilm::rff2 {
                 dcs[i] = offsetConversion(s.fractal.general.logZoom, s.render.display.clarityMultiplier, x, y);
                 RFF_ASSERT(i < len);
             }
-            if (settings.render.simd) {
-                renderData->getPerturbator()->iterateBatch(chunk, dcs);
-            } else {
-                for (uint32_t i = 0; i < chunk.validLen; ++i) {
-                    *chunk.data[i].value = renderData->getPerturbator()->iterate(dcs[i]);
-                }
-            }
 
+            for (uint32_t i = 0; i < chunk.validLen; ++i) {
+                *chunk.data[i].value = renderData->getPerturbator()->compute(dcs[i]);
+            }
             renderer->visibleIterationBufferData->setBatch(chunk);
 
             renderPixelsCount += chunk.validLen;
@@ -1085,7 +1090,7 @@ namespace merutilm::rff2 {
         });
 
 
-        renderer->visibleIterationBufferData->fillZero();
+        renderer->visibleIterationBufferData->fillDefault();
         recomputeFirstRefresh = true;
         updateFractalFrame = true;
 
@@ -1142,8 +1147,8 @@ namespace merutilm::rff2 {
 
         const auto [min, max] = std::ranges::minmax(renderer->visibleIterationBufferData->getData());
         setTooltipMessage(Constants::Status::ITERATION_STATUS,
-                          std::format("Min : {}\nMax : {}", Utilities::numToString(min),
-                                      Utilities::numToString(max)));
+                          std::format("Min : {}\nMax : {}", Utilities::numToString(rff_math::exp10(min)),
+                                      Utilities::numToString(rff_math::exp10(max))));
 
         setStatusMessage(Constants::Status::RENDER_STATUS, "Done");
         return true;

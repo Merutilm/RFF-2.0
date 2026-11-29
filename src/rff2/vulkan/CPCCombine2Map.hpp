@@ -3,16 +3,17 @@
 //
 
 #pragma once
+#include <vector>
 #include <vulkan-helper/engine/configurator/ComputePipelineConfigurator.hpp>
-
+#include "../calc/exponent.hpp"
 namespace merutilm::rff2 {
-    struct CPCCombine2Map final : public vkh::ComputePipelineConfigurator {
+    struct CPCCombine2Map final : vkh::ComputePipelineConfigurator {
 
         static constexpr uint32_t SET_I2MAP = 0;
         static constexpr uint32_t BINDING_I2MAP_SSBO_NORMAL = 0;
-        static constexpr uint32_t TARGET_I2MAP_SSBO_NORMAL_ITERATION = 0;
+        static constexpr uint32_t TARGET_I2MAP_SSBO_NORMAL_LOG_ITERATION = 0;
         static constexpr uint32_t BINDING_I2MAP_SSBO_ZOOMED = 1;
-        static constexpr uint32_t TARGET_I2MAP_SSBO_ZOOMED_ITERATION = 0;
+        static constexpr uint32_t TARGET_I2MAP_SSBO_ZOOMED_LOG_ITERATION = 0;
         static constexpr uint32_t SET_VIDEO = 1;
         static constexpr uint32_t SET_PALETTE = 2;
         static constexpr uint32_t SET_TIME = 3;
@@ -45,7 +46,7 @@ namespace merutilm::rff2 {
 
         void renderContextRefreshed() override;
 
-        void setAllIterations(const std::vector<double> &normal, const std::vector<double> &zoomed) const;
+        void setAllLogIterations(const std::vector<double> &normal, const std::vector<double> &zoomed) const;
 
         void set2MapSize(const VkExtent2D &extent);
 

@@ -31,7 +31,7 @@ namespace merutilm::rff2 {
 
         virtual RFFResult regenerateApprox(FnListeners::FnCreatingTableW &&fnCreatingTable) = 0;
 
-        virtual RFFResult translate(double logZoom, const FrtPerturbSettings &ptbSettings,
+        virtual RFFResult translate(double logZoom, const FrtPerturbationSettings &ptbSettings,
                                const fixed_point_complex &newCenter) = 0;
     };
 
@@ -57,7 +57,7 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] MB2Perturbator<Num> *getPerturbator() const override { return perturbator.get(); }
 
-        [[nodiscard]] RFFResult translate(double logZoom, const FrtPerturbSettings &ptbSettings,
+        [[nodiscard]] RFFResult translate(double logZoom, const FrtPerturbationSettings &ptbSettings,
                        const fixed_point_complex &newCenter) override;
 
         void applyAutoMaxIteration();
@@ -94,7 +94,7 @@ namespace merutilm::rff2 {
         table = std::move(generator).extract();
         complex<dex> off = perturbator ? perturbator->off : complex<dex>::ZERO;
         perturbator = std::make_unique<MB2Perturbator<Num>>(
-                state, fractalSettings.general, fractalSettings.perturb,
+                state, fractalSettings.general, fractalSettings.perturbation,
                 *reference, dynamic_cast<MPAData<Num> &>(*table));
         perturbator->off = off;
         return state.interruptRequested() ? RFFResult::TERMINATED : RFFResult::SUCCESS;
@@ -102,7 +102,7 @@ namespace merutilm::rff2 {
 
 
     template<Number Num>
-    RFFResult MB2RenderData<Num>::translate(const double logZoom, const FrtPerturbSettings &ptbSettings,
+    RFFResult MB2RenderData<Num>::translate(const double logZoom, const FrtPerturbationSettings &ptbSettings,
                                        const fixed_point_complex &newCenter) {
         if (!reference || !perturbator || !table) {
             // try to use incomplete reference
@@ -116,7 +116,7 @@ namespace merutilm::rff2 {
         fixed_point_complex::sub(center, center, refCenter);
 
         perturbator->off = {static_cast<dex>(center.get_real()), static_cast<dex>(center.get_imag())};
-        fractalSettings.perturb = ptbSettings;
+        fractalSettings.perturbation = ptbSettings;
         fractalSettings.general.logZoom = logZoom;
 
         applyAutoMaxIteration();
@@ -125,11 +125,11 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     void MB2RenderData<Num>::applyAutoMaxIteration() {
-        auto &ptbSettings = fractalSettings.perturb;
+        auto &ptbSettings = fractalSettings.perturbation;
         if (ptbSettings.autoMaxIteration) {
-            ptbSettings.maxIteration =
-                    std::max(ptbSettings.maxIteration,
-                             static_cast<itt::ptb>(reference->calcPeriod()) * ptbSettings.autoIterationMultiplier);
+            ptbSettings.logMaxIteration =
+                    std::max(ptbSettings.logMaxIteration,
+                             rff_math::log10(reference->calcPeriod() * dex(ptbSettings.autoIterationMultiplier)));
         }
     }
 

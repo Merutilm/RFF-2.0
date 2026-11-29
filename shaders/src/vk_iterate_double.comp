@@ -92,7 +92,7 @@ void main() {
     uint batch_iteration = 0;
     uint batch_size = batch_info.batch_size;
 
-    while (iteration < render_meta.max_iteration && batch_iteration < batch_size)
+    while (iteration < render_meta.log_max_iteration && batch_iteration < batch_size)
     {
         if (ignore_mpa == 0 && mp_table_info.len != 0) {
             DoublePA pa = lookup(ref_iteration, dz);
@@ -102,7 +102,7 @@ void main() {
                 ref_iteration += pa.skip;
                 ++batch_iteration;
 
-                if (iteration >= render_meta.max_iteration) {
+                if (iteration >= render_meta.log_max_iteration) {
                     break;
                 }
             }
@@ -137,19 +137,19 @@ void main() {
         if (curr_distance2 > bailout2) {
             float prev_distance = sqrt(prev_distance2);
             float curr_distance = sqrt(curr_distance2);
-            iteration_settings.iterations[index] = double(iteration) + get_exterior_double_value_iteration_ratio(prev_distance, curr_distance);
+            iteration_settings.log_iterations[index] = log10(double(iteration) + get_exterior_double_value_iteration_ratio(prev_distance, curr_distance));
             batch_result_data.completed[index] = 1;
             return;
         }
     }
 
-    if (iteration >= render_meta.max_iteration) {
-        iteration_settings.iterations[index] = double(render_meta.max_iteration);
+    if (iteration >= render_meta.log_max_iteration) {
+        iteration_settings.log_iterations[index] = render_meta.log_max_iteration;
         batch_result_data.completed[index] = 1;
         return;
     }
 
-    iteration_settings.iterations[index] = double(iteration);
+    iteration_settings.log_iterations[index] = log10(double(iteration));
     batch_data.staging_values[index].dzr = dz.x;
     batch_data.staging_values[index].dzi = dz.y;
     batch_data.staging_values[index].ref_iteration = ref_iteration;

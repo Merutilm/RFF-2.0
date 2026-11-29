@@ -41,10 +41,10 @@ void main() {
     bool c3 = !u || batch_result_data.completed[index + extent.x] == 1;
     bool c4 = !d || batch_result_data.completed[index - extent.x] == 1;
 
-    double i1 = l ? iteration_settings.iterations[index - 1] : 0;
-    double i2 = r ? iteration_settings.iterations[index + 1] : 0;
-    double i3 = u ? iteration_settings.iterations[index + extent.x] : 0;
-    double i4 = d ? iteration_settings.iterations[index - extent.x] : 0;
+    double i1 = l ? iteration_settings.log_iterations[index - 1] : 0;
+    double i2 = r ? iteration_settings.log_iterations[index + 1] : 0;
+    double i3 = u ? iteration_settings.log_iterations[index + extent.x] : 0;
+    double i4 = d ? iteration_settings.log_iterations[index - extent.x] : 0;
 
 
     if (!c1 || !c2 || !c3 || !c4) return;
@@ -57,6 +57,6 @@ void main() {
     if (u) {it += i3; ++cnt;}
     if (d) {it += i4; ++cnt;}
 
-    iteration_settings.iterations[index] = it / cnt;
+    iteration_settings.log_iterations[index] = it / cnt;
     batch_result_data.completed[index] = 1;
 }

@@ -37,6 +37,8 @@ for ((file=0; file<lenInclude; file++)); do
     fi;
 done
 
+mkdir -p "$dirCache/include"
+mkdir -p "$dirCache/src"
 
 for ((file=0; file<len; file++)); do
     target="${files[$file]}"
@@ -48,6 +50,7 @@ for ((file=0; file<len; file++)); do
         ((skip++))
     elif glslc -O "$target" -I "$dirInclude" -o "$compiled"; then
         printf "\033[36m# [%d/%d] Compiling %s...\033[0m\n" "$((file+1))" "$len" "$name"
+        cp "$target" "$cache"
         ((success++))
     else
         printf "\033[31m-- Failed to compile %s!\033[0m\n" "$name"
@@ -65,8 +68,5 @@ printf "\033[31mFail %d\033[0m | " "$fail"
 printf "Total %d\n" "$len"
 
 
-mkdir -p "$dirCache/include"
-mkdir -p "$dirCache/src"
 
 for file in "$dirInclude"/*; do cp "$file" "$dirCache/include/$(basename "$file").cache"; done
-for file in "$dirIn"/*; do cp "$file" "$dirCache/src/$(basename "$file").cache"; done

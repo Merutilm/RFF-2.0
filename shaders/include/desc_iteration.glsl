@@ -7,11 +7,11 @@
 
 layout (set = DESC_ITERATION, binding = 0) uniform IterUBO {
     uvec2 extent;
-    double max_value;
+    double log_max_value;
 } iteration_info_settings;
 
 layout (set = DESC_ITERATION, binding = 1) DESC_ITERATION_BUFFER_ACCESS buffer IterSSBO {
-    double iterations[];
+    double log_iterations[];
 } iteration_settings;
 
 #endif

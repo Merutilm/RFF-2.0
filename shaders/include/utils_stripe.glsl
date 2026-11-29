@@ -11,12 +11,12 @@ float stripe_get_multiplier(double iteration){
 
     switch (stripe_settings.coloring) {
         case ICM_LINEAR:
+            iteration = exp10(iteration);
             break;
         case ICM_SQUARE_ROOT:
-            iteration = sqrt(iteration);
+            iteration = sqrt(exp10(iteration));
             break;
         case ICM_LOG:
-            iteration = log(float(iteration));
             break;
     }
 

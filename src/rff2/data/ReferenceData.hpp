@@ -31,11 +31,11 @@ namespace merutilm::rff2 {
 
         virtual ~ReferenceDataBase() = default;
 
-        [[nodiscard]] virtual itt::ref calcPeriod() const = 0;
+        [[nodiscard]] virtual dex calcPeriod() const = 0;
 
         [[nodiscard]] virtual const HNREDataBase &hnreHighestData() const = 0;
 
-        [[nodiscard]] virtual fixed_point_complex hnreCalcNucleusOffset(int64_t exp10) const = 0;
+        [[nodiscard]] virtual fixed_point_complex hnreApproximateNucleusOffset(int64_t exp10) const = 0;
 
         [[nodiscard]] virtual size_t calcTotalLength() const = 0;
 
@@ -63,17 +63,18 @@ namespace merutilm::rff2 {
             return length;
         }
 
-        [[nodiscard]] itt::ref calcPeriod() const override {
-            itt::ref period = 1;
+        [[nodiscard]] dex calcPeriod() const override {
+            dex period(1);
             for (auto &hnreData: hnreList) {
-                period *= hnreData.generatedPeriods.back();
+                period *= dex(hnreData.generatedPeriods.back());
+                period.try_normalize();
             }
             return period;
         }
 
         [[nodiscard]] const HNREDataBase &hnreHighestData() const override { return hnreList.back(); }
 
-        [[nodiscard]] fixed_point_complex hnreCalcNucleusOffset(const int64_t exp10) const override {
+        [[nodiscard]] fixed_point_complex hnreApproximateNucleusOffset(const int64_t exp10) const override {
             fixed_point_complex off = hnreList.back().mbNucleusOff.create_variant(exp10);
             auto temps = fixed_point_util::create_temps(exp10);
             for (size_t i = 0; i < hnreList.size() - 1; ++i) {

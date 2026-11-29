@@ -2,7 +2,7 @@
 
 #include "FrtGeneralSettings.hpp"
 #include "FrtMPASettings.h"
-#include "FrtPerturbSettings.hpp"
+#include "FrtPerturbationSettings.hpp"
 #include "FrtReferenceSettings.hpp"
 
 namespace merutilm::rff2 {
@@ -10,6 +10,6 @@ namespace merutilm::rff2 {
         FrtGeneralSettings general;
         FrtReferenceSettings reference;
         FrtMPASettings mpa;
-        FrtPerturbSettings perturb;
+        FrtPerturbationSettings perturbation;
     };
 }

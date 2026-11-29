@@ -7,14 +7,15 @@
 #include <utility>
 
 #include "../app/IOUtilities.h"
+#include "../calc/rff_math.hpp"
 #include "../constants/FileConstants.hpp"
 
 namespace merutilm::rff2 {
     inline const RFFLocationBinary RFFLocationBinary::DEFAULT = RFFLocationBinary(0, "", "", 0, {});
 
     RFFLocationBinary::RFFLocationBinary(const double logZoom, std::string real, std::string imag,
-                                         const itt::ptb maxIteration, std::vector<itt::ref> hnrePeriodRequests) :
-        logZoom(logZoom), real(std::move(real)), imag(std::move(imag)), maxIteration(maxIteration),
+                                         const double logMaxIteration, std::vector<uint64_t> hnrePeriodRequests) :
+        logZoom(logZoom), real(std::move(real)), imag(std::move(imag)), logMaxIteration(logMaxIteration),
         hnrePeriodRequests(std::move(hnrePeriodRequests)) {
         static_assert(RFFBinaryRequirements<RFFLocationBinary>);
     }
@@ -31,17 +32,19 @@ namespace merutilm::rff2 {
             IOUtilities::readAndDecode(in, &lz);
         }
 
-        itt::ptb max = 0;
+        double logMax(0);
         if (version <= 4) {
             uint64_t max64;
             IOUtilities::readAndDecode(in, &max64);
-            max = static_cast<itt::ptb>(max64);
-        } else {
+            logMax = rff_math::log10(static_cast<double>(max64));
+        } else if (version <= 6){
             uint64_t mSize = 0;
+            itt::uint128_t max128;
             IOUtilities::readAndDecode(in, &mSize);
-            std::vector<std::byte> mRaw(mSize);
-            IOUtilities::readAndDecode(in, &mRaw);
-            memcpy(&max, mRaw.data(), std::min(sizeof(itt::ptb), mSize));
+            IOUtilities::readAndDecode(in, &max128);
+            logMax = rff_math::log10(static_cast<double>(max128));
+        }else {
+            IOUtilities::readAndDecode(in, &logMax);
         }
         uint64_t len;
         IOUtilities::readAndDecode(in, &len);
@@ -57,15 +60,24 @@ namespace merutilm::rff2 {
         std::string r = re.data();
         std::string i = im.data();
 
-        std::vector<itt::ref> hnrePeriodRequests;
+        std::vector<uint64_t> hnrePeriodRequests;
         if (version >= 6) {
             IOUtilities::readAndDecode(in, &len);
             hnrePeriodRequests.resize(len);
-            IOUtilities::readAndDecode(in, &hnrePeriodRequests);
+
+            if (version < 7) {
+                std::vector<itt::uint128_t> temp(len);
+                IOUtilities::readAndDecode(in, &temp);
+                for (uint64_t j = 0; j < len; ++j) {
+                    hnrePeriodRequests[j] = static_cast<uint64_t>(temp[j]);
+                }
+            }else {
+                IOUtilities::readAndDecode(in, &hnrePeriodRequests);
+            }
         }
 
 
-        return RFFLocationBinary{lz, std::move(r), std::move(i), max, std::move(hnrePeriodRequests)};
+        return RFFLocationBinary{lz, std::move(r), std::move(i), logMax, std::move(hnrePeriodRequests)};
     }
 
 
@@ -77,8 +89,7 @@ namespace merutilm::rff2 {
     void RFFLocationBinary::write(std::ofstream &out) const {
         uint64_t len = 0;
         IOUtilities::encodeAndWrite(out, logZoom);
-        IOUtilities::encodeAndWrite(out, sizeof(maxIteration));
-        IOUtilities::encodeAndWrite(out, maxIteration);
+        IOUtilities::encodeAndWrite(out, logMaxIteration);
         len = real.length();
         IOUtilities::encodeAndWrite(out, len);
         IOUtilities::encodeAndWrite(out, real.data(), real.length());

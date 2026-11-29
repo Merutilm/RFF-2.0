@@ -5,6 +5,7 @@
 #pragma once
 #include "../algorithm/MPAIndexMapper.hpp"
 #include "../algorithm/PA.h"
+#include "../data/ComputeShaderBatchStagingData.hpp"
 #include "../settings/FractalSettings.h"
 #include "../settings/RenderSettings.h"
 #include "desc/SharedDescriptorTemplate.hpp"
@@ -19,7 +20,7 @@ namespace merutilm::rff2 {
 
         static constexpr uint32_t SET_RENDER_META = 1;
         static constexpr uint32_t BINDING_RM_SSBO = 0;
-        static constexpr uint32_t TARGET_RM_MAX_ITERATION = 0;
+        static constexpr uint32_t TARGET_RM_LOG_MAX_ITERATION = 0;
         static constexpr uint32_t TARGET_RM_MAX_REF_ITERATION = 1;
         static constexpr uint32_t TARGET_RM_LOG_ZOOM = 2;
         static constexpr uint32_t TARGET_RM_BAILOUT = 3;
@@ -56,7 +57,9 @@ namespace merutilm::rff2 {
                                         std::is_same_v<Num, fex> ? "vk_iterate_fex.comp" : "vk_iterate.comp") {}
 
         void updateQueue(vkh::DescriptorUpdateQueue &queue, uint32_t frameIndex) override;
+
         void pipelineInitialized() override;
+
         void renderContextRefreshed() override;
 
         vkh::PipelineSpecialization createSpecializationInfo() override;
@@ -66,7 +69,7 @@ namespace merutilm::rff2 {
 
         void setMeta(const FractalSettings &frt, const RenderSettings &render,
                      const std::vector<complex<Num>> &reference, uint64_t longestPeriod, complex<Num> offset,
-                     uint64_t maxIteration, const CachedPodVector &mpTableData, const CachedPodVector &mapperData,
+                     double logMaxIteration, const CachedPodVector &mpTableData, const CachedPodVector &mapperData,
                      vkh::CommandPool &commandPool) const;
 
         void clearWriteBuffer(vkh::CommandPool &commandPool) const;
@@ -121,7 +124,7 @@ namespace merutilm::rff2 {
     template<Number Num>
     void CPCIterate<Num>::setMeta(const FractalSettings &frt, const RenderSettings &render,
                                   const std::vector<complex<Num>> &reference, const uint64_t longestPeriod, const complex<Num> offset,
-                                  const uint64_t maxIteration, const CachedPodVector &mpTableData,
+                                  const double logMaxIteration, const CachedPodVector &mpTableData,
                                   const CachedPodVector &mapperData,
                                   vkh::CommandPool &commandPool) const {
 
@@ -135,12 +138,12 @@ namespace merutilm::rff2 {
         auto &rmSSBOHost = rmSSBO.getHostObject();
         auto &rmTableUBOHost = rmTableUBO.getHostObject();
 
-        rmSSBOHost.template set<uint64_t>(TARGET_RM_MAX_ITERATION, maxIteration);
+        rmSSBOHost.template set<double>(TARGET_RM_LOG_MAX_ITERATION, logMaxIteration);
         rmSSBOHost.template set<uint64_t>(TARGET_RM_MAX_REF_ITERATION, longestPeriod);
         rmSSBOHost.template set<float>(TARGET_RM_LOG_ZOOM, frt.general.logZoom);
         rmSSBOHost.template set<float>(TARGET_RM_BAILOUT, frt.general.bailout);
         rmSSBOHost.template set<float>(TARGET_RM_CLARITY_MULTIPLIER, render.display.clarityMultiplier);
-        rmSSBOHost.template set<uint32_t>(TARGET_RM_SMOOTH_ITERATION, frt.perturb.smoothIteration);
+        rmSSBOHost.template set<uint32_t>(TARGET_RM_SMOOTH_ITERATION, frt.perturbation.smoothIteration);
         rmSSBOHost.template set<complex<Num>>(TARGET_RM_OFFSET, static_cast<complex<Num>>(offset));
         rmSSBOHost.template resizeArray<complex<Num>>(TARGET_RM_ORBIT, longestPeriod + 1);
         rmSSBOHost.template set<complex<Num>>(TARGET_RM_ORBIT, reference.data());
@@ -221,7 +224,7 @@ namespace merutilm::rff2 {
 
         appendDescriptor<DescRenderMetaIterationVariant>(SET_ITERATION, descriptors);
         vkh::HostDataObjectManager homRm;
-        homRm.template reserve<uint64_t>(TARGET_RM_MAX_ITERATION);
+        homRm.template reserve<double>(TARGET_RM_LOG_MAX_ITERATION);
         homRm.template reserve<uint64_t>(TARGET_RM_MAX_REF_ITERATION);
         homRm.template reserve<float>(TARGET_RM_LOG_ZOOM);
         homRm.template reserve<float>(TARGET_RM_BAILOUT);

@@ -60,7 +60,7 @@ namespace merutilm::rff2 {
             assert(renderData->getReference());
             const int64_t exp10 = Perturbator::logZoomToExp10(frt.general.logZoom);
             frt.reference.center.set_exp10(exp10);
-            fixed_point_complex::add(frt.reference.center, frt.reference.center, renderData->getReference()->hnreCalcNucleusOffset(exp10));
+            fixed_point_complex::add(frt.reference.center, frt.reference.center, renderData->getReference()->hnreApproximateNucleusOffset(exp10));
             app.getRequests().requestRecompute();
         }
         if (disable)
@@ -82,7 +82,7 @@ namespace merutilm::rff2 {
             frt.reference.center = renderData->getReference()->c;
             frt.general.logZoom = renderData->getReference()->generalSettings.logZoom;
             if (renderData->translate(frt.general.logZoom,
-                                      app.getSettings().fractal.perturb, frt.reference.center) == RFFResult::SUCCESS) {
+                                      app.getSettings().fractal.perturbation, frt.reference.center) == RFFResult::SUCCESS) {
                 app.getRequests().requestRecompute();
             } else {
                 vkh::logger::log_err("Please do not try to use incomplete Reference.");

@@ -21,11 +21,11 @@
 
 
 layout (set = 0, binding = 0) buffer Iteration2MapNormalSSBO {
-    double iterations[];
+    double log_iterations[];
 } it2map_normal_settings;
 
 layout (set = 0, binding = 1) buffer Iteration2MapZoomedSSBO {
-    double iterations[];
+    double log_iterations[];
 } it2map_zoomed_settings;
 
 
@@ -39,17 +39,17 @@ layout (set = 4, binding = 0, rgba8) writeonly uniform image2D merged_image_outp
 layout (local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
 
-double get_iteration_normal(ivec2 iter_coord, ivec2 offset) {
-    return it2map_normal_settings.iterations[get_iteration_index(iter_coord, offset)];
+double get_log_iteration_normal(ivec2 iter_coord, ivec2 offset) {
+    return it2map_normal_settings.log_iterations[get_iteration_index(iter_coord, offset)];
 }
 
 
-double get_iteration_zoomed(ivec2 iter_coord, ivec2 offset) {
-    return it2map_zoomed_settings.iterations[get_iteration_index(iter_coord, offset)];
+double get_log_iteration_zoomed(ivec2 iter_coord, ivec2 offset) {
+    return it2map_zoomed_settings.log_iterations[get_iteration_index(iter_coord, offset)];
 }
 
 void set_iteration_output(ivec2 iter_coord, double value) {
-    iteration_settings.iterations[get_iteration_index(iter_coord)] = value;
+    iteration_settings.log_iterations[get_iteration_index(iter_coord)] = value;
 }
 
 void main() {
@@ -69,15 +69,15 @@ void main() {
     vec2 nrt = fract(ntx);
     vec2 zrt = fract(ztx);
 
-    double n00 = get_iteration_normal(ntx_i, ivec2(0, 0));
-    double n10 = get_iteration_normal(ntx_i, ivec2(1, 0));
-    double n01 = get_iteration_normal(ntx_i, ivec2(0, 1));
-    double n11 = get_iteration_normal(ntx_i, ivec2(1, 1));
+    double n00 = get_log_iteration_normal(ntx_i, ivec2(0, 0));
+    double n10 = get_log_iteration_normal(ntx_i, ivec2(1, 0));
+    double n01 = get_log_iteration_normal(ntx_i, ivec2(0, 1));
+    double n11 = get_log_iteration_normal(ntx_i, ivec2(1, 1));
 
-    double z00 = get_iteration_zoomed(ztx_i, ivec2(0, 0));
-    double z10 = get_iteration_zoomed(ztx_i, ivec2(1, 0));
-    double z01 = get_iteration_zoomed(ztx_i, ivec2(0, 1));
-    double z11 = get_iteration_zoomed(ztx_i, ivec2(1, 1));
+    double z00 = get_log_iteration_zoomed(ztx_i, ivec2(0, 0));
+    double z10 = get_log_iteration_zoomed(ztx_i, ivec2(1, 0));
+    double z01 = get_log_iteration_zoomed(ztx_i, ivec2(0, 1));
+    double z11 = get_log_iteration_zoomed(ztx_i, ivec2(1, 1));
 
     vec3 nc00 = palette_get_color(n00).rgb * stripe_get_multiplier(n00);
     vec3 nc10 = palette_get_color(n10).rgb * stripe_get_multiplier(n10);

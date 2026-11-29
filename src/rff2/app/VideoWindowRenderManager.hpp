@@ -8,6 +8,7 @@
 #include "../settings/Settings.h"
 #include "VideoBufferCache.hpp"
 #include "VideoWindowRenderer.hpp"
+#include "../calc/exponent.hpp"
 #include "vulkan-helper/handle/EngineHandler.hpp"
 
 namespace merutilm::rff2 {
@@ -35,7 +36,7 @@ namespace merutilm::rff2 {
 
         void applyCurrentDynamicMap(const RFFDynamicMapBinary &normal, const RFFDynamicMapBinary &zoomed, double currentFrame) const;
 
-        void setMaxIterationDynamic(double maxIteration) const;
+        void setMaxIterationDynamic(double logMaxIteration) const;
 
         void applyShader() const;
 

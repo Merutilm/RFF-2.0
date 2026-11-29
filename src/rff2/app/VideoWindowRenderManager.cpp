@@ -22,19 +22,19 @@ namespace merutilm::rff2 {
     void VideoWindowRenderManager::applyCurrentDynamicMap(const RFFDynamicMapBinary &normal, const RFFDynamicMapBinary &zoomed,
                                                   const double currentFrame) const {
         wc.core.getLogicalDevice().waitDeviceIdle();
-        auto &normalI = normal.iterations;
+        auto &normalI = normal.logIterations;
         if (currentFrame < 1) {
             const std::vector<double> zoomedDefault(normalI.size());
-            renderer->computeCombine2Map->setAllIterations(normalI, zoomedDefault);
+            renderer->computeCombine2Map->setAllLogIterations(normalI, zoomedDefault);
         } else {
-            auto &zoomedI = zoomed.iterations;
-            renderer->computeCombine2Map->setAllIterations(normalI, zoomedI);
+            auto &zoomedI = zoomed.logIterations;
+            renderer->computeCombine2Map->setAllLogIterations(normalI, zoomedI);
         }
     }
 
-    void VideoWindowRenderManager::setMaxIterationDynamic(const double maxIteration) const {
-        renderer->descriptorStorage->iteration->setMaxIteration(maxIteration);
-        renderer->descriptorStorage->iteration->applyMaxIteration();
+    void VideoWindowRenderManager::setMaxIterationDynamic(const double logMaxIteration) const {
+        renderer->descriptorStorage->iteration->setLogMaxIteration(logMaxIteration);
+        renderer->descriptorStorage->iteration->applyLogMaxIteration();
     }
 
     void VideoWindowRenderManager::applyShader() const {

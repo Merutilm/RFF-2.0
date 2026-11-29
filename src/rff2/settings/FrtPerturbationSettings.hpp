@@ -7,8 +7,8 @@
 #include "../calc/iteration_types.hpp"
 
 namespace merutilm::rff2 {
-    struct FrtPerturbSettings {
-        itt::ptb maxIteration;
+    struct FrtPerturbationSettings {
+        double logMaxIteration;
         bool smoothIteration;
         bool autoMaxIteration;
         uint8_t interiorDetectRadiusPower;
@@ -16,6 +16,5 @@ namespace merutilm::rff2 {
         bool absoluteIterationMode;
         uint8_t hnreRadiusThresholdPower;
         uint16_t hnreMaxIterationMultiplier;
-
     };
 }

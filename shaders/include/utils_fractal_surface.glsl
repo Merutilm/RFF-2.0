@@ -10,14 +10,14 @@
 vec3 get_normal(
     ivec2 iter_coord, float m
 ) {
-    double ld = get_iteration(iter_coord, ivec2(-1, -1));
-    double d = get_iteration(iter_coord, ivec2(0, -1));
-    double rd = get_iteration(iter_coord, ivec2(1, -1));
-    double l = get_iteration(iter_coord, ivec2(-1, 0));
-    double r = get_iteration(iter_coord, ivec2(1, 0));
-    double lu = get_iteration(iter_coord, ivec2(-1, 1));
-    double u = get_iteration(iter_coord, ivec2(0, 1));
-    double ru = get_iteration(iter_coord, ivec2(1, 1));
+    double ld = get_log_iteration(iter_coord, ivec2(-1, -1));
+    double d = get_log_iteration(iter_coord, ivec2(0, -1));
+    double rd = get_log_iteration(iter_coord, ivec2(1, -1));
+    double l = get_log_iteration(iter_coord, ivec2(-1, 0));
+    double r = get_log_iteration(iter_coord, ivec2(1, 0));
+    double lu = get_log_iteration(iter_coord, ivec2(-1, 1));
+    double u = get_log_iteration(iter_coord, ivec2(0, 1));
+    double ru = get_log_iteration(iter_coord, ivec2(1, 1));
     float multiplier = float(iteration_info_settings.extent.x) / 1280.0 * m;
 
     float dzDx = float((rd + 2.0 * r + ru) - (ld + 2.0 * l + lu)) * multiplier;

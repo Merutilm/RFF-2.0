@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <string>
 #include <vulkan-helper/base/logger.hpp>
+#include "../calc/rff_math.hpp"
 
 #include <format>
 #include <sstream>
@@ -96,13 +97,10 @@ namespace merutilm::rff2::Utilities {
         return std::format("{:d} B", size);
     }
 
-
-
-    template<typename T>
-    std::string formatThousands(T value) {
+    inline std::string formatThousands(itt::ref value) {
         if (value == 0) return "0";
 
-        std::array<char, 28 * sizeof(T) / 8> buffer{}; //28 = max string length of uint64_t + comma
+        std::array<char, 28 * sizeof(itt::ref) / 8> buffer{}; //28 = max string length of uint64_t + comma
         constexpr size_t len = buffer.size();
         char* p = buffer.data() + len - 1;
         *p = '\0';
@@ -119,19 +117,15 @@ namespace merutilm::rff2::Utilities {
         return std::string(p);
     }
 
-    inline std::string numToString(const itt::ref num) {
-        if (num >= 1.0e10) {
-            const double exp = std::floor(std::log10(num));
-            const double mantissa = num / std::pow(10.0, exp);
-            return std::format("{:.6f}E{}", mantissa, exp);
+    inline std::string numToString(const dex num) {
+        if (num >= dex(1.0e10)) {
+            return num.to_string();
         }else {
-            return formatThousands(num);
+            return formatThousands(static_cast<int64_t>(num));
         }
     }
     inline std::string logToString(const double log) {
-        const double exp = std::floor(log);
-        const double mantissa = std::pow(10, std::fmod(log, 1));
-        return std::format("{:.6f}E{}", mantissa, exp);
+        return rff_math::exp10(log).to_string();
     }
 
 

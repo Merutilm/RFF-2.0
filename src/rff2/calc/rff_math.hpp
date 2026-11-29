@@ -70,7 +70,7 @@ namespace merutilm::rff2::rff_math {
         // exp2 = v * log2(10)
         // mantissa = decimal value of exp2
         const double raw_exp2 = v * std::numbers::ln10 / std::numbers::ln2;
-        const auto exp2 = static_cast<int>(raw_exp2);
+        const auto exp2 = static_cast<int64_t>(raw_exp2);
         return dex{exp2, std::exp2(raw_exp2 - exp2)};
     }
     template<Number Num>

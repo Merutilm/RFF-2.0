@@ -196,6 +196,8 @@ the extension of `info` file is `.rfsm`.
 - The installer and some shaders have been rewritten based on `AI-generated code`. 
 This accounts for approximately `0.5%` of the total source code.
 
+- `GPT-6 Luna` was used to generate `math.glsl` to calculating log and exp.
+
 - `Claude Sonnet 5.5` was used solely to validate and benchmark my `HNRE` algorithm.
 
 - The new algorithm: `STMS` for `Locate Minibrot` was developed by `GPT-6 Astra`. 

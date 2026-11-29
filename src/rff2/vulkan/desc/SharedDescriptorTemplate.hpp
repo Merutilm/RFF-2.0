@@ -4,9 +4,6 @@
 
 #pragma once
 #include <memory>
-#include "../../data/ComputeShaderBatchStagingData.hpp"
-
-#include "../../algorithm/PA.h"
 #include "vulkan-helper/engine/manage/DescriptorManager.hpp"
 #include "vulkan-helper/engine/wrapped/DescriptorTemplate.hpp"
 
@@ -67,9 +64,9 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t BINDING_SSBO_ITERATION_MATRIX = 1;
 
         static constexpr uint32_t TARGET_UBO_ITERATION_EXTENT = 0;
-        static constexpr uint32_t TARGET_UBO_ITERATION_MAX = 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_LOG_MAX = 1;
 
-        static constexpr uint32_t TARGET_SSBO_ITERATION_BUFFER = 0;
+        static constexpr uint32_t TARGET_SSBO_LOG_ITERATION_BUFFER = 0;
 
         void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
                        std::vector<vkh::DescriptorManager> &managers) override {
@@ -77,10 +74,10 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
 
             auto infoManager = vkh::HostDataObjectManager();
             infoManager.reserve<glm::uvec2>(TARGET_UBO_ITERATION_EXTENT);
-            infoManager.reserve<double>(TARGET_UBO_ITERATION_MAX);
+            infoManager.reserve<double>(TARGET_UBO_ITERATION_LOG_MAX);
 
             auto bufferManager = vkh::HostDataObjectManager();
-            bufferManager.reserveArray<double>(TARGET_SSBO_ITERATION_BUFFER, 1);
+            bufferManager.reserveArray<double>(TARGET_SSBO_LOG_ITERATION_BUFFER, 1);
 
             auto ubo = std::make_unique<vkh::Uniform>(core, std::move(infoManager),
                                                       vkh::BufferLocalization::BIDIRECTIONAL, false);

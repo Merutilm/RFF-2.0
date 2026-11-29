@@ -49,11 +49,11 @@ void main() {
 
     ivec2 iter_coord = ivec2(x, h - y - 1);
 
-    double iteration = iteration_settings.iterations[gl_VertexIndex];
+    double log_iteration = iteration_settings.log_iterations[gl_VertexIndex];
 
     float nx = float(x) / w * 2 - 1;
     float ny = float(y) / h * 2 - 1;
-    float nz = 1 - float(iteration - fractal_3d_settings.base_iteration) / fractal_3d_settings.depth_divisor;
+    float nz = 1 - float(log_iteration - fractal_3d_settings.base_iteration) / fractal_3d_settings.depth_divisor;
 
     nx *= float(w) / h;
 
@@ -62,14 +62,14 @@ void main() {
     uint topIndex = (y > 0) ? gl_VertexIndex - w : gl_VertexIndex;
     uint bottomIndex = (y + 1 < h) ? gl_VertexIndex + w : gl_VertexIndex;
 
-    double ld = get_iteration(iter_coord, ivec2(-1, -1));
-    double d = get_iteration(iter_coord, ivec2(0, -1));
-    double rd = get_iteration(iter_coord, ivec2(1, -1));
-    double l = get_iteration(iter_coord, ivec2(-1, 0));
-    double r = get_iteration(iter_coord, ivec2(1, 0));
-    double lu = get_iteration(iter_coord, ivec2(-1, 1));
-    double u = get_iteration(iter_coord, ivec2(0, 1));
-    double ru = get_iteration(iter_coord, ivec2(1, 1));
+    double ld = get_log_iteration(iter_coord, ivec2(-1, -1));
+    double d = get_log_iteration(iter_coord, ivec2(0, -1));
+    double rd = get_log_iteration(iter_coord, ivec2(1, -1));
+    double l = get_log_iteration(iter_coord, ivec2(-1, 0));
+    double r = get_log_iteration(iter_coord, ivec2(1, 0));
+    double lu = get_log_iteration(iter_coord, ivec2(-1, 1));
+    double u = get_log_iteration(iter_coord, ivec2(0, 1));
+    double ru = get_log_iteration(iter_coord, ivec2(1, 1));
 
     vec4 world_position = vec4(nx, ny, nz, 1.0);
     float multiplier = float(w) / 1280;
@@ -82,10 +82,10 @@ void main() {
     double top = lu + 2 * u + ru;
     double bottom = ld + 2 * d + rd;
 
-    fragIterationHi = float(iteration);
-    fragIterationLo = float(iteration - double(fragIterationHi));
+    fragIterationHi = float(log_iteration);
+    fragIterationLo = float(log_iteration - double(fragIterationHi));
 
     fragNormal = normalize(vec3((left - right) * depth * multiplier, (bottom - top) * depth * multiplier, 1.0));
-    fragColor = palette_get_color(iteration).rgb;
+    fragColor = palette_get_color(log_iteration).rgb;
     fragTexcoord = inTexcoord;
 }

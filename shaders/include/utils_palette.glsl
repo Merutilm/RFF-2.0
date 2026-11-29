@@ -6,20 +6,22 @@
 #ifndef UTILS_PALETTE_INCLUDE
 #define UTILS_PALETTE_INCLUDE
 
-vec4 palette_get_color(double iteration) {
+vec4 palette_get_color(double log_iteration) {
 
-    if (iteration == 0 || iteration >= iteration_info_settings.max_value) {
+    if (log_iteration == 0 || log_iteration >= iteration_info_settings.log_max_value) {
         return palette_settings.interior;
     }
 
+    double iteration;
     switch (palette_settings.coloring) {
         case ICM_LINEAR:
+            iteration = exp10(log_iteration);
             break;
         case ICM_SQUARE_ROOT:
-            iteration = sqrt(iteration);
+            iteration = sqrt(exp10(log_iteration));
             break;
         case ICM_LOG:
-            iteration = log(float(iteration));
+            iteration = log_iteration;
             break;
     }
 

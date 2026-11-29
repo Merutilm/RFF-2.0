@@ -80,7 +80,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
             auto &iterSSBO = desc.get<vkh::ShaderStorage>(0, DescIteration::BINDING_SSBO_ITERATION_MATRIX);
             auto &iterSSBOHost = iterSSBO.getHostObject();
 
-            iterSSBOHost.reset(DescIteration::TARGET_SSBO_ITERATION_BUFFER);
+            iterSSBOHost.reset(DescIteration::TARGET_SSBO_LOG_ITERATION_BUFFER);
             iterSSBO.reloadBuffer();
             iterSSBO.localize(commandPool);
 
@@ -101,8 +101,8 @@ namespace merutilm::rff2::SharedDescriptorManager {
             iterUBOHost.set<glm::uvec2>(DescIteration::TARGET_UBO_ITERATION_EXTENT, {width, height});
             iterUBO.update(DescIteration::TARGET_UBO_ITERATION_EXTENT);
 
-            if (iterSSBOHost.getElementCount(DescIteration::TARGET_SSBO_ITERATION_BUFFER) == width * height) return;
-            iterSSBOHost.resizeArray<double>(DescIteration::TARGET_SSBO_ITERATION_BUFFER, width * height);
+            if (iterSSBOHost.getElementCount(DescIteration::TARGET_SSBO_LOG_ITERATION_BUFFER) == width * height) return;
+            iterSSBOHost.resizeArray<double>(DescIteration::TARGET_SSBO_LOG_ITERATION_BUFFER, width * height);
             iterSSBO.reloadBuffer();
             iterSSBO.localize(commandPool);
 
@@ -113,18 +113,18 @@ namespace merutilm::rff2::SharedDescriptorManager {
             vkh::DescriptorUpdater::write(wc.core.getLogicalDevice().getLogicalDeviceHandle(), queue);
         }
 
-        void applyMaxIteration() const {
+        void applyLogMaxIteration() const {
             using namespace SharedDescriptorTemplate;
             const auto &iterUBO = desc.get<vkh::Uniform>(0, DescIteration::BINDING_UBO_ITERATION_INFO);
             iterUBO.update();
         }
 
 
-        void setMaxIteration(const double maxIteration) const {
+        void setLogMaxIteration(const double maxIteration) const {
             using namespace SharedDescriptorTemplate;
             auto &iterUBO = desc.get<vkh::Uniform>(0, DescIteration::BINDING_UBO_ITERATION_INFO);
 
-            iterUBO.getHostObject().set<double>(DescIteration::TARGET_UBO_ITERATION_MAX, maxIteration);
+            iterUBO.getHostObject().set<double>(DescIteration::TARGET_UBO_ITERATION_LOG_MAX, maxIteration);
         }
     };
     struct DescManagerPalette : vkh::DescriptorTemplateManager {

@@ -162,17 +162,11 @@ namespace merutilm::rff2 {
         ImGuiUtils::BeginSettings("Iterations");
 
         auto &calc = app.getSettings().fractal;
-        static std::string maxIterStr;
-        maxIterStr = itt::u128tostr(calc.perturb.maxIteration);
-        if (ImGui::InputText("Max Iteration", &maxIterStr)) {
-            calc.perturb.maxIteration = itt::strtou128(maxIterStr);
-        }
+        ImGui::InputDouble("Log Max Iteration", &calc.perturbation.logMaxIteration);
+        ImGuiUtils::HelpMarker("Set the logarithm of maximum iteration. It is disabled when Auto iteration is enabled.");
 
 
-        ImGuiUtils::HelpMarker("Set maximum iteration. It is disabled when Auto iteration is enabled.");
-
-
-        ImGui::InputScalar("Auto Iteration Multiplier", ImGuiDataType_U16, &calc.perturb.autoIterationMultiplier);
+        ImGui::InputScalar("Auto Iteration Multiplier", ImGuiDataType_U16, &calc.perturbation.autoIterationMultiplier);
         ImGuiUtils::HelpMarker("Set auto iteration multiplier. It is disabled when Auto iteration is disabled.");
 
         if (ImGui::InputFloat("Bailout", &calc.general.bailout)) {
@@ -181,13 +175,13 @@ namespace merutilm::rff2 {
         ImGuiUtils::HelpMarker("Sets The Bailout radius");
 
 
-        ImGui::InputScalar("Interior Detection Threshold", ImGuiDataType_U8, &calc.perturb.interiorDetectRadiusPower);
+        ImGui::InputScalar("Interior Detection Threshold", ImGuiDataType_U8, &calc.perturbation.interiorDetectRadiusPower);
         ImGuiUtils::HelpMarker("Set the interior detection threshold. It calculates the distance between the "
                                "previous and current z at the periodic point.\n"
                                "if the distance is smaller than \"10^-value\", this pixel is set to interior and "
                                "all subsequent iterations are skipped. Set 0 to disable it.");
 
-        ImGui::Checkbox("Smooth Iteration", &calc.perturb.smoothIteration);
+        ImGui::Checkbox("Smooth Iteration", &calc.perturbation.smoothIteration);
         ImGuiUtils::HelpMarker("Sets smooth iterations.");
         ImGuiUtils::EndSettings();
     }
@@ -225,15 +219,15 @@ namespace merutilm::rff2 {
     }
 
     void FnFractal::automaticIterations(RFF2 &app) {
-        ImGui::Checkbox("Auto Iterations", &app.getSettings().fractal.perturb.autoMaxIteration);
+        ImGui::Checkbox("Auto Iterations", &app.getSettings().fractal.perturbation.autoMaxIteration);
     }
     void FnFractal::absoluteIterationMode(RFF2 &app) {
-        ImGui::Checkbox("Absolute Iteration Mode", &app.getSettings().fractal.perturb.absoluteIterationMode);
+        ImGui::Checkbox("Absolute Iteration Mode", &app.getSettings().fractal.perturbation.absoluteIterationMode);
     }
     void FnFractal::hnre(RFF2 &app) {
         ImGuiUtils::BeginSettings("HNRE (Experimental)");
         auto &hnreRequests = app.getSettings().fractal.reference.hnrePeriodRequests;
-        auto &ptb = app.getSettings().fractal.perturb;
+        auto &ptb = app.getSettings().fractal.perturbation;
         auto *ref = app.getCurrentRenderData() ? app.getCurrentRenderData()->getReference() : nullptr;
         itt::ref lastPeriod = ref ? ref->hnreHighestData().longestPeriod() : 1;
 
@@ -286,12 +280,15 @@ namespace merutilm::rff2 {
         const int end = std::min(Constants::UI::LIST_ELEMENTS_PER_PAGE, static_cast<int>(hnreRequests.size()));
 
         if (ImGui::BeginTable("##TxtTable", 4)) {
-            itt::ref p = 1;
+            dex p(1);
             for (int i = 0; i < end; ++i) {
                 ImGui::TableNextColumn();
                 ImGui::PushID(i);
-                std::string formatThousand = Utilities::numToString(p *= hnreRequests[i]);
-                ImGui::Text("%s", formatThousand.data());
+                std::string formatThousand = Utilities::numToString(p *= dex(hnreRequests[i]));
+                p.try_normalize();
+                ImGui::BeginDisabled();
+                ImGui::Button(formatThousand.data());
+                ImGui::EndDisabled();
                 ImGui::SameLine();
 
                 ImGui::PopID();

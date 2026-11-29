@@ -85,15 +85,15 @@ namespace merutilm::rff2 {
             memcpy(this->data.data(), data.data(), data.size() * sizeof(T));
             vkh::BufferContext::fill(context, data);
         }
-        void fillZero() {
+        void fillDefault() {
             updated = true;
-            std::fill_n(data.data(), data.size(), T(0));
+            std::fill_n(data.data(), data.size(), T(-1));
         }
 
-        void loadIfZero() {
+        void loadIfDefault() {
             updated = true;
             for (uint64_t i = 0; i < data.size(); ++i) {
-                if (data[i] == 0) data[i] = *reinterpret_cast<T*>(&context.mappedMemory[i * sizeof(T)]);
+                if (data[i] == T(-1)) data[i] = *reinterpret_cast<T*>(&context.mappedMemory[i * sizeof(T)]);
             }
         }
 
