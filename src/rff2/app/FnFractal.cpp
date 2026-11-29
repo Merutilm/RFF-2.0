@@ -277,7 +277,6 @@ namespace merutilm::rff2 {
                                "The iterations has reached its maximum before escaping, \n"
                                "so the iteration cannot be displayed correctly.");
 
-        ImGuiUtils::BeginSmoothScrollableChild("##TxtList", ImVec2(-FLT_MIN, Constants::UI::LIST_HEIGHT));
 
         const int end = std::min(Constants::UI::LIST_ELEMENTS_PER_PAGE, static_cast<int>(hnreRequests.size()));
 
@@ -293,7 +292,6 @@ namespace merutilm::rff2 {
             ImGui::EndDisabled();
         }
 
-        ImGui::EndChild();
         ImGuiUtils::EndSettings();
     }
 
