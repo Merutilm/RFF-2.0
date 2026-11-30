@@ -145,7 +145,7 @@ namespace merutilm::rff2 {
             HNREMPAData<Num> data;
             data.hnreTarget = &hnreData;
 
-            if (const int minSkip = mpaSettings.minSkipReference; longestPeriod <= minSkip) {
+            if (const int minSkip = mpaSettings.minSkipReference; longestPeriod < minSkip) {
                 mpaData->hnreList.emplace_back(std::move(data));
             } else {
                 data.buffer = &buffer;

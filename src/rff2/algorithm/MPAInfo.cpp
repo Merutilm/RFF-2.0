@@ -92,10 +92,10 @@ namespace merutilm::rff2 {
         // 23 + 2
         // 27 + 2
         // ...
-
         const int maxMultiplier = mpaSettings.maxMultiplierBetweenLevel;
         const int minSkip = mpaSettings.minSkipReference;
-        const itt::ref longestPeriod = referencePeriod[referencePeriod.size() - 1];
+
+        RFF_ASSERT(referencePeriod.size() >= 1 && referencePeriod.back() >= minSkip);
 
         itt::ref currentRefPeriod = minSkip;
 
@@ -109,28 +109,29 @@ namespace merutilm::rff2 {
 
         for (itt::ref p: referencePeriod) {
             // Generate Period Array
+            if (p < minSkip) continue;
 
-            if (p >= minSkip &&
-                (p == longestPeriod && currentRefPeriod != longestPeriod || currentRefPeriod * maxMultiplier <= p)) {
-                // If next valid period is "maxMultiplierBetweenLevel^2" times larger than "currentPeriod",
-                // add currentPeriod * "maxMultiplierBetweenLevel" period
-                // until the multiplier between level is lower than the square of "maxMultiplierBetweenLevel".
-                // It is artificially-created period.
-
-                while (currentRefPeriod >= minSkip && currentRefPeriod * maxMultiplier * maxMultiplier < p) {
-
-                    tablePeriods.push_back(currentRefPeriod * maxMultiplier);
-                    isArtificial.push_back(true);
-
-                    currentRefPeriod *= maxMultiplier;
-                }
-
-                // Otherwise, add generated period to period array.
-
-                tablePeriods.push_back(p);
-                isArtificial.push_back(false);
-                currentRefPeriod = p;
+            if (tablePeriods.size() == 1) {
+                if (currentRefPeriod * maxMultiplier > p) continue;
+            } else if (tablePeriods.back() * maxMultiplier > p) {
+                tablePeriods.pop_back();
+                isArtificial.pop_back();
+                currentRefPeriod = tablePeriods.back();
             }
+            while (currentRefPeriod * maxMultiplier * maxMultiplier < p) {
+                currentRefPeriod *= maxMultiplier;
+                tablePeriods.push_back(currentRefPeriod);
+                isArtificial.push_back(true);
+            }
+
+            tablePeriods.push_back(p);
+            isArtificial.push_back(false);
+            currentRefPeriod = tablePeriods.back();
+        }
+
+        if (tablePeriods.back() != referencePeriod.back()) {
+            tablePeriods.back() = referencePeriod.back();
+            isArtificial.back() = false;
         }
     }
 
