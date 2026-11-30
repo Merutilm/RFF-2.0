@@ -18,15 +18,17 @@ namespace merutilm::rff2 {
         FrtGeneralSettings generalSettings;
         FrtReferenceSettings refSettings;
         fixed_point_complex c;
+        dex dcMax;
 
         std::vector<ReferenceCheckpoint> highestHNRECheckpoints;
 
         ReferenceDataBase() = default;
 
         explicit ReferenceDataBase(FrtGeneralSettings generalSettings, FrtReferenceSettings refSettings,
-                                   fixed_point_complex &&c,
+                                   fixed_point_complex &&c, dex dcMax,
                                    std::vector<ReferenceCheckpoint> &&highestHNRECheckpoints) :
             generalSettings(std::move(generalSettings)), refSettings(std::move(refSettings)), c(std::move(c)),
+        dcMax(dcMax),
         highestHNRECheckpoints(std::move(highestHNRECheckpoints)) {}
 
         virtual ~ReferenceDataBase() = default;
@@ -40,8 +42,6 @@ namespace merutilm::rff2 {
         [[nodiscard]] virtual size_t calcTotalLength() const = 0;
 
         [[nodiscard]] virtual size_t hnreCount() const = 0;
-
-        [[nodiscard]] virtual dex hnreHighestTransformedScale() const = 0;
     };
 
     template<Number Num>
@@ -49,9 +49,9 @@ namespace merutilm::rff2 {
         std::vector<HNREReferenceData<Num>> hnreList;
 
         explicit ReferenceData(FrtGeneralSettings generalSettings, FrtReferenceSettings refSettings,
-                               fixed_point_complex &&c, std::vector<HNREReferenceData<Num>> &&hnreList,
+                               fixed_point_complex &&c, dex dcMax, std::vector<HNREReferenceData<Num>> &&hnreList,
                                std::vector<ReferenceCheckpoint> &&highestHNRECheckpoints) :
-            ReferenceDataBase(std::move(generalSettings), std::move(refSettings), std::move(c),
+            ReferenceDataBase(std::move(generalSettings), std::move(refSettings), std::move(c), dcMax,
                               std::move(highestHNRECheckpoints)),
             hnreList(std::move(hnreList)) {}
 
@@ -82,10 +82,6 @@ namespace merutilm::rff2 {
 
 
         [[nodiscard]] size_t hnreCount() const override { return hnreList.size(); }
-
-        [[nodiscard]] dex hnreHighestTransformedScale() const override {
-            return dex(hnreList.back().scale);
-        }
     };
 
 } // namespace merutilm::rff2

@@ -363,7 +363,7 @@ namespace merutilm::rff2 {
 
         std::array<int64_t, EXP10_HISTORY_LENGTH> exp10History{};
 
-        if (reference.hnreHighestTransformedScale() < dcd) {
+        if (reference.dcMax < dcd) {
             vkh::logger::log_err("Center could not be found");
             return std::nullopt;
         }

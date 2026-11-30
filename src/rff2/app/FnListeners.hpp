@@ -9,7 +9,7 @@
 namespace merutilm::rff2::FnListeners {
 
 
-    using FnRefCalcW = std::function<void(itt::ref)>;
+    using FnRefCalcW = std::function<void(dex)>;
     template<typename F>
     concept FnRefCalc = std::is_convertible_v<F, FnRefCalcW>;
 

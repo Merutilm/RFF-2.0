@@ -41,6 +41,7 @@ namespace merutilm::rff2 {
         fixed_point_complex cOrig;
         const int32_t exp10;
         const size_t highestHNRERefInitialCapacity;
+        const dex dcMax;
 
         // if empty: no HNRE, using full orbit calculation
         std::vector<HNREReferenceData<Num>> hnreList;
@@ -65,7 +66,7 @@ namespace merutilm::rff2 {
         complex<Num> fpgBn = complex<Num>::ZERO;
         fixed_point_complex fzgAnArb;
         complex<Num> fzgAnPartition = complex<Num>::ONE;
-        dex transformedDcMax;
+        dex transformedDcMax = dcMax;
 
 
         void resetPartitionAn() { fzgAnPartition = complex<Num>::ONE; }
@@ -94,7 +95,7 @@ namespace merutilm::rff2 {
         std::unique_ptr<ReferenceData<Num>> extract() &&;
 
     private:
-        [[nodiscard]] RFFResult generateHNRE(itt::ref periodMultiplier, size_t initialCapacity, itt::ref periodLimit,
+        [[nodiscard]] RFFResult hnreGenerate(dex periodMultiplier, size_t initialCapacity, itt::ref periodLimit,
                                              dex &mergedPeriod);
 
         void resetAnBn();
@@ -119,8 +120,8 @@ namespace merutilm::rff2 {
             const FrtReferenceSettings &refSettings, const int32_t exp10, const size_t highestHNRERefInitialCapacity,
             const dex dcMax, std::vector<itt::ref> requestedHNREPeriods, FnRefCalc &&fnRefCalc) :
         state(state), generalSettings(generalSettings), refSettings(refSettings), exp10(exp10),
-        highestHNRERefInitialCapacity(highestHNRERefInitialCapacity),
-        hnrePeriodRequests(std::move(requestedHNREPeriods)), fnRefCalc(std::move(fnRefCalc)), transformedDcMax(dcMax) {}
+        highestHNRERefInitialCapacity(highestHNRERefInitialCapacity), dcMax(dcMax),
+        hnrePeriodRequests(std::move(requestedHNREPeriods)), fnRefCalc(std::move(fnRefCalc)) {}
 
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
@@ -243,33 +244,33 @@ namespace merutilm::rff2 {
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::generate() {
-        itt::ref periodMultiplier = 1;
         cOrig = refSettings.center.create_variant(exp10);
         cTrans = cOrig;
+        dex periodMultiplier = dex::ONE;
         dex mergedPeriod = dex::ONE;
         for (const itt::ref hnrePeriod: hnrePeriodRequests) {
             if (RFFResult result;
-                (result = generateHNRE(periodMultiplier, hnrePeriod, hnrePeriod, mergedPeriod)) != RFFResult::SUCCESS) {
+                (result = hnreGenerate(periodMultiplier, hnrePeriod, hnrePeriod, mergedPeriod)) != RFFResult::SUCCESS) {
                 return result;
             }
-            periodMultiplier *= hnrePeriod;
 
+            periodMultiplier *= hnrePeriod;
             if (hnreList.back().longestPeriod() < hnrePeriod)
                 return RFFResult::SUCCESS;
 
             transformedDcMax *= hnreList.back().dcTransform.norm();
             transformedDcMax.try_normalize();
+            periodMultiplier.try_normalize();
             mergedPeriod.try_normalize();
             cTrans = hnreList.back().nextCInput;
         }
-        return generateHNRE(periodMultiplier, highestHNRERefInitialCapacity, 0, mergedPeriod);
+        return hnreGenerate(periodMultiplier, highestHNRERefInitialCapacity, 0, mergedPeriod);
     }
 
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
-    RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::generateHNRE(const itt::ref periodMultiplier,
-                                                                  size_t initialCapacity, const itt::ref periodLimit,
-                                                                  dex &mergedPeriod) {
+    RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::hnreGenerate(const dex periodMultiplier, size_t initialCapacity,
+                                                                  const itt::ref periodLimit, dex &mergedPeriod) {
         if (state.interruptRequested()) {
             return RFFResult::TERMINATED;
         }
@@ -323,16 +324,18 @@ namespace merutilm::rff2 {
         checkpoints.emplace_back(z, refIteration, static_cast<complex<dex>>(fzgAnPartition));
         tryOverwriteApproximatedDerivatives();
 
+        dex prevMergedPeriod = mergedPeriod;
+        mergedPeriod *= dex(refIteration);
+
         hnreList.emplace_back(std::move(processor).finish(), z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn),
-                              transformedDcMax, exp10, temps, std::move(periodArray),
-                              mergedPeriod *= dex(refIteration));
+                              exp10, temps, std::move(periodArray), prevMergedPeriod, mergedPeriod);
 
         return RFFResult::SUCCESS;
     }
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     std::unique_ptr<ReferenceData<Num>> MB2ReferenceGenerator<Num, FnRefCalc>::extract() && {
-        result = std::make_unique<ReferenceData<Num>>(generalSettings, refSettings, std::move(cOrig),
+        result = std::make_unique<ReferenceData<Num>>(generalSettings, refSettings, std::move(cOrig), dcMax,
                                                       std::move(hnreList), std::move(checkpoints));
 
         return std::move(result);

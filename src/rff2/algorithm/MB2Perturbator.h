@@ -45,11 +45,12 @@ namespace merutilm::rff2 {
         static constexpr uint32_t PERIODIC_POINT_HISTORY_LENGTH = 8;
         const ReferenceData<Num> &reference;
         const MPAData<Num> &table;
+        Num dcMax;
 
         explicit MB2Perturbator(ParallelRenderState &state, const FrtGeneralSettings &generalSettings,
                                 const FrtPerturbationSettings &ptbSettings, const ReferenceData<Num> &reference,
-                                const MPAData<Num> &table) :
-            MB2PerturbatorBase(state, generalSettings, ptbSettings), reference(reference), table(table) {}
+                                const MPAData<Num> &table, const Num dcMax) :
+            MB2PerturbatorBase(state, generalSettings, ptbSettings), reference(reference), table(table), dcMax(dcMax) {}
 
         ~MB2Perturbator() override = default;
 
@@ -60,7 +61,7 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] bool checkInteriorBasic(const complex<Num> &c, const complex<Num> &dc) const;
 
-        bool checkInteriorAndApply(const complex<Num> &dz, const Num scale, const float interiorDetectRadius,
+        bool checkInteriorAndApply(const complex<Num> &dz,
                                    std::array<complex<Num>, PERIODIC_POINT_HISTORY_LENGTH> &pdz, int &pdzIndex) const;
         void applyMPApproximation(HNREReferenceView<Num> &referenceView, HNREMPAView<Num> &mpaView, complex<Num> &dz,
                                   const complex<Num> &dc, itt::ptb &iteration, itt::ref &refIteration) const;
@@ -142,8 +143,7 @@ namespace merutilm::rff2 {
         return false;
     }
     template<Number Num>
-    bool MB2Perturbator<Num>::checkInteriorAndApply(const complex<Num> &dz, const Num scale,
-                                                    const float interiorDetectRadius,
+    bool MB2Perturbator<Num>::checkInteriorAndApply(const complex<Num> &dz,
                                                     std::array<complex<Num>, PERIODIC_POINT_HISTORY_LENGTH> &pdz,
                                                     int &pdzIndex) const {
         if (interiorDetectRadius == 0)
@@ -151,7 +151,7 @@ namespace merutilm::rff2 {
 
         for (const complex<Num> &pdz0: pdz) {
             Num rad = (pdz0 - dz).max();
-            if (rad * rad < scale * interiorDetectRadius) {
+            if (rad * rad < dcMax * interiorDetectRadius) {
                 return true;
             }
         }
@@ -233,17 +233,11 @@ namespace merutilm::rff2 {
         for (size_t i = table.hnreList.size(); i > 0; --i) {
             const HNREMPAData<Num> &data = table.hnreList[i - 1];
 
-            iteration *= static_cast<double>(data.hnreTarget->longestPeriod());
-
             if (iteration >= maxIteration)
                 return AbsIterationMode ? rff_math::log10(static_cast<double>(absIteration))
                                         : ptbSettings.logMaxIteration;
 
-
             if (iteration + data.hnreTarget->mergedPeriod * ptbSettings.hnreMaxIterationMultiplier == iteration) {
-                for (int j = i - 1; j > 0; --j) {
-                    iteration *= dex(table.hnreList[j - 1].hnreTarget->longestPeriod());
-                }
                 return AbsIterationMode ? rff_math::log10(static_cast<double>(absIteration))
                                         : rff_math::log10(iteration); // precision cutting. no longer available
             }
@@ -280,7 +274,6 @@ namespace merutilm::rff2 {
         // field reference
         const HNREMPAData<Num> &data = table.hnreList[0];
         const auto dc0 = static_cast<complex<Num>>(dc + off);
-        const Num scale = data.hnreTarget->scale;
         const itt::ref maxRefIteration = data.hnreTarget->longestPeriod();
 
         // basic interior detection
@@ -317,7 +310,7 @@ namespace merutilm::rff2 {
 
             const complex<Num> z = referenceView.get() + dz;
             if (tryRebase(referenceView, z, dz, refIteration, maxRefIteration) &&
-                checkInteriorAndApply(dz, scale, interiorDetectRadius, pdz, pdzIndex)) {
+                checkInteriorAndApply(dz, pdz, pdzIndex)) {
                 accIteration = maxIteration0;
                 return;
             }
@@ -356,7 +349,6 @@ namespace merutilm::rff2 {
         itt::ptb smallDzIterationStore = 0;
 
         const auto dc0 = static_cast<complex<Num>>(dc + off);
-        const Num scale = data.hnreTarget->scale;
         const itt::ref maxRefIteration = data.hnreTarget->longestPeriod();
 
         // basic interior detection
@@ -389,7 +381,7 @@ namespace merutilm::rff2 {
 
             const complex<Num> z = referenceView.get() + dz;
             if (tryRebase(referenceView, z, dz, refIteration, maxRefIteration) &&
-                checkInteriorAndApply(dz, scale, interiorDetectRadius, pdz, pdzIndex)) {
+                checkInteriorAndApply(dz, pdz, pdzIndex)) {
                 accIteration = maxIteration;
                 return;
             }
@@ -413,7 +405,7 @@ namespace merutilm::rff2 {
         // refine the result
         if constexpr (SmallDzRequired) {
             dz = smallZStore;
-            accIteration += dex(smallDzIterationStore);
+            accIteration += dex(smallDzIterationStore * data.hnreTarget->prevMergedPeriod);
         } else {
             const double prevDistance = std::sqrt(prevDistance2);
             const double currDistance = std::sqrt(currDistance2);

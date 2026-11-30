@@ -16,6 +16,7 @@ namespace merutilm::rff2 {
         fixed_point_complex mbNucleusOff{};
         std::vector<itt::ref> generatedPeriods;
 
+        dex prevMergedPeriod;
         dex mergedPeriod;
 
         complex<dex> dcTransform;
@@ -25,8 +26,8 @@ namespace merutilm::rff2 {
 
         HNREDataBase() = default;
 
-        explicit HNREDataBase(std::vector<itt::ref> &&generatedPeriods, const dex mergedPeriod) :
-            generatedPeriods(std::move(generatedPeriods)), mergedPeriod(mergedPeriod) {}
+        explicit HNREDataBase(std::vector<itt::ref> &&generatedPeriods, const dex prevMergedPeriod, const dex mergedPeriod) :
+            generatedPeriods(std::move(generatedPeriods)), prevMergedPeriod(prevMergedPeriod), mergedPeriod(mergedPeriod) {}
 
         itt::ref longestPeriod() const {
             return generatedPeriods.back();
@@ -37,16 +38,13 @@ namespace merutilm::rff2 {
     template<Number Num>
     struct HNREReferenceData : HNREDataBase, SRPCData<itt::ref, complex<Num>> {
 
-        Num scale;
-
         HNREReferenceData() = default;
 
         explicit HNREReferenceData(SRPCData<itt::ref, complex<Num>> &&data, fixed_point_complex &z,
-                                   fixed_point_complex &c, fixed_point_complex &fzgAn, const complex<dex> &fpgBn,
-                                   const dex transformedDcMax, const int64_t exp10,
+                                   fixed_point_complex &c, fixed_point_complex &fzgAn, const complex<dex> &fpgBn, const int64_t exp10,
                                    std::array<fixed_point_decimal, fixed_point_util::TEMPS_COUNT> &temps,
-                                   std::vector<itt::ref> &&generatedPeriods, const dex mergedPeriod) :
-            HNREDataBase(std::move(generatedPeriods), mergedPeriod), SRPCData<itt::ref, complex<Num>>(std::move(data)) {
+                                   std::vector<itt::ref> &&generatedPeriods, const dex prevMergedPeriod, const dex mergedPeriod) :
+            HNREDataBase(std::move(generatedPeriods), prevMergedPeriod, mergedPeriod), SRPCData<itt::ref, complex<Num>>(std::move(data)) {
 
             mbNucleusOff.set_exp10(exp10);
             mbNucleus.set_exp10(exp10);
@@ -69,7 +67,6 @@ namespace merutilm::rff2 {
 
             fixed_point_complex::mul(nextCInput, fzgAn, z, temps);
             fixed_point_complex::add(mbNucleus, c, mbNucleusOff);
-            scale = Num(std::max(transformedDcMax, estimateDcMaxScale()));
         }
 
         [[nodiscard]] const std::vector<complex<Num>> &getCompressedArray() const {
@@ -80,10 +77,5 @@ namespace merutilm::rff2 {
         }
 
         [[nodiscard]] HNREReferenceView<Num> makeReferenceView() const;
-
-    private:
-        [[nodiscard]] dex estimateDcMaxScale() const {
-            return dex(32.0) / dcTransform.norm();
-        }
     };
 } // namespace merutilm::rff2

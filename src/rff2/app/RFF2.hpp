@@ -465,12 +465,12 @@ namespace merutilm::rff2 {
         };
     }
     inline auto RFF2::getFnRefCalc(double startTime) {
-        return [this, startTime](const itt::ref p) {
+        return [this, startTime](const dex p) {
             static double time = rootWindowContext->getWindow()->getTime();
             const double elapsed = rootWindowContext->getWindow()->getTime() - time;
             if (elapsed > Constants::Status::UI_REFRESH_INTERVAL) {
                 time = rootWindowContext->getWindow()->getTime();
-                setStatusMessage(Constants::Status::RENDER_STATUS, periodToStatusString(dex(p)));
+                setStatusMessage(Constants::Status::RENDER_STATUS, periodToStatusString(p));
                 setStatusMessage(Constants::Status::TIME_STATUS,
                                  std::format("Time : {}", Utilities::formatTime(time - startTime)));
             }
