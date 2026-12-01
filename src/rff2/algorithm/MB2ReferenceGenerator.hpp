@@ -66,7 +66,7 @@ namespace merutilm::rff2 {
         complex<Num> fpgBn = complex<Num>::ZERO;
         fixed_point_complex fzgAnArb;
         complex<Num> fzgAnPartition = complex<Num>::ONE;
-        dex transformedDcMax = dcMax;
+        dex dcMaxAdjusted = dcMax;
 
 
         void resetPartitionAn() { fzgAnPartition = complex<Num>::ONE; }
@@ -258,11 +258,8 @@ namespace merutilm::rff2 {
             if (hnreList.back().longestPeriod() < hnrePeriod)
                 return RFFResult::SUCCESS;
 
-            transformedDcMax *= hnreList.back().dcTransform.norm();
-            transformedDcMax.try_normalize();
             periodMultiplier.try_normalize();
             mergedPeriod.try_normalize();
-            cTrans = hnreList.back().nextCInput;
         }
         return hnreGenerate(periodMultiplier, highestHNRERefInitialCapacity, 0, mergedPeriod);
     }
@@ -328,7 +325,12 @@ namespace merutilm::rff2 {
         mergedPeriod *= dex(refIteration);
 
         hnreList.emplace_back(std::move(processor).finish(), z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn),
-                              exp10, temps, std::move(periodArray), prevMergedPeriod, mergedPeriod);
+                              exp10, temps, std::move(periodArray), prevMergedPeriod, mergedPeriod, static_cast<Num>(dcMaxAdjusted));
+
+        dcMaxAdjusted *= hnreList.back().dcTransform.norm();
+        dcMaxAdjusted.try_normalize();
+
+        cTrans = hnreList.back().nextCInput;
 
         return RFFResult::SUCCESS;
     }
@@ -351,7 +353,7 @@ namespace merutilm::rff2 {
     bool MB2ReferenceGenerator<Num, FnRefCalc>::tryUpdateDerivatives(itt::ref periodLimit) {
         radius2 = z0.norm_sqr();
         complex<Num> fpgBnTemp = fpgBn * z0 * Num(2) + Num(1);
-        Num fpgRadius = fpgBnTemp.max() * Num(transformedDcMax);
+        Num fpgRadius = fpgBnTemp.max() * Num(dcMaxAdjusted);
 
         if (refIteration > 0 && fpgRadius > radius2 || (periodLimit != 0 && refIteration == periodLimit)) {
             return false;

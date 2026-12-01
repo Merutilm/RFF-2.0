@@ -57,12 +57,10 @@ namespace merutilm::rff2 {
         [[nodiscard]] double compute(complex<dex> dc) const noexcept override;
 
     private:
-        bool innerCardioidTest(const complex<Num> &dc) const;
+        [[nodiscard]] bool checkInteriorBasic(const complex<Num> &c) const;
 
-        [[nodiscard]] bool checkInteriorBasic(const complex<Num> &c, const complex<Num> &dc) const;
-
-        bool checkInteriorAndApply(const complex<Num> &dz,
-                                   std::array<complex<Num>, PERIODIC_POINT_HISTORY_LENGTH> &pdz, int &pdzIndex) const;
+        bool checkInteriorAndApply(const complex<Num> &dz, std::array<complex<Num>, 8> &pdz,
+                                   const HNREMPAData<Num> &data, int &pdzIndex) const;
         void applyMPApproximation(HNREReferenceView<Num> &referenceView, HNREMPAView<Num> &mpaView, complex<Num> &dz,
                                   const complex<Num> &dc, itt::ptb &iteration, itt::ref &refIteration) const;
 
@@ -105,25 +103,8 @@ namespace merutilm::rff2 {
         }
     }
 
-
     template<Number Num>
-    bool MB2Perturbator<Num>::innerCardioidTest(const complex<Num> &dc) const {
-        // fast calculation of period-n bulb
-        const auto cOff = static_cast<complex<dex>>(dc) - static_cast<complex<dex>>(reference.hnreList.mbNucleusOff);
-        const auto cOffSqr = cOff.norm_sqr();
-        const auto s = reference.hnreList.scale * 4;
-        const auto rot = reference.hnreList.mbRotation;
-        const auto cos = rff_math::cos(rot);
-        const auto sin = rff_math::sin(rot);
-
-        const auto r2 = s * s * cOffSqr;
-        const auto t2 = s * (cOff.re * cos - cOff.im * sin);
-        return r2 * r2 < 6 * r2 + 8 * t2 + 3;
-    }
-
-
-    template<Number Num>
-    bool MB2Perturbator<Num>::checkInteriorBasic(const complex<Num> &c, const complex<Num> &dc) const {
+    bool MB2Perturbator<Num>::checkInteriorBasic(const complex<Num> &c) const {
         if (rff_math::is_zero(c.im) && c.re < Num(0.25) && c.re >= Num(-2))
             return true;
 
@@ -145,13 +126,14 @@ namespace merutilm::rff2 {
     template<Number Num>
     bool MB2Perturbator<Num>::checkInteriorAndApply(const complex<Num> &dz,
                                                     std::array<complex<Num>, PERIODIC_POINT_HISTORY_LENGTH> &pdz,
+                                                    const HNREMPAData<Num> &data,
                                                     int &pdzIndex) const {
         if (interiorDetectRadius == 0)
             return false;
 
         for (const complex<Num> &pdz0: pdz) {
             Num rad = (pdz0 - dz).max();
-            if (rad * rad < dcMax * interiorDetectRadius) {
+            if (rad * rad < interiorDetectRadius * data.hnreTarget->dcMaxAdjusted) {
                 return true;
             }
         }
@@ -284,7 +266,7 @@ namespace merutilm::rff2 {
         referenceView.next();
 
 
-        if (checkInteriorBasic(referenceView.get() + dc0, dc0)) {
+        if (checkInteriorBasic(referenceView.get() + dc0)) {
             accIteration = maxIteration0;
             return;
         }
@@ -310,7 +292,7 @@ namespace merutilm::rff2 {
 
             const complex<Num> z = referenceView.get() + dz;
             if (tryRebase(referenceView, z, dz, refIteration, maxRefIteration) &&
-                checkInteriorAndApply(dz, pdz, pdzIndex)) {
+                checkInteriorAndApply(dz, pdz, data, pdzIndex)) {
                 accIteration = maxIteration0;
                 return;
             }
@@ -357,7 +339,7 @@ namespace merutilm::rff2 {
         if (data.buffer)
             mpaView.emplace(data.makeMPAView());
         referenceView.next();
-        if (checkInteriorBasic(referenceView.get() + dc0, dc0)) {
+        if (checkInteriorBasic(referenceView.get() + dc0)) {
             accIteration = maxIteration;
             return;
         }
@@ -381,7 +363,7 @@ namespace merutilm::rff2 {
 
             const complex<Num> z = referenceView.get() + dz;
             if (tryRebase(referenceView, z, dz, refIteration, maxRefIteration) &&
-                checkInteriorAndApply(dz, pdz, pdzIndex)) {
+                checkInteriorAndApply(dz, pdz, data, pdzIndex)) {
                 accIteration = maxIteration;
                 return;
             }

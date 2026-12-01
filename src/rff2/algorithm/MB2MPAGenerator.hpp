@@ -49,10 +49,11 @@ namespace merutilm::rff2 {
         std::vector<itt::ref> itCountLim;
         std::vector<PAGenerator<Num>> currentPA;
         std::vector<uint64_t> currentPASkips;
+        size_t unitIndex = 0;
         std::vector<bool> generationAvailable;
-        itt::ref pulledTableIndex = 0;
         size_t flattenTableIndex = 0;
         itt::ref iteration = 0;
+        std::optional<SRPCCursor<itt::ref>> cursor;
     };
 
 
@@ -236,19 +237,21 @@ namespace merutilm::rff2 {
     template<Number Num, FnListeners::FnCreatingTable FnCreatingTable>
     bool MB2MPAGenerator<Num, FnCreatingTable>::cTryJumpTableGeneration(HNREMPAData<Num> &data, CProcessor<Num> &cp) {
 
-        if (data.info.pulledMPACompressor.empty())
+        if (data.info.pulledMPACompressor.empty() || cp.unitIndex >= data.info.pulledMPACompressor.size())
             return false;
 
-        const PulledMPACompressionUnit *containedTool =
-                SRPCUtils::find(data.info.pulledMPACompressor, cp.pulledTableIndex + 1);
-        if (containedTool == nullptr || containedTool->start != cp.pulledTableIndex + 1) {
+        const PulledMPACompressionUnit &unit = data.info.pulledMPACompressor[cp.unitIndex];
+        if (unit.start != cp.cursor->currentOriginalIndex() + 1) {
             return false;
         }
+
+        ++cp.unitIndex;
+
         const auto &tablePeriods = data.info.tablePeriods;
         const size_t levels = tablePeriods.size();
         const auto &skippableIterationsCount = data.info.skippableIterationCounts;
         const size_t level =
-                ArrayUtils::binarySearch(skippableIterationsCount, containedTool->end - containedTool->start + 2);
+                ArrayUtils::binarySearch(skippableIterationsCount, unit.end - unit.start + 2);
         // count itself and periodic point, +2
 
         const size_t generatedLevels = MPAIndexMapperUtils::iterationToGeneratedLevels(data.info, cp.iteration);
@@ -280,7 +283,7 @@ namespace merutilm::rff2 {
             }
         }
 
-        cp.pulledTableIndex += skippableIterationsCount[level];
+        cp.cursor->jump(skippableIterationsCount[level]);
         cp.iteration += skip;
         cp.flattenTableIndex += generatedLevels;
 
@@ -479,17 +482,18 @@ namespace merutilm::rff2 {
 
         bool jumped = false;
         if (levels > 0) {
-
-            const size_t compIndex = SRPCUtils::compress(data.info.pulledMPACompressor, cp.pulledTableIndex);
+#ifndef NDEBUG
+            const size_t compIndex = SRPCUtils::compress(data.info.pulledMPACompressor, cp.cursor->currentOriginalIndex());
             RFF_ASSERT(buffer.flattenIndexMapper.sizeUsed > compIndex);
-            data.interpretMapper(compIndex) = {.mapped = cp.flattenTableIndex, .generatedLevels = levels};
+#endif
+            data.interpretMapper(cp.cursor->currentRefIndex()) = {.mapped = cp.flattenTableIndex, .generatedLevels = levels};
 
             jumped = cTryJumpTableGeneration(data, cp);
         }
 
         if (!jumped) {
             if (levels > 0) {
-                ++cp.pulledTableIndex;
+                cp.cursor->next();
                 cp.flattenTableIndex += levels;
             }
 
@@ -525,8 +529,9 @@ namespace merutilm::rff2 {
         cp.currentPA = std::vector(levels, PAGenerator<Num>(*data.hnreTarget, epsilon, dcMax, 1));
 
         cp.iteration = 1;
-        cp.pulledTableIndex = 0;
+        cp.unitIndex = 0;
         cp.flattenTableIndex = 0;
+        cp.cursor.emplace(data.info.pulledMPACompressor);
 
         return cp;
     }

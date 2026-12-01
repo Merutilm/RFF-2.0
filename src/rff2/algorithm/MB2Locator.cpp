@@ -62,7 +62,7 @@ namespace merutilm::rff2 {
         // An, Bn generation
         for (itt::ref iteration = startIteration; iteration < endIteration; ++iteration) {
 
-            if (state.interruptRequested() && iteration % Constants::Fractal::HOTPATH_INTERRUPT_CHECK_INTERVAL)
+            if (iteration % Constants::Fractal::HOTPATH_INTERRUPT_CHECK_INTERVAL && state.interruptRequested())
                 return PartitionStatus::INTERRUPTED;
 
             if (iteration > 0) {
@@ -306,9 +306,13 @@ namespace merutilm::rff2 {
     void MB2Locator::refreshInfos(const complex<dex> &fzgAn, const complex<dex> &fpgBn, const fixed_point_complex &dc,
                                   complex<dex> &mbScale, double &aimLogZoom, int64_t &aimExp10, dex &dcd) {
         mbScale = fzgAn * fpgBn;
-        aimLogZoom = rff_math::log10(mbScale.max());
-        aimExp10 = Perturbator::logZoomToExp10(aimLogZoom + MB2_LOG_ZOOM_OFFSET);
-        dcd = static_cast<complex<dex>>(dc).max();
+
+        if (!mbScale.is_zero()) {
+            aimLogZoom = rff_math::log10(mbScale.max());
+            aimExp10 = Perturbator::logZoomToExp10(aimLogZoom + MB2_LOG_ZOOM_OFFSET);
+            dcd = static_cast<complex<dex>>(dc).max();
+        }
+
     }
 
     bool MB2Locator::shouldAbort() {

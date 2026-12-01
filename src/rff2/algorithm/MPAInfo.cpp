@@ -95,7 +95,7 @@ namespace merutilm::rff2 {
         const int maxMultiplier = mpaSettings.maxMultiplierBetweenLevel;
         const int minSkip = mpaSettings.minSkipReference;
 
-        RFF_ASSERT(referencePeriod.size() >= 1 && referencePeriod.back() >= minSkip);
+        assert(referencePeriod.size() >= 1 && referencePeriod.back() >= minSkip);
 
         itt::ref currentRefPeriod = minSkip;
 

@@ -38,18 +38,21 @@ namespace merutilm::rff2 {
     template<Number Num>
     struct HNREReferenceData : HNREDataBase, SRPCData<itt::ref, complex<Num>> {
 
+        Num dcMaxAdjusted;
+
         HNREReferenceData() = default;
 
         explicit HNREReferenceData(SRPCData<itt::ref, complex<Num>> &&data, fixed_point_complex &z,
                                    fixed_point_complex &c, fixed_point_complex &fzgAn, const complex<dex> &fpgBn, const int64_t exp10,
                                    std::array<fixed_point_decimal, fixed_point_util::TEMPS_COUNT> &temps,
-                                   std::vector<itt::ref> &&generatedPeriods, const dex prevMergedPeriod, const dex mergedPeriod) :
-            HNREDataBase(std::move(generatedPeriods), prevMergedPeriod, mergedPeriod), SRPCData<itt::ref, complex<Num>>(std::move(data)) {
+                                   std::vector<itt::ref> &&generatedPeriods, const dex prevMergedPeriod, const dex mergedPeriod,
+                                   const Num dcMaxAdjusted) :
+            HNREDataBase(std::move(generatedPeriods), prevMergedPeriod, mergedPeriod), SRPCData<itt::ref, complex<Num>>(std::move(data)), dcMaxAdjusted(dcMaxAdjusted) {
 
             mbNucleusOff.set_exp10(exp10);
             mbNucleus.set_exp10(exp10);
-
             nextCInput.set_exp10(exp10);
+
             fzgAn.set_exp10(exp10);
             z.set_exp10(exp10);
             c.set_exp10(exp10);

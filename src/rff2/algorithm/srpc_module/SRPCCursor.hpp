@@ -21,6 +21,7 @@ namespace merutilm::rff2 {
         size_t startedUnitCount = 0;
 
     public:
+
         explicit SRPCCursor(const std::vector<SRPCUnit<Index>> &compressor);
 
         void reset();
