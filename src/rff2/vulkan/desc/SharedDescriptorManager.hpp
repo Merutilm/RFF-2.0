@@ -5,7 +5,7 @@
 #pragma once
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
-#include "../../settings/ShdFractal3DSettings.hpp"
+#include "../../settings/Settings.h"
 #include "SharedDescriptorTemplate.hpp"
 #include "vulkan-helper/engine/wrapped/DescriptorTemplateManager.hpp"
 #include "vulkan-helper/util/BufferImageContextUtils.hpp"

@@ -3,8 +3,8 @@
 //
 
 #pragma once
-#include "../algorithm/MPAIndexMapper.hpp"
-#include "../algorithm/PA.h"
+
+#include "../data/CachedPodVector.hpp"
 #include "../data/ComputeShaderBatchStagingData.hpp"
 #include "../settings/FractalSettings.h"
 #include "../settings/RenderSettings.h"

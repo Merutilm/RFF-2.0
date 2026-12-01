@@ -27,19 +27,15 @@ namespace merutilm::rff2 {
         void reset() {
             SRPCCursor::reset();
             nextExpectedRefIteration = 1;
-            itCount = data.info.tablePeriods;
-            itCountLim = data.info.tablePeriods;
-            std::ranges::fill(itCount, 0);
+
+            if (!compressor.empty()){
+                std::ranges::fill(itCount, 0);
+                std::ranges::copy(data.info.tablePeriods, itCountLim.begin());
+            }
         }
 
         [[nodiscard]] const PA<Num> *lookup(HNREReferenceView<Num> &referenceView, itt::ref refIteration,
                                             const complex<Num> &dz) noexcept;
-
-
-        void lookupBatch(std::array<PA<Num>, RFF_SIMD_CHUNK_SIZE> &results,
-                         const std::array<itt::ref, RFF_SIMD_CHUNK_SIZE> &refIterations,
-                         const std::array<complex<Num>, RFF_SIMD_CHUNK_SIZE> &dzs,
-                         const std::array<uint8_t, RFF_SIMD_CHUNK_SIZE> &finishes) noexcept;
 
         [[nodiscard]] bool hasNthNext(size_t level) const;
 
@@ -59,83 +55,27 @@ namespace merutilm::rff2 {
     };
 
     template<Number Num>
-    HNREMPAView<Num>::HNREMPAView(const HNREMPAData<Num> &data) : SRPCCursor(data.info.pulledMPACompressor), data(data) {
+    HNREMPAView<Num>::HNREMPAView(const HNREMPAData<Num> &data) :
+        SRPCCursor(data.info.pulledMPACompressor), data(data) {
         pulledTableSize =
                 MPAIndexMapperUtils::iterationToPulledTableIndex(data.info, data.info.tablePeriods.back() + 1);
+        if (!compressor.empty()) {
+            itCount = data.info.tablePeriods;
+            itCountLim = data.info.tablePeriods;
+        }
         reset();
     }
 
     template<Number Num>
     const PA<Num> *HNREMPAView<Num>::lookup(HNREReferenceView<Num> &referenceView, const itt::ref refIteration,
-                                        const complex<Num> &dz) noexcept {
-        if (data.info.pulledMPACompressor.empty()) {
+                                            const complex<Num> &dz) noexcept {
+        if (compressor.empty()) {
             return uLookup(referenceView, refIteration, dz);
         } else {
             return cLookup(referenceView, refIteration, dz);
         }
     }
-    template<Number Num>
-    void HNREMPAView<Num>::lookupBatch(std::array<PA<Num>, 16> &results, const std::array<itt::ref, 16> &refIterations,
-                                   const std::array<complex<Num>, 16> &dzs,
-                                   const std::array<uint8_t, 16> &finishes) noexcept {
-        // TODO Change to AVX512 instructions
-        // if (mpaPeriod == nullptr) {
-        //     std::ranges::fill(results, PA<Num>::IDENTITY);
-        //     return;
-        // }
-        //
-        // std::array<MPAIndexMapper, RFF_SIMD_CHUNK_SIZE> mapperTemp;
-        // std::array<Num, RFF_SIMD_CHUNK_SIZE> radiusTemp;
-        // std::array<std::span<const PA<Num>>, RFF_SIMD_CHUNK_SIZE> tableTemp;
-        //
-        // for (uint32_t i = 0; i < RFF_SIMD_CHUNK_SIZE; ++i) {
-        //     mapperTemp[i] = getFlattenIndexMapper(refIterations[i]);
-        //     if (mapperTemp[i].mapped == UINT64_MAX) {
-        //         mapperTemp[i].mapped = 0;
-        //     } else
-        //         MPAUtils::debugCheckMPAFromMapper(buffer.mpaTable.sizeUsed, mapperTemp[i].mapped,
-        //                                 data.info.tablePeriods.size(), mapperTemp[i].generatedLevels);
-        //     tableTemp[i] = getMPAFromMapper(mapperTemp[i]);
-        //     radiusTemp[i] = dzs[i].max();
-        // }
-        //
-        // switch (mpaSettings.selectionMethod) {
-        //     using enum FrtMPASelectionMethod;
-        //     case LOWEST: {
-        //         for (uint32_t i = 0; i < RFF_SIMD_CHUNK_SIZE; ++i) {
-        //             const PA<Num> *pa = &PA<Num>::IDENTITY;
-        //             if (!finishes[i]) {
-        //                 for (const PA<Num> &test: tableTemp[i]) {
-        //                     if (test.isValid(radiusTemp[i]))
-        //                         pa = &test;
-        //                     else
-        //                         break;
-        //                 }
-        //             }
-        //             results[i] = *pa;
-        //         }
-        //         break;
-        //     }
-        //     case HIGHEST: {
-        //         for (uint32_t i = 0; i < RFF_SIMD_CHUNK_SIZE; ++i) {
-        //             const PA<Num> *pa = &PA<Num>::IDENTITY;
-        //             if (!finishes[i] && !tableTemp[i].empty() && tableTemp[i].front().isValid(radiusTemp[i])) {
-        //                 for (size_t j = tableTemp[i].size(); j > 0; --j) {
-        //                     const PA<Num> &test = tableTemp[i][j - 1];
-        //                     if (test.isValid(radiusTemp[i])) {
-        //                         pa = &test;
-        //                         break;
-        //                     }
-        //                 }
-        //             }
-        //             results[i] = *pa;
-        //         }
-        //         break;
-        //     }
-        //     default:
-        //         break;
-        // }
-    }
+
     template<Number Num>
     bool HNREMPAView<Num>::hasNthNext(const size_t level) const {
         return originalIndex + data.info.skippableIterationCounts[level] < pulledTableSize;
@@ -144,7 +84,7 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     const PA<Num> *HNREMPAView<Num>::uLookup(HNREReferenceView<Num> &referenceView, const itt::ref refIteration,
-                                         const complex<Num> &dz) noexcept {
+                                             const complex<Num> &dz) noexcept {
         if (refIteration == 0 || !data.buffer) {
             return nullptr;
         }
@@ -180,7 +120,7 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     const PA<Num> *HNREMPAView<Num>::cLookup(HNREReferenceView<Num> &referenceView, const itt::ref refIteration,
-                                         const complex<Num> &dz) noexcept {
+                                             const complex<Num> &dz) noexcept {
         if (refIteration == 0) {
             reset();
             return nullptr;
@@ -244,6 +184,7 @@ namespace merutilm::rff2 {
         assert(data.info.pulledMPACompressor.size() > 0);
         assert(itCount[0] == 0);
         assert(itCountLim[0] == data.info.tablePeriods[0]);
+        assert(itCount.size() > 0);
 #endif
 
         nextExpectedRefIteration += data.info.tablePeriods[0];
@@ -261,6 +202,7 @@ namespace merutilm::rff2 {
             assert(itCount[i] == 0);
             assert(itCountLim[i] == data.info.tablePeriods[i]);
         }
+        assert(itCount.size() > 0);
 #endif
         nextExpectedRefIteration += data.info.tablePeriods[level];
         itCount[level] = data.info.tablePeriods[level]; // sequence jumping
@@ -282,6 +224,7 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     void HNREMPAView<Num>::measureLevelCount(const size_t startLevel) {
+        assert(itCount.size() > 0);
         const auto &tablePeriods = data.info.tablePeriods;
 
         size_t level = startLevel;

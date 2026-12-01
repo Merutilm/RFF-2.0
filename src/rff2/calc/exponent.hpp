@@ -342,6 +342,8 @@ namespace merutilm::rff2 {
             const double raw_exp10 = std::numbers::ln2 / std::numbers::ln10 * static_cast<double>(exp2);
             auto exp10 = static_cast<int64_t>(raw_exp10);
             double mantissa10 = mantissa * std::pow(10, raw_exp10 - exp10);
+            mantissa10 = std::ceil(mantissa10 * 1000000) / 1000000;
+
             const double abs_m = std::abs(mantissa10);
 
             if (abs_m >= 10.0) {

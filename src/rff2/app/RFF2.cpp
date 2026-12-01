@@ -1042,77 +1042,6 @@ namespace merutilm::rff2 {
         renderer->visibleIterationBufferData->loadIfDefault();
     }
 
-    void RFF2::fillIterationMultithreaded(const double startTime, const Settings &s) {
-        std::atomic renderPixelsCount = 0;
-        const uint16_t w = getIterationBufferWidth();
-        const uint16_t h = getIterationBufferHeight();
-
-        static std::vector<double> actualIterationMatrix(0);
-        if (actualIterationMatrix.size() != w * h)
-            actualIterationMatrix.resize(w * h);
-
-
-        uint32_t len = static_cast<uint32_t>(w) * h;
-
-        auto func = [&s, this, len, &renderPixelsCount](SIMDChunk<double> &chunk) {
-            std::array<complex<dex>, RFF_SIMD_CHUNK_SIZE> dcs;
-            for (uint32_t i = 0; i < chunk.validLen; ++i) {
-                const uint32_t x = chunk.data[i].x;
-                const uint32_t y = chunk.data[i].y;
-                dcs[i] = offsetConversion(s.fractal.general.logZoom, s.render.display.clarityMultiplier, x, y);
-                RFF_ASSERT(i < len);
-            }
-
-            for (uint32_t i = 0; i < chunk.validLen; ++i) {
-                *chunk.data[i].value = renderData->getPerturbator()->compute(dcs[i]);
-            }
-            renderer->visibleIterationBufferData->setBatch(chunk);
-
-            renderPixelsCount += chunk.validLen;
-        };
-        const auto previewer =
-                ParallelArrayDispatcher<double>(state, actualIterationMatrix, w, h, s.fractal.general.threads,
-                                                s.render.display.blockSize, std::move(func));
-
-
-        auto statusThread = std::jthread([&renderPixelsCount, len, this, startTime](const std::stop_token &stop) {
-            static double time = rootWindowContext->getWindow()->getTime();
-            while (!stop.stop_requested()) {
-                const double elapsed = rootWindowContext->getWindow()->getTime() - time;
-                if (elapsed > Constants::Status::UI_REFRESH_INTERVAL) {
-                    time = rootWindowContext->getWindow()->getTime();
-                    float ratio = static_cast<float>(renderPixelsCount.load()) / static_cast<float>(len) * 100;
-                    setStatusMessage(Constants::Status::TIME_STATUS,
-                                     std::format("Time : {}", Utilities::formatTime(time - startTime)));
-                    setStatusMessage(Constants::Status::RENDER_STATUS, std::format("Calculation : {:.3f}%", ratio));
-                }
-            }
-        });
-
-
-        renderer->visibleIterationBufferData->fillDefault();
-        recomputeFirstRefresh = true;
-        updateFractalFrame = true;
-
-        previewer.dispatch();
-
-        statusThread.request_stop();
-        statusThread.join();
-
-        if (state.interruptRequested())
-            return;
-
-        const auto syncer =
-                ParallelArrayDispatcher<double>(state, actualIterationMatrix, w, h, s.fractal.general.threads,
-                                                s.render.display.blockSize, [this](const SIMDChunk<double> &chunk) {
-                                                    for (uint32_t i = 0; i < chunk.validLen; ++i) {
-                                                        renderer->visibleIterationBufferData->setBatch(chunk);
-                                                    }
-                                                });
-
-        syncer.dispatch();
-    }
-
 
     bool RFF2::fillIteration(const double startTime, const Settings &s) {
 
@@ -1121,7 +1050,9 @@ namespace merutilm::rff2 {
 
         const auto floatDat = dynamic_cast<FloatMB2RenderData *>(renderData.get());
         const auto fexDat = dynamic_cast<FexMB2RenderData *>(renderData.get());
-        if ((floatDat || fexDat) && s.render.computeShader.use && renderData->getReference()) {
+        const auto doubleDat = dynamic_cast<DoubleMB2RenderData *>(renderData.get());
+        const auto dexDat = dynamic_cast<DexMB2RenderData *>(renderData.get());
+        if (s.render.computeShader.use && renderData->getReference()) {
             if (renderData->getReference()->hnreCount() > 1) {
                 Utilities::updateNotice("\"Compute shader\" feature in HNRE reference");
                 return false;
@@ -1131,14 +1062,22 @@ namespace merutilm::rff2 {
             renderer->rg0->iterationPalette->setPerturbationMainIterator(PerturbationMainIterator::GPU);
             if (floatDat) {
                 fillIterationComputeShader<float, fex>(startTime, s);
-            } else {
+            } else if (fexDat) {
                 fillIterationComputeShader<fex, float>(startTime, s);
+            } else {
+                vkh::logger::log_err("Invalid perturbation state! please turn off reuse reference and press 'recompute'");
             }
         } else {
             renderer->rg0->iterationPalette->setPerturbationMainIterator(PerturbationMainIterator::CPU);
             renderer->computeIterateFex->clearMeta(*computeShaderManager->commandPool);
             renderer->computeIterateFloat->clearMeta(*computeShaderManager->commandPool);
-            fillIterationMultithreaded(startTime, s);
+            if (doubleDat) {
+                fillIterationMultithreaded(*doubleDat->perturbator, startTime, s);
+            } else if (dexDat){
+                fillIterationMultithreaded(*dexDat->perturbator, startTime, s);
+            } else {
+                vkh::logger::log_err("Invalid perturbation state! please turn off reuse reference and press 'recompute'");
+            }
         }
 
         if (state.interruptRequested()) {

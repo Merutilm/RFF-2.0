@@ -203,11 +203,11 @@ namespace merutilm::rff2 {
                 z.set_exp10(-1);
                 if (refIteration == 0) {
                     if (shouldApplyZForCheckpoint)
-                        z.real.set(2, true);
+                        z.real.set(-2, true);
                     z0 = complex<Num>(Num(-2), Num(0));
                 } else if (refIteration == 1) {
                     if (shouldApplyZForCheckpoint)
-                        z.real.neg();
+                        z.real.set(2, true);
                     z0 = complex<Num>(Num(2), Num(0));
                 }
                 break;

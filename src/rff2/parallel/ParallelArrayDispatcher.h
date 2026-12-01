@@ -4,8 +4,6 @@
 
 #pragma once
 #include <vector>
-#include "../calc/rff_random.hpp"
-#include "../constants/FractalConstants.hpp"
 #include "ParallelRenderState.h"
 #include "SIMDChunk.hpp"
 namespace merutilm::rff2 {
@@ -30,7 +28,7 @@ namespace merutilm::rff2 {
         void dispatch() const;
 
     private:
-        void process(glm::uvec2 startPoint) const;
+        void process(glm::uvec2 startPoint, size_t threadId) const;
     };
 
     // DEFINITION OF PARALLEL ARRAY DISPATCHER
@@ -65,11 +63,11 @@ namespace merutilm::rff2 {
 
 
         for (uint32_t i = 0; i < threads; ++i) {
-            threadPool.emplace_back([this, &counter, &chunkStartPoints] {
+            threadPool.emplace_back([this, i, &counter, &chunkStartPoints] {
                 for (uint32_t c = counter++; c < chunkStartPoints.size(); c = counter++) {
                     if (state.interruptRequested()) return;
                     const glm::uvec2 startPoint = chunkStartPoints[c];
-                    process(startPoint);
+                    process(startPoint, i);
                 }
             });
         }
@@ -83,9 +81,10 @@ namespace merutilm::rff2 {
 
 
     template<typename T>
-    void ParallelArrayDispatcher<T>::process(const glm::uvec2 startPoint) const {
+    void ParallelArrayDispatcher<T>::process(const glm::uvec2 startPoint, const size_t threadId) const {
 
         SIMDChunk<T> chunk = {
+            .threadId = threadId,
             .validLen = 0,
             .xRes = xRes,
             .yRes = yRes,

@@ -67,7 +67,6 @@ namespace merutilm::rff2 {
         const ParallelRenderState &state;
         const ReferenceData<Num> &reference;
         ApproxTableBuffer &buffer;
-        const Num dcMax;
 
         const FrtGeneralSettings &generalSettings;
         const FrtMPASettings &mpaSettings;
@@ -80,10 +79,10 @@ namespace merutilm::rff2 {
 
     public:
         explicit MB2MPAGenerator(const ParallelRenderState &state, const ReferenceData<Num> &reference,
-                                 ApproxTableBuffer &buffer, const Num dcMax, const FrtGeneralSettings &generalSettings,
+                                 ApproxTableBuffer &buffer, const FrtGeneralSettings &generalSettings,
                                  const FrtMPASettings &mpaSettings, const bool computeShaderUsed,
                                  FnCreatingTable &&fnCreatingTable) :
-            state(state), reference(reference), buffer(buffer), dcMax(dcMax), generalSettings(generalSettings),
+            state(state), reference(reference), buffer(buffer), generalSettings(generalSettings),
             mpaSettings(mpaSettings), computeShaderUsed(computeShaderUsed),
             fnCreatingTable(std::move(fnCreatingTable)) {}
 
@@ -526,7 +525,7 @@ namespace merutilm::rff2 {
         cp.itCountLim = tablePeriods;
         cp.generationAvailable.resize(levels, true);
 
-        cp.currentPA = std::vector(levels, PAGenerator<Num>(*data.hnreTarget, epsilon, dcMax, 1));
+        cp.currentPA = std::vector(levels, PAGenerator<Num>(*data.hnreTarget, epsilon, data.hnreTarget->dcMaxAdjusted, 1));
 
         cp.iteration = 1;
         cp.unitIndex = 0;
@@ -582,7 +581,7 @@ namespace merutilm::rff2 {
         }
 
         up.flattenTableIndex = MPAIndexMapperUtils::iterationToNearestFlattenTableIndex(data.info, startIteration);
-        up.currentPA = std::vector(levels, PAGenerator<Num>(*data.hnreTarget, epsilon, dcMax, startIteration));
+        up.currentPA = std::vector(levels, PAGenerator<Num>(*data.hnreTarget, epsilon, data.hnreTarget->dcMaxAdjusted, startIteration));
         up.iteration = startIteration;
 
         return up;

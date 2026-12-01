@@ -43,7 +43,7 @@ namespace merutilm::rff2 {
         [[nodiscard]] T operator[](const uint32_t i) const { return vkh::BufferContext::get<T>(context, i); }
 
         [[nodiscard]] T operator()(const uint32_t x, const uint32_t y) const {
-            return vkh::BufferContext::get<T>(context, getIndex(x, y));
+            return data[getIndex(x, y)];
         }
 
         void set(const uint32_t i, const T &value) {

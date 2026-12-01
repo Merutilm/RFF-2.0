@@ -3,16 +3,12 @@
 //
 
 #pragma once
+
 #include <atomic>
 
-#include "../algorithm/MB2Perturbator.h"
-#include "../data/MB2RenderData.hpp"
-#include "../data/ReferenceData.hpp"
-#include "../io/RFFDynamicMapBinary.hpp"
-#include "../parallel/BackgroundThreads.h"
-#include "../preset/Presets.hpp"
-#include "../settings/Settings.h"
-#include "../vulkan/desc/SharedDescriptorStorage.hpp"
+#include <vulkan-helper/Application.hpp>
+#include <vulkan-helper/engine/executor/ScopedCommandBufferExecutor.hpp>
+
 #include "ComputeShaderRenderManager.hpp"
 #include "CursorManager.hpp"
 #include "MultithreadedRenderManager.hpp"
@@ -22,8 +18,16 @@
 #include "VideoKeyframeProgressInfo.hpp"
 #include "VideoProgressInfo.hpp"
 #include "ZoomAnimationInfo.hpp"
-#include "vulkan-helper/Application.hpp"
-#include "vulkan-helper/engine/executor/ScopedCommandBufferExecutor.hpp"
+
+#include "../algorithm/MB2Perturbator.h"
+#include "../data/MB2RenderData.hpp"
+#include "../data/ReferenceData.hpp"
+#include "../io/RFFDynamicMapBinary.hpp"
+#include "../parallel/BackgroundThreads.h"
+#include "../preset/Presets.hpp"
+#include "../settings/Settings.h"
+#include "../vulkan/desc/SharedDescriptorStorage.hpp"
+#include "../parallel/ParallelArrayDispatcher.h"
 
 namespace merutilm::rff2 {
     class RFF2 final : public vkh::Application {
@@ -141,10 +145,11 @@ namespace merutilm::rff2 {
         void loadSnapshot() const;
 
 
+        template<Number Num>
+        void fillIterationMultithreaded(MB2Perturbator<Num> &ptb, double startTime, const Settings &s);
+
         template<Number Num, Number Other>
         void fillIterationComputeShader(double startTime, const Settings &s);
-
-        void fillIterationMultithreaded(double startTime, const Settings &s);
 
         bool fillIteration(double startTime, const Settings &s);
 
@@ -228,6 +233,90 @@ namespace merutilm::rff2 {
         void renderStatusImGui();
     };
 
+    template<Number Num>
+    void RFF2::fillIterationMultithreaded(MB2Perturbator<Num> &ptb, const double startTime, const Settings &s) {
+        std::atomic renderPixelsCount = 0;
+        const uint16_t w = getIterationBufferWidth();
+        const uint16_t h = getIterationBufferHeight();
+
+        static std::vector<double> actualIterationMatrix(0);
+        if (actualIterationMatrix.size() != w * h)
+            actualIterationMatrix.resize(w * h);
+
+        uint32_t len = static_cast<uint32_t>(w) * h;
+        uint32_t hnreCount = ptb.reference.hnreCount();
+
+
+        auto func = [this,&s, &ptb, len, hnreCount, &renderPixelsCount](SIMDChunk<double> &chunk) {
+            std::array<complex<Num>, RFF_SIMD_CHUNK_SIZE> dcs;
+            for (uint32_t i = 0; i < chunk.validLen; ++i) {
+                const uint32_t x = chunk.data[i].x;
+                const uint32_t y = chunk.data[i].y;
+                dcs[i] = static_cast<complex<Num>>(offsetConversion(s.fractal.general.logZoom, s.render.display.clarityMultiplier, x, y));
+                RFF_ASSERT(i < len);
+            }
+
+            std::vector<HNREReferenceView<Num>> referenceViews;
+            std::vector<std::optional<HNREMPAView<Num>>> mpaViews;
+            referenceViews.reserve(hnreCount);
+            mpaViews.reserve(hnreCount);
+
+            for (size_t i = 0; i < hnreCount; ++i) {
+                referenceViews.push_back(ptb.reference.hnreList[i].makeReferenceView());
+                auto &hnreMPA = ptb.mpa.hnreList[i];
+                mpaViews.emplace_back(hnreMPA.buffer ? std::optional(hnreMPA.makeMPAView()) : std::nullopt);
+
+            }
+
+            for (size_t i = 0; i < chunk.validLen; ++i) {
+                *chunk.data[i].value = ptb.compute(dcs[i], referenceViews, mpaViews);
+            }
+
+            renderer->visibleIterationBufferData->setBatch(chunk);
+            renderPixelsCount += chunk.validLen;
+        };
+        const auto previewer =
+                ParallelArrayDispatcher<double>(state, actualIterationMatrix, w, h, s.fractal.general.threads,
+                                                s.render.display.blockSize, std::move(func));
+
+
+        auto statusThread = std::jthread([&renderPixelsCount, len, this, startTime](const std::stop_token &stop) {
+            static double time = rootWindowContext->getWindow()->getTime();
+            while (!stop.stop_requested()) {
+                const double elapsed = rootWindowContext->getWindow()->getTime() - time;
+                if (elapsed > Constants::Status::UI_REFRESH_INTERVAL) {
+                    time = rootWindowContext->getWindow()->getTime();
+                    float ratio = static_cast<float>(renderPixelsCount.load()) / static_cast<float>(len) * 100;
+                    setStatusMessage(Constants::Status::TIME_STATUS,
+                                     std::format("Time : {}", Utilities::formatTime(time - startTime)));
+                    setStatusMessage(Constants::Status::RENDER_STATUS, std::format("Calculation : {:.3f}%", ratio));
+                }
+            }
+        });
+
+
+        renderer->visibleIterationBufferData->fillDefault();
+        recomputeFirstRefresh = true;
+        updateFractalFrame = true;
+
+        previewer.dispatch();
+
+        statusThread.request_stop();
+        statusThread.join();
+
+        if (state.interruptRequested())
+            return;
+
+        const auto syncer =
+                ParallelArrayDispatcher<double>(state, actualIterationMatrix, w, h, s.fractal.general.threads,
+                                                s.render.display.blockSize, [this](const SIMDChunk<double> &chunk) {
+                                                    for (uint32_t i = 0; i < chunk.validLen; ++i) {
+                                                        renderer->visibleIterationBufferData->setBatch(chunk);
+                                                    }
+                                                });
+
+        syncer.dispatch();
+    }
 
     template<Number Num, Number Other>
     void RFF2::fillIterationComputeShader(const double startTime, const Settings &s) {

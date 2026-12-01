@@ -88,9 +88,14 @@ namespace merutilm::rff2 {
 
     template<typename Index>
     void SRPCCursor<Index>::setIndex(Index newIndex) {
-        currentIndexSegmentStack.clear();
-        originalIndex = newIndex;
-        refIndex = calcRefIndex(newIndex);
+        if (compressor.empty()) {
+            originalIndex = newIndex;
+            refIndex = newIndex;
+        }else {
+            currentIndexSegmentStack.clear();
+            originalIndex = newIndex;
+            refIndex = calcRefIndex(newIndex);
+        }
     }
 
     template<typename Index>
