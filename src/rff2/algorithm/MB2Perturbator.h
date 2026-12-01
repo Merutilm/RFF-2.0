@@ -329,7 +329,10 @@ namespace merutilm::rff2 {
         if (candidate) {
             dz = candidate->z;
             accIteration += dex(candidate->iteration) * data.hnreTarget->prevMergedPeriod;
-        } else {
+        } else if (iteration == hnreMaxIteration) {
+            accIteration = maxIteration;
+        }else{
+            assert(prevDistance2 =< bailout2 && currDistance2 >= bailout2);
             const double prevDistance = std::sqrt(prevDistance2);
             const double currDistance = std::sqrt(currDistance2);
             const double inc = ptbSettings.smoothIteration

@@ -139,6 +139,12 @@ namespace merutilm::rff2 {
 
     template<typename Index>
     Index SRPCCursor<Index>::consume(Index increment) {
+        if (compressor.empty()) {
+            originalIndex += increment;
+            refIndex += increment;
+            return 0;
+        }
+
         Index decrement = calculateDecrement(increment);
         originalIndex += decrement;
         refIndex += decrement;

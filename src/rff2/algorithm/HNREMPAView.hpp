@@ -41,9 +41,9 @@ namespace merutilm::rff2 {
 
     private:
         [[nodiscard]] const PA<Num> *uLookup(HNREReferenceView<Num> &referenceView, itt::ref refIteration,
-                                             const complex<Num> &dz) noexcept;
+                                             complex<Num> dz) noexcept;
         [[nodiscard]] const PA<Num> *cLookup(HNREReferenceView<Num> &referenceView, itt::ref refIteration,
-                                             const complex<Num> &dz) noexcept;
+                                             complex<Num> dz) noexcept;
 
         void nextPulledTableIndex();
 
@@ -84,7 +84,7 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     const PA<Num> *HNREMPAView<Num>::uLookup(HNREReferenceView<Num> &referenceView, const itt::ref refIteration,
-                                             const complex<Num> &dz) noexcept {
+                                             const complex<Num> dz) noexcept {
         if (refIteration == 0 || !data.buffer) {
             return nullptr;
         }
@@ -120,7 +120,7 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     const PA<Num> *HNREMPAView<Num>::cLookup(HNREReferenceView<Num> &referenceView, const itt::ref refIteration,
-                                             const complex<Num> &dz) noexcept {
+                                             const complex<Num> dz) noexcept {
         if (refIteration == 0) {
             reset();
             return nullptr;
