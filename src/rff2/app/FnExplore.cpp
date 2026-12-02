@@ -7,8 +7,8 @@
 #include <format>
 
 #include <cassert>
-#include "../util/ImGuiUtils.hpp"
 #include "../algorithm/MB2Locator.hpp"
+#include "../util/ImGuiUtils.hpp"
 
 namespace merutilm::rff2 {
 
@@ -60,7 +60,8 @@ namespace merutilm::rff2 {
             assert(renderData->getReference());
             const int64_t exp10 = Perturbator::logZoomToExp10(frt.general.logZoom);
             frt.reference.center.set_exp10(exp10);
-            fixed_point_complex::add(frt.reference.center, frt.reference.center, renderData->getReference()->hnreApproximateNucleusOffset(exp10));
+            fixed_point_complex::add(frt.reference.center, frt.reference.center,
+                                     renderData->getReference()->hnreApproximateNucleusOffset(exp10));
             app.getRequests().requestRecompute();
         }
         if (disable)
@@ -81,8 +82,8 @@ namespace merutilm::rff2 {
             assert(renderData->getReference());
             frt.reference.center = renderData->getReference()->c;
             frt.general.logZoom = renderData->getReference()->generalSettings.logZoom;
-            if (renderData->translate(frt.general.logZoom,
-                                      app.getSettings().fractal.perturbation, frt.reference.center) == RFFResult::SUCCESS) {
+            if (renderData->translate(frt.general.logZoom, app.getSettings().fractal.perturbation,
+                                      frt.reference.center) == RFFResult::SUCCESS) {
                 app.getRequests().requestRecompute();
             } else {
                 vkh::logger::log_err("Please do not try to use incomplete Reference.");
@@ -106,20 +107,33 @@ namespace merutilm::rff2 {
 
             state.createThread([&app, data, &settings] {
                 const double startTime = app.rootWindowContext->getWindow()->getTime();
+                if (data->getReference()->hnreCount() > 1) {
+                    Utilities::updateNotice("\"Locate Minibrot\" feature in HNRE reference");
+                    return;
+                }
 
-                MB2Locator locator(app.getState(), *data, settings.explore.locator,
-                                   app.getFnFindingMBCenter(startTime));
-                const std::optional<MB2LocateResult> result = locator.locate();
-                if (result == std::nullopt)
+                MB2LocateResult locateResult;
+                const RFFResult result =
+                        MB2Locator(app.getState(), data->getReference()->c,
+                                   data->getReference()->hnreHighestData().mbNucleusOffApprox,
+                                   data->getReference()->highestHNRECheckpoints, settings.fractal.reference,
+                                   settings.fractal.general, settings.explore.locator, app.getFnLocate(startTime))
+                                .stmsLocate(data->getReference()->dcMax, &locateResult);
+                if (result == RFFResult::TERMINATED)
                     return;
 
+                if (result != RFFResult::SUCCESS) {
+                    vkh::logger::log_err("Failed to locate minibrot!");
+                    return;
+                }
+
                 FractalSettings frt = settings.fractal;
-                frt.reference.center = result->center;
-                frt.general.logZoom = result->logZoom;
+                frt.reference.center = locateResult.center;
+                frt.general.logZoom = locateResult.logZoom;
                 const dex dcMax = app.calcDcMax(frt.general.logZoom, settings.render.display.clarityMultiplier);
                 const int64_t refExp10 = Perturbator::getExp10WithSettings(frt.reference, frt.general.logZoom);
                 if (app.createAppropriateRenderData(settings.render.computeShader.use, frt.general.logZoom, startTime,
-                                                    frt, dcMax, refExp10, //TODO change calcTotalLength to matching period
+                                                    frt, dcMax, refExp10,
                                                     data->getReference()->calcTotalLength()) == RFFResult::SUCCESS) {
 
                     settings.fractal.reference.reuse = true;
@@ -156,19 +170,30 @@ namespace merutilm::rff2 {
                         return;
                     }
 
-                    const double startTime = app.rootWindowContext->getWindow()->getTime();
-
-                    MB2Locator locator(app.getState(), *data, settings.explore.locator,
-                                       app.getFnFindingMBCenter(startTime));
-                    const std::optional<MB2LocateResult> result = locator.locate();
-
-                    if (result == std::nullopt) {
-                        vkh::logger::log("Locate Minibrot Cancelled.");
+                    if (data->getReference()->hnreCount() > 1) {
+                        Utilities::updateNotice("\"Locate Minibrot\" feature in HNRE reference");
                         return;
                     }
 
-                    settings.fractal.reference.center = result->center;
-                    settings.fractal.general.logZoom = result->logZoom;
+                    const double startTime = app.rootWindowContext->getWindow()->getTime();
+
+                    MB2LocateResult locateResult;
+                    const RFFResult result =
+                            MB2Locator(app.getState(), data->getReference()->c,
+                                       data->getReference()->hnreHighestData().mbNucleusOffApprox,
+                                       data->getReference()->highestHNRECheckpoints, settings.fractal.reference,
+                                       settings.fractal.general, settings.explore.locator, app.getFnLocate(startTime))
+                                    .stmsLocate(data->getReference()->dcMax, &locateResult);
+                    if (result == RFFResult::TERMINATED)
+                        return;
+
+                    if (result != RFFResult::SUCCESS) {
+                        vkh::logger::log_err("Failed to locate minibrot!");
+                        return;
+                    }
+
+                    settings.fractal.reference.center = locateResult.center;
+                    settings.fractal.general.logZoom = locateResult.logZoom;
                     app.getRequests().requestRecompute();
                 });
             }

@@ -70,7 +70,7 @@ namespace merutilm::rff2 {
         [[nodiscard]] const HNREDataBase &hnreHighestData() const override { return hnreList.back(); }
 
         [[nodiscard]] fixed_point_complex hnreApproximateNucleusOffset(const int64_t exp10) const override {
-            fixed_point_complex off = hnreList.back().mbNucleusOff.create_variant(exp10);
+            fixed_point_complex off = hnreList.back().mbNucleusOffApprox.create_variant(exp10);
             auto temps = fixed_point_util::create_temps(exp10);
             for (size_t i = 0; i < hnreList.size() - 1; ++i) {
                 const complex<dex> transform0 = hnreList[i].dcTransform;

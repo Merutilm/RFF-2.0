@@ -128,23 +128,23 @@ namespace merutilm::rff2 {
                                                 const int64_t exp10, const size_t refInitialCapacity) {
         if (computeShader) {
             if (logZoomTest > Constants::Fractal::COMPUTESHADER_ZOOM_THRESHOLD) {
-                return FexMB2RenderData::createRenderData(state, frt, computeShader, *approxTableCache, dcMax, exp10,
-                                                          refInitialCapacity, getFnRefCalc(startTime),
-                                                          getFnCreatingTable(startTime), renderData);
+                return FexMB2RenderData::createRenderData(
+                        state, frt, computeShader, *approxTableCache, dcMax, exp10, refInitialCapacity,
+                        getFnRefCalc(startTime), getFnCreatingTable(startTime), getFnLocate(startTime), renderData);
             } else {
-                return FloatMB2RenderData::createRenderData(state, frt, computeShader, *approxTableCache, dcMax, exp10,
-                                                            refInitialCapacity, getFnRefCalc(startTime),
-                                                            getFnCreatingTable(startTime), renderData);
+                return FloatMB2RenderData::createRenderData(
+                        state, frt, computeShader, *approxTableCache, dcMax, exp10, refInitialCapacity,
+                        getFnRefCalc(startTime), getFnCreatingTable(startTime), getFnLocate(startTime), renderData);
             }
         } else {
             if (logZoomTest > Constants::Fractal::MULTITHREAD_ZOOM_THRESHOLD) {
-                return DexMB2RenderData::createRenderData(state, frt, computeShader, *approxTableCache, dcMax, exp10,
-                                                          refInitialCapacity, getFnRefCalc(startTime),
-                                                          getFnCreatingTable(startTime), renderData);
+                return DexMB2RenderData::createRenderData(
+                        state, frt, computeShader, *approxTableCache, dcMax, exp10, refInitialCapacity,
+                        getFnRefCalc(startTime), getFnCreatingTable(startTime), getFnLocate(startTime), renderData);
             } else {
-                return DoubleMB2RenderData::createRenderData(state, frt, computeShader, *approxTableCache, dcMax, exp10,
-                                                             refInitialCapacity, getFnRefCalc(startTime),
-                                                             getFnCreatingTable(startTime), renderData);
+                return DoubleMB2RenderData::createRenderData(
+                        state, frt, computeShader, *approxTableCache, dcMax, exp10, refInitialCapacity,
+                        getFnRefCalc(startTime), getFnCreatingTable(startTime), getFnLocate(startTime), renderData);
             }
         }
     }
@@ -914,7 +914,7 @@ namespace merutilm::rff2 {
         if (!renderData || !renderData->getReference())
             return;
 
-        auto offDex = static_cast<complex<dex>>(renderData->getReference()->hnreHighestData().mbNucleusOff);
+        auto offDex = static_cast<complex<dex>>(renderData->getReference()->hnreHighestData().mbNucleusOffApprox);
         if (renderData->getPerturbator()) {
             offDex -= renderData->getPerturbator()->off;
         }
@@ -1065,7 +1065,8 @@ namespace merutilm::rff2 {
             } else if (fexDat) {
                 fillIterationComputeShader<fex, float>(startTime, s);
             } else {
-                vkh::logger::log_err("Invalid perturbation state! please turn off reuse reference and press 'recompute'");
+                vkh::logger::log_err(
+                        "Invalid perturbation state! please turn off reuse reference and press 'recompute'");
             }
         } else {
             renderer->rg0->iterationPalette->setPerturbationMainIterator(PerturbationMainIterator::CPU);
@@ -1073,10 +1074,11 @@ namespace merutilm::rff2 {
             renderer->computeIterateFloat->clearMeta(*computeShaderManager->commandPool);
             if (doubleDat) {
                 fillIterationMultithreaded(*doubleDat->perturbator, startTime, s);
-            } else if (dexDat){
+            } else if (dexDat) {
                 fillIterationMultithreaded(*dexDat->perturbator, startTime, s);
             } else {
-                vkh::logger::log_err("Invalid perturbation state! please turn off reuse reference and press 'recompute'");
+                vkh::logger::log_err(
+                        "Invalid perturbation state! please turn off reuse reference and press 'recompute'");
             }
         }
 

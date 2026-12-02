@@ -217,7 +217,7 @@ namespace merutilm::rff2 {
 
         static std::string periodToStatusString(dex period);
 
-        auto getFnFindingMBCenter(double startTime);
+        auto getFnLocate(double startTime);
 
         auto getFnCreatingTable(double startTime);
 
@@ -526,7 +526,7 @@ namespace merutilm::rff2 {
             requests.requestShader();
         }
     }
-    inline auto RFF2::getFnFindingMBCenter(double startTime) {
+    inline auto RFF2::getFnLocate(double startTime) {
         return [this, startTime](int64_t exp10, const uint32_t partition, const uint32_t partitionCount) {
             static double time = rootWindowContext->getWindow()->getTime();
             const double elapsed = rootWindowContext->getWindow()->getTime() - time;
