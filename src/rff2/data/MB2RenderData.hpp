@@ -23,8 +23,7 @@ namespace merutilm::rff2 {
 
         explicit MB2RenderDataBase(ParallelRenderState &state, FractalSettings frt, bool computeShaderUsed,
                                    ApproxTableBuffer &buffer, dex dcMax) :
-            state(state), fractalSettings(std::move(frt)), computeShaderUsed(computeShaderUsed), buffer(buffer),
-            dcMax(dcMax) {}
+            state(state), fractalSettings(std::move(frt)), computeShaderUsed(computeShaderUsed), buffer(buffer), dcMax(dcMax) {}
 
         virtual ~MB2RenderDataBase() = default;
 
@@ -34,7 +33,7 @@ namespace merutilm::rff2 {
         virtual RFFResult regenerateApprox(FnListeners::FnCreatingTableW &&fnCreatingTable) = 0;
 
         virtual RFFResult translate(double logZoom, const FrtPerturbationSettings &ptbSettings,
-                                    const fixed_point_complex &newCenter) = 0;
+                               const fixed_point_complex &newCenter) = 0;
     };
 
     template<Number Num>
@@ -46,14 +45,12 @@ namespace merutilm::rff2 {
 
         using MB2RenderDataBase::MB2RenderDataBase;
 
-        template<FnListeners::FnRefCalc FnRefCalc, FnListeners::FnCreatingTable FnCreatingTable,
-                 FnListeners::FnLocate FnLocate>
-        static RFFResult createRenderData(ParallelRenderState &state, const FractalSettings &frt,
-                                          bool computeShaderUsed, ApproxTableBuffer &buffer, dex dcMax, int64_t exp10,
-                                          uint64_t refInitialCapacity, FnRefCalc &&fnRefCalc,
-                                          FnCreatingTable &&fnCreatingTable,
-                                          FnLocate &&fnLocate,
-                                          std::unique_ptr<MB2RenderDataBase> &result);
+        template<FnListeners::FnRefCalc FnRefCalc,
+             FnListeners::FnCreatingTable FnCreatingTable>
+        static RFFResult createRenderData(ParallelRenderState &state, const FractalSettings &frt, bool computeShaderUsed,
+                               ApproxTableBuffer &buffer, dex dcMax, int64_t exp10, uint64_t refInitialCapacity,
+                               FnRefCalc &&fnRefCalc,
+                               FnCreatingTable &&fnCreatingTable, std::unique_ptr<MB2RenderDataBase> &result);
 
         RFFResult regenerateApprox(FnListeners::FnCreatingTableW &&fnCreatingTable) override;
 
@@ -62,28 +59,25 @@ namespace merutilm::rff2 {
         [[nodiscard]] MB2Perturbator<Num> *getPerturbator() const override { return perturbator.get(); }
 
         [[nodiscard]] RFFResult translate(double logZoom, const FrtPerturbationSettings &ptbSettings,
-                                          const fixed_point_complex &newCenter) override;
+                       const fixed_point_complex &newCenter) override;
 
         void applyAutoMaxIteration();
     };
 
 
     template<Number Num>
-    template<FnListeners::FnRefCalc FnRefCalc, FnListeners::FnCreatingTable FnCreatingTable,
-             FnListeners::FnLocate FnLocate>
-    RFFResult MB2RenderData<Num>::createRenderData(ParallelRenderState &state, const FractalSettings &frt,
-                                                   const bool computeShaderUsed, ApproxTableBuffer &buffer,
-                                                   const dex dcMax, const int64_t exp10,
-                                                   const uint64_t refInitialCapacity, FnRefCalc &&fnRefCalc,
-                                                   FnCreatingTable &&fnCreatingTable, FnLocate &&fnLocate,
-                                                   std::unique_ptr<MB2RenderDataBase> &result) {
+    template<FnListeners::FnRefCalc FnRefCalc,
+             FnListeners::FnCreatingTable FnCreatingTable>
+    RFFResult MB2RenderData<Num>::createRenderData(ParallelRenderState &state, const FractalSettings &frt, const bool computeShaderUsed,
+                               ApproxTableBuffer &buffer, const dex dcMax, const int64_t exp10, const uint64_t refInitialCapacity,
+                               FnRefCalc &&fnRefCalc,
+                               FnCreatingTable &&fnCreatingTable, std::unique_ptr<MB2RenderDataBase> &result) {
         result = std::make_unique<MB2RenderData>(state, frt, computeShaderUsed, buffer, dcMax);
         MB2RenderData &instance = dynamic_cast<MB2RenderData &>(*result);
-        MB2ReferenceGenerator<Num, FnRefCalc, FnLocate> generator(state, frt.general, frt.reference, exp10, refInitialCapacity,
-                                                        dcMax, frt.reference.hnrePeriodRequests, std::move(fnRefCalc), std::move(fnLocate));
+        MB2ReferenceGenerator<Num, FnRefCalc> generator(state, frt.general, frt.reference, exp10, refInitialCapacity,
+                                                               dcMax, frt.reference.hnrePeriodRequests, std::move(fnRefCalc));
 
-        if (const RFFResult r = generator.generate(); r != RFFResult::SUCCESS)
-            return r;
+        if (const RFFResult r = generator.generate(); r != RFFResult::SUCCESS) return r;
 
         instance.reference = std::move(generator).extract();
         instance.applyAutoMaxIteration();
@@ -93,17 +87,16 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     RFFResult MB2RenderData<Num>::regenerateApprox(FnListeners::FnCreatingTableW &&fnCreatingTable) {
-        if (!reference)
-            return RFFResult::ERROR_NULL;
+        if (!reference) return RFFResult::ERROR_NULL;
 
         MB2MPAGenerator generator(state, *reference, buffer, fractalSettings.general, fractalSettings.mpa,
-                                  computeShaderUsed, std::move(fnCreatingTable));
+                                                computeShaderUsed, std::move(fnCreatingTable));
         generator.generate();
         table = std::move(generator).extract();
         complex<dex> off = perturbator ? perturbator->off : complex<dex>::ZERO;
-        perturbator =
-                std::make_unique<MB2Perturbator<Num>>(state, fractalSettings.general, fractalSettings.perturbation,
-                                                      *reference, dynamic_cast<MPAData<Num> &>(*table));
+        perturbator = std::make_unique<MB2Perturbator<Num>>(
+                state, fractalSettings.general, fractalSettings.perturbation,
+                *reference, dynamic_cast<MPAData<Num> &>(*table));
         perturbator->off = off;
         return state.interruptRequested() ? RFFResult::TERMINATED : RFFResult::SUCCESS;
     }
@@ -111,7 +104,7 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     RFFResult MB2RenderData<Num>::translate(const double logZoom, const FrtPerturbationSettings &ptbSettings,
-                                            const fixed_point_complex &newCenter) {
+                                       const fixed_point_complex &newCenter) {
         if (!reference || !perturbator || !table) {
             // try to use incomplete reference
             return RFFResult::ERROR_NULL;

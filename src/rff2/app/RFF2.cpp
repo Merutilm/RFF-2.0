@@ -128,23 +128,23 @@ namespace merutilm::rff2 {
                                                 const int64_t exp10, const size_t refInitialCapacity) {
         if (computeShader) {
             if (logZoomTest > Constants::Fractal::COMPUTESHADER_ZOOM_THRESHOLD) {
-                return FexMB2RenderData::createRenderData(
-                        state, frt, computeShader, *approxTableCache, dcMax, exp10, refInitialCapacity,
-                        getFnRefCalc(startTime), getFnCreatingTable(startTime), getFnLocate(startTime), renderData);
+                return FexMB2RenderData::createRenderData(state, frt, computeShader, *approxTableCache, dcMax, exp10,
+                                                          refInitialCapacity, getFnRefCalc(startTime),
+                                                          getFnCreatingTable(startTime), renderData);
             } else {
-                return FloatMB2RenderData::createRenderData(
-                        state, frt, computeShader, *approxTableCache, dcMax, exp10, refInitialCapacity,
-                        getFnRefCalc(startTime), getFnCreatingTable(startTime), getFnLocate(startTime), renderData);
+                return FloatMB2RenderData::createRenderData(state, frt, computeShader, *approxTableCache, dcMax, exp10,
+                                                            refInitialCapacity, getFnRefCalc(startTime),
+                                                            getFnCreatingTable(startTime), renderData);
             }
         } else {
             if (logZoomTest > Constants::Fractal::MULTITHREAD_ZOOM_THRESHOLD) {
-                return DexMB2RenderData::createRenderData(
-                        state, frt, computeShader, *approxTableCache, dcMax, exp10, refInitialCapacity,
-                        getFnRefCalc(startTime), getFnCreatingTable(startTime), getFnLocate(startTime), renderData);
+                return DexMB2RenderData::createRenderData(state, frt, computeShader, *approxTableCache, dcMax, exp10,
+                                                          refInitialCapacity, getFnRefCalc(startTime),
+                                                          getFnCreatingTable(startTime), renderData);
             } else {
-                return DoubleMB2RenderData::createRenderData(
-                        state, frt, computeShader, *approxTableCache, dcMax, exp10, refInitialCapacity,
-                        getFnRefCalc(startTime), getFnCreatingTable(startTime), getFnLocate(startTime), renderData);
+                return DoubleMB2RenderData::createRenderData(state, frt, computeShader, *approxTableCache, dcMax, exp10,
+                                                             refInitialCapacity, getFnRefCalc(startTime),
+                                                             getFnCreatingTable(startTime), renderData);
             }
         }
     }

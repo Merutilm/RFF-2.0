@@ -31,7 +31,7 @@ namespace merutilm::rff2 {
         PM1I
     };
 
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     class MB2ReferenceGenerator {
 
         // input value
@@ -49,7 +49,6 @@ namespace merutilm::rff2 {
         std::vector<itt::ref> hnrePeriodRequests;
 
         FnRefCalc fnRefCalc;
-        FnLocate fnLocate;
         Num refSyncRadius2 = Num(pow(10.0, -refSettings.sync.referenceSynchronizationRadiusPower * 2));
 
 
@@ -66,6 +65,7 @@ namespace merutilm::rff2 {
 
         complex<Num> fzgAn = complex<Num>::ONE;
         complex<Num> fpgBn = complex<Num>::ZERO;
+        fixed_point_complex fzgAnArb;
         complex<Num> fzgAnPartition = complex<Num>::ONE;
         dex dcMaxAdjusted = dcMax;
 
@@ -82,8 +82,7 @@ namespace merutilm::rff2 {
         explicit MB2ReferenceGenerator(const ParallelRenderState &state, const FrtGeneralSettings &generalSettings,
                                        const FrtReferenceSettings &refSettings, int32_t exp10,
                                        size_t highestHNRERefInitialCapacity, dex dcMax,
-                                       std::vector<itt::ref> requestedHNREPeriods, FnRefCalc &&fnRefCalc,
-                                       FnLocate &&fnLocate);
+                                       std::vector<itt::ref> requestedHNREPeriods, FnRefCalc &&fnRefCalc);
 
 
         RFFResult generate();
@@ -110,20 +109,26 @@ namespace merutilm::rff2 {
         void applyFormula();
 
         void stepOnceOptimal(int32_t &prevExp2div64, SpecialCenterType specialCenterType);
+
+        void tryOverwriteApproximatedDerivatives() {
+            if (!hnrePeriodRequests.empty())
+                return;
+            fzgAnArb = fixed_point_complex(fzgAn.re, fzgAn.im, exp10);
+        }
+
     };
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
-    MB2ReferenceGenerator<Num, FnRefCalc, FnLocate>::MB2ReferenceGenerator(
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    MB2ReferenceGenerator<Num, FnRefCalc>::MB2ReferenceGenerator(
             const ParallelRenderState &state, const FrtGeneralSettings &generalSettings,
             const FrtReferenceSettings &refSettings, const int32_t exp10, const size_t highestHNRERefInitialCapacity,
-            const dex dcMax, std::vector<itt::ref> requestedHNREPeriods, FnRefCalc &&fnRefCalc, FnLocate &&fnLocate) :
+            const dex dcMax, std::vector<itt::ref> requestedHNREPeriods, FnRefCalc &&fnRefCalc) :
         state(state), generalSettings(generalSettings), refSettings(refSettings), exp10(exp10),
         highestHNRERefInitialCapacity(highestHNRERefInitialCapacity), dcMax(dcMax),
-        hnrePeriodRequests(std::move(requestedHNREPeriods)), fnRefCalc(std::move(fnRefCalc)),
-        fnLocate(std::move(fnLocate)) {}
+        hnrePeriodRequests(std::move(requestedHNREPeriods)), fnRefCalc(std::move(fnRefCalc)) {}
 
 
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
-    void MB2ReferenceGenerator<Num, FnRefCalc, FnLocate>::syncReference() {
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::syncReference() {
 
         const auto &[refSyncInterval, refSyncRadiusPower] = refSettings.sync;
         if (refSyncRadiusPower == 0 || refSyncInterval == 1) {
@@ -141,18 +146,21 @@ namespace merutilm::rff2 {
         }
     }
 
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
-    void MB2ReferenceGenerator<Num, FnRefCalc, FnLocate>::setPrecision(const int32_t currentExp10) {
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::setPrecision(const int32_t currentExp10) {
         z.set_exp10(currentExp10);
         c = cTrans;
         c.set_exp10(currentExp10);
+        if (!hnrePeriodRequests.empty())
+            fzgAnArb.set_exp10(currentExp10);
+
         for (auto &temp: temps) {
             temp.set_exp10(currentExp10, false);
         }
     }
 
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
-    void MB2ReferenceGenerator<Num, FnRefCalc, FnLocate>::updatePrecision(int32_t &prevExp2div64) {
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::updatePrecision(int32_t &prevExp2div64) {
         const int32_t currentExp10 = std::min(-1, exp10 + static_cast<int>(rff_math::log10_approx(fzgAn.max())));
         const int32_t exp2div64 = fixed_point_decimal::exp10_to_exp2div64(currentExp10);
         if (prevExp2div64 != exp2div64) {
@@ -161,15 +169,15 @@ namespace merutilm::rff2 {
         }
     }
 
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
-    void MB2ReferenceGenerator<Num, FnRefCalc, FnLocate>::tryAppendPeriodCandidate(Num &minZRadius, Num radius2) {
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::tryAppendPeriodCandidate(Num &minZRadius, Num radius2) {
         if (refIteration > 0 && minZRadius > radius2) {
             minZRadius = radius2;
             periodArray.push_back(refIteration);
         }
     }
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
-    SpecialCenterType MB2ReferenceGenerator<Num, FnRefCalc, FnLocate>::resolveSpecialCenterType() const {
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    SpecialCenterType MB2ReferenceGenerator<Num, FnRefCalc>::resolveSpecialCenterType() const {
         if (c.imag.size == 0 && c.real.compare(-2) == 0) {
             return SpecialCenterType::M2;
         }
@@ -179,14 +187,14 @@ namespace merutilm::rff2 {
         }
         return SpecialCenterType::NONE;
     }
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
-    void MB2ReferenceGenerator<Num, FnRefCalc, FnLocate>::applyFormula() {
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::applyFormula() {
 
         fixed_point_complex::sqr(z, z, temps, sqrTp.get());
         fixed_point_complex::add(z, z, c);
     }
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
-    void MB2ReferenceGenerator<Num, FnRefCalc, FnLocate>::stepOnceOptimal(int32_t &prevExp2div64,
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::stepOnceOptimal(int32_t &prevExp2div64,
                                                                           const SpecialCenterType specialCenterType) {
 
         switch (specialCenterType) {
@@ -244,8 +252,8 @@ namespace merutilm::rff2 {
         }
     }
 
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
-    RFFResult MB2ReferenceGenerator<Num, FnRefCalc, FnLocate>::generate() {
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::generate() {
         cOrig = refSettings.center.create_variant(exp10);
         cTrans = cOrig;
         dex periodMultiplier = dex::ONE;
@@ -267,9 +275,9 @@ namespace merutilm::rff2 {
     }
 
 
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     RFFResult
-    MB2ReferenceGenerator<Num, FnRefCalc, FnLocate>::hnreGenerate(const dex periodMultiplier, size_t initialCapacity,
+    MB2ReferenceGenerator<Num, FnRefCalc>::hnreGenerate(const dex periodMultiplier, size_t initialCapacity,
                                                                   const itt::ref periodLimit, dex &mergedPeriod) {
         if (state.interruptRequested()) {
             return RFFResult::TERMINATED;
@@ -277,6 +285,7 @@ namespace merutilm::rff2 {
         resetAnBn();
         checkpoints.clear();
         checkpoints.reserve(generalSettings.threads + 1);
+        fzgAnArb.one();
         z.zero();
         z.try_realloc_inc(-z.real.exp2div64 * 2 + 2);
         c = cTrans;
@@ -321,6 +330,7 @@ namespace merutilm::rff2 {
 
         periodArray.push_back(refIteration);
         checkpoints.emplace_back(z, refIteration, static_cast<complex<dex>>(fzgAnPartition));
+        tryOverwriteApproximatedDerivatives();
 
         dex prevMergedPeriod = mergedPeriod;
         mergedPeriod *= dex(refIteration);
@@ -331,7 +341,6 @@ namespace merutilm::rff2 {
 
         // approximate nucleus
         fixed_point_complex nextCInput(exp10);
-        fixed_point_complex fzgAnArb(fzgAn.re, fzgAn.im, exp10);
         fixed_point_complex nucleusApprox(exp10);
         fixed_point_complex::add(nucleusApprox, c, nucleusOffApprox);
 
@@ -351,22 +360,22 @@ namespace merutilm::rff2 {
         return RFFResult::SUCCESS;
     }
 
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
-    std::unique_ptr<ReferenceData<Num>> MB2ReferenceGenerator<Num, FnRefCalc, FnLocate>::extract() && {
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    std::unique_ptr<ReferenceData<Num>> MB2ReferenceGenerator<Num, FnRefCalc>::extract() && {
         result = std::make_unique<ReferenceData<Num>>(generalSettings, refSettings, std::move(cOrig), dcMax,
                                                       std::move(hnreList), std::move(checkpoints));
 
         return std::move(result);
     }
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
-    void MB2ReferenceGenerator<Num, FnRefCalc, FnLocate>::resetAnBn() {
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::resetAnBn() {
         fzgAn = complex<Num>::ONE;
         fpgBn = complex<Num>::ZERO;
         resetPartitionAn();
     }
 
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc, FnListeners::FnLocate FnLocate>
-    bool MB2ReferenceGenerator<Num, FnRefCalc, FnLocate>::tryUpdateDerivatives(itt::ref periodLimit) {
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    bool MB2ReferenceGenerator<Num, FnRefCalc>::tryUpdateDerivatives(itt::ref periodLimit) {
         radius2 = z0.norm_sqr();
         complex<Num> fpgBnTemp = fpgBn * z0 * Num(2) + Num(1);
         Num fpgRadius = fpgBnTemp.max() * Num(dcMaxAdjusted);
@@ -375,6 +384,11 @@ namespace merutilm::rff2 {
             return false;
         }
         if (refIteration > 0) {
+            if (!hnrePeriodRequests.empty()) {
+                fixed_point_complex::mul(fzgAnArb, fzgAnArb, z, temps);
+                fixed_point_complex::dbl(fzgAnArb, fzgAnArb);
+            }
+
             fzgAn = (fzgAn * z0 * Num(2)).try_normalized_value();
             fzgAnPartition = (fzgAnPartition * z0 * Num(2)).try_normalized_value();
         }
