@@ -329,44 +329,18 @@ namespace merutilm::rff2 {
         fixed_point_complex nucleusOffApprox(exp10);
         ReferenceUtils::calcCenterOffset(nucleusOffApprox, z, fixed_point_complex(fpgBn.re, fpgBn.im, exp10), temps);
 
-        if (periodLimit == 0) {
-            //approximate nucleus
-            fixed_point_complex nextCInput(exp10);
-            fixed_point_complex fzgAnArb(fzgAn.re, fzgAn.im, exp10);
-            fixed_point_complex nucleusApprox(exp10);
-            fixed_point_complex::add(nucleusApprox, c, nucleusOffApprox);
+        // approximate nucleus
+        fixed_point_complex nextCInput(exp10);
+        fixed_point_complex fzgAnArb(fzgAn.re, fzgAn.im, exp10);
+        fixed_point_complex nucleusApprox(exp10);
+        fixed_point_complex::add(nucleusApprox, c, nucleusOffApprox);
 
-            fixed_point_complex::mul(nextCInput, fzgAnArb, z, temps);
-            fixed_point_complex zero(exp10);
+        fixed_point_complex::mul(nextCInput, fzgAnArb, z, temps);
+        fixed_point_complex zero(exp10);
 
-            hnreList.emplace_back(std::move(processor).finish(), nucleusApprox, nucleusOffApprox, static_cast<complex<dex>>(fzgAn), static_cast<complex<dex>>(fpgBn),
-                                  nextCInput, std::move(periodArray), prevMergedPeriod, mergedPeriod,
-                                  static_cast<Num>(dcMaxAdjusted));
-
-        }else {
-            //accurate nucleus for next HNRE input
-            MB2NucleusInfo nucleusInfo;
-            RFFResult result = MB2Locator(state, cTrans, nucleusOffApprox, checkpoints, refSettings, generalSettings,
-                       ExpLocatorSettings{.burst = false}, std::function(fnLocate))
-                    .stmsLocateNucleus(exp10, &nucleusInfo);
-
-            if (result != RFFResult::SUCCESS) {
-                return RFFResult::ERROR_HNRE_FAILED;
-            }
-
-            fixed_point_complex nextCInput(exp10);
-            fixed_point_complex::mul(nextCInput, nucleusInfo.fzgAn, z, temps);
-            fixed_point_complex zero(exp10);
-#ifndef NDEBUG
-            vkh::logger::log("\nPeriod {} Nucleus Found!\n Re: {}\n Im: {}", Utilities::numToString(mergedPeriod), nucleusInfo.nucleus.real.to_string(), nucleusInfo.nucleus.imag.to_string());
-#endif
-            hnreList.emplace_back(std::move(processor).finish(), nucleusInfo.nucleus, zero, static_cast<complex<dex>>(nucleusInfo.fzgAn), static_cast<complex<dex>>(nucleusInfo.fpgBn),
-                                  nextCInput, std::move(periodArray), prevMergedPeriod, mergedPeriod,
-                                  static_cast<Num>(dcMaxAdjusted));
-
-        }
-
-
+        hnreList.emplace_back(std::move(processor).finish(), nucleusApprox, nucleusOffApprox,
+                              static_cast<complex<dex>>(fzgAn), static_cast<complex<dex>>(fpgBn), nextCInput,
+                              std::move(periodArray), prevMergedPeriod, mergedPeriod, static_cast<Num>(dcMaxAdjusted));
 
 
         dcMaxAdjusted *= hnreList.back().dcTransform.norm();

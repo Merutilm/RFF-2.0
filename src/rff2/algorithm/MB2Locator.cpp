@@ -336,50 +336,6 @@ namespace merutilm::rff2 {
         return std::ranges::any_of(status, [](const PartitionStatus &s) { return s != PartitionStatus::SUCCESS; });
     }
 
-    RFFResult MB2Locator::stmsLocateNucleus(const int64_t aimExp10, MB2NucleusInfo *nucleusInfo) && {
-
-        blockResults.resize(checkpoints.size() - 1);
-
-        for (uint32_t i = 0; i < blockResults.size(); i++) {
-            blockResults[i].fzgAn0 = checkpoints[i + 1].fzgAn;
-        }
-
-        approxAmplitudes.resize(checkpoints.size() - 1);
-        status.resize(generalSettings.threads);
-        threadTempCaches.resize(generalSettings.threads);
-
-        complex<dex> fzgAn0 = complex<dex>::ONE;
-        complex<dex> fpgBn = complex<dex>::ZERO;
-
-        std::vector tt(checkpoints.size(), fixed_point_complex{0.0, 0.0, aimExp10});
-        std::vector ut(checkpoints.size(), fixed_point_complex{0.0, 0.0, aimExp10});
-
-        fixed_point_complex fzgAn(aimExp10);
-        reserveExp10(tt, ut, aimExp10);
-        setFieldExp10(aimExp10);
-
-        dex dcd;
-        do {
-            dcd = static_cast<complex<dex>>(dcNucleus).max();
-            const int64_t dcCurrExp10 = dcd.is_zero() ? aimExp10 : rff_math::log10_approx(dcd);
-            if (!checkAndUpdateHistory(dcCurrExp10)) {
-                return RFFResult::ERROR_LOCATE_FAILED;
-            }
-
-            prepareApproxAmplitudes();
-            solvePartitionsParallel(aimExp10, dcCurrExp10);
-            if (shouldAbort())
-                return RFFResult::TERMINATED;
-            setExp10(fzgAn, tt, ut, aimExp10);
-            setFieldExp10(aimExp10);
-            calculateAmplitudes(fzgAn, fzgAn0, fpgBn, tt, ut);
-            translateCenter(tt.back(), ut.back());
-            rebaseCheckpoints(tt, ut);
-        } while (rff_math::log10(dcd) > aimExp10);
-
-        *nucleusInfo = MB2NucleusInfo{.nucleus = std::move(currCenter), .fzgAn = std::move(fzgAn), .fpgBn = fpgBn};
-        return RFFResult::SUCCESS;
-    }
 
     RFFResult MB2Locator::stmsLocate(const dex dcMax, MB2LocateResult *locateResult) && {
 

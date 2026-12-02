@@ -5,7 +5,6 @@
 
 #pragma once
 #include <vector>
-#include <ranges>
 
 #include "../algorithm/ReferenceCheckpoint.hpp"
 #include "../app/FnListeners.hpp"
@@ -74,9 +73,6 @@ namespace merutilm::rff2 {
                    std::vector<ReferenceCheckpoint> checkpoints, const FrtReferenceSettings &refSettings,
                    const FrtGeneralSettings &generalSettings, const ExpLocatorSettings &locSettings,
                    FnListeners::FnLocatingMB2W &&fnLocatingMB2W);
-
-
-        RFFResult stmsLocateNucleus(int64_t aimExp10, MB2NucleusInfo *nucleusInfo) &&;
 
         RFFResult stmsLocate(dex dcMax, MB2LocateResult *locateResult) &&;
 
