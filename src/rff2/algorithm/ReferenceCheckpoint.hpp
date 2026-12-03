@@ -4,7 +4,7 @@
 
 #pragma once
 #include "../calc/fixed_point_complex.hpp"
-#include "../calc/iteration_types.hpp"
+
 namespace merutilm::rff2 {
     struct ReferenceCheckpoint {
         fixed_point_complex z;

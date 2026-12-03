@@ -5,23 +5,16 @@
 
 
 #include "MB2Locator.hpp"
-#include "../constants/Constants.hpp"
-#include "Perturbator.h"
-#include "RFFResult.hpp"
-#include "ReferenceUtils.hpp"
+
+#include "../calc/iteration_types.hpp"
 
 namespace merutilm::rff2 {
 
-    MB2Locator::MB2Locator(const ParallelRenderState &state, const fixed_point_complex &refCenter,
-                           const fixed_point_complex &dcNucleusApprox, std::vector<ReferenceCheckpoint> checkpoints,
-                           const FrtReferenceSettings &refSettings, const FrtGeneralSettings &generalSettings,
+    MB2Locator::MB2Locator(const ParallelRenderState &state, const MB2RenderDataBase &data,
                            const ExpLocatorSettings &locSettings, FnListeners::FnLocatingMB2W &&fnLocatingMB2W) :
-        state(state), refSettings(refSettings), generalSettings(generalSettings), locSettings(locSettings),
-        currCenter(refCenter), dcNucleus(dcNucleusApprox), checkpoints(std::move(checkpoints)),
-        fnLocatingMB2W(std::move(fnLocatingMB2W)) {
-
-        std::ranges::fill(exp10History, 10);
-    }
+        state(state), reference(*data.getReference()), locSettings(locSettings), threads(data.fractalSettings.general.threads),
+        currCenter(data.fractalSettings.reference.center),
+        checkpoints(data.getReference()->highestHNRECheckpoints), fnLocatingMB2W(std::move(fnLocatingMB2W)) {}
 
 
     PartitionStatus MB2Locator::processPartition(const uint32_t partitionIndex, const int64_t dcCurrExp10,
@@ -115,8 +108,7 @@ namespace merutilm::rff2 {
         blockResult.residual.set_exp10(currentExp10);
         fixed_point_complex::sub(blockResult.residual, z, zExpected);
 
-        blockResult.fzgAn = an;
-        blockResult.fzgAn0 = static_cast<complex<dex>>(an);
+        blockResult.fzgAn = static_cast<complex<dex>>(an);
         return PartitionStatus::SUCCESS;
     }
 
@@ -143,38 +135,37 @@ namespace merutilm::rff2 {
         }
     }
 
-    void MB2Locator::translateCenter(const fixed_point_complex &t, const fixed_point_complex &u) {
+    void MB2Locator::translateCenter(fixed_point_complex &dc, const fixed_point_complex &t,
+                                     const fixed_point_complex &u) {
         prevCenter = currCenter;
-        fixed_point_complex::add(dcNucleus, t, checkpoints.back().z);
-        ReferenceUtils::calcCenterOffset(dcNucleus, dcNucleus, u, threadTempCaches[0].temps);
+        fixed_point_complex::add(temp, t, checkpoints.back().z);
+        ReferenceUtils::calcCenterOffset(dc, temp, u, threadTempCaches[0].temps);
         // TODO dc transform for HNRE feature
 
-        fixed_point_complex::add(currCenter, currCenter, dcNucleus);
+        fixed_point_complex::add(currCenter, currCenter, dc);
     }
 
-    void MB2Locator::rebaseCheckpoints(const std::vector<fixed_point_complex> &tt,
+    void MB2Locator::rebaseCheckpoints(const fixed_point_complex &dc, const std::vector<fixed_point_complex> &tt,
                                        const std::vector<fixed_point_complex> &ut) {
         for (uint32_t i = 1; i < checkpoints.size(); ++i) {
             auto &checkpoint = checkpoints[i];
 
-            fixed_point_complex::mul(temp, dcNucleus, ut[i], threadTempCaches[0].temps);
+            fixed_point_complex::mul(temp, dc, ut[i], threadTempCaches[0].temps);
             fixed_point_complex::add(checkpoint.z, checkpoint.z, tt[i]);
             fixed_point_complex::add(checkpoint.z, checkpoint.z, temp);
         }
     }
 
-    void MB2Locator::calculateAmplitudes(fixed_point_complex &fzgAn, complex<dex> &fzgAn0, complex<dex> &fpgBn,
-                                         std::vector<fixed_point_complex> &tt, std::vector<fixed_point_complex> &ut) {
-        fzgAn0 = complex<dex>::ONE;
-        fzgAn.one();
+    void MB2Locator::calculateAmplitudes(complex<dex> &fzgAn, complex<dex> &fpgBn, std::vector<fixed_point_complex> &tt,
+                                         std::vector<fixed_point_complex> &ut) {
+        fzgAn = complex<dex>::ONE;
         tt[0].zero();
         ut[0].zero();
 
 
         for (uint32_t i = 0; i < blockResults.size(); ++i) {
             const auto &blockResult = blockResults[i];
-            fzgAn0 = (fzgAn0 * static_cast<complex<dex>>(blockResult.fzgAn)).try_normalized_value();
-            fixed_point_complex::mul(fzgAn, fzgAn, blockResult.fzgAn, threadTempCaches[0].temps);
+            fzgAn = (fzgAn * blockResult.fzgAn).try_normalized_value();
 
             fixed_point_complex::mul(tt[i + 1], tt[i], blockResult.an, threadTempCaches[0].temps);
             fixed_point_complex::add(tt[i + 1], tt[i + 1], blockResult.residual);
@@ -190,13 +181,13 @@ namespace merutilm::rff2 {
         complex<dex> an = complex<dex>::ONE;
         for (uint32_t i = 0; i < static_cast<uint32_t>(blockResults.size()); ++i) {
             approxAmplitudes[i] = an;
-            an *= blockResults[i].fzgAn0;
+            an *= blockResults[i].fzgAn;
             an = an.try_normalized_value();
         }
     }
 
-    void MB2Locator::reserveExp10(std::vector<fixed_point_complex> &tt, std::vector<fixed_point_complex> &ut,
-                                  const int64_t aimExp10) {
+    void MB2Locator::reserveExp10(fixed_point_complex &dc, std::vector<fixed_point_complex> &tt,
+                                  std::vector<fixed_point_complex> &ut, const int64_t aimExp10) {
 
         // partition size A
         // maximum value 2^A
@@ -206,10 +197,10 @@ namespace merutilm::rff2 {
                 -fixed_point_decimal::exp10_to_exp2div64(aimExp10 - Constants::Fractal::EXP10_ADDITION) * 2 + 1;
         const uint64_t abnAlloc =
                 -fixed_point_decimal::exp10_to_exp2div64(aimExp10 - Constants::Fractal::EXP10_ADDITION) * 2 +
-                refSettings.partitionSize / 3 + 1;
+                reference.refSettings.partitionSize / 3 + 1;
 
         currCenter.try_realloc_inc(alloc);
-        dcNucleus.try_realloc_inc(alloc);
+        dc.try_realloc_inc(alloc);
         temp.try_realloc_inc(alloc);
 
         for (auto &tt0: tt) {
@@ -232,17 +223,23 @@ namespace merutilm::rff2 {
         for (auto &blockResult: blockResults) {
             blockResult.an.try_realloc_inc(abnAlloc);
             blockResult.bn.try_realloc_inc(abnAlloc);
-            blockResult.fzgAn.try_realloc_inc(abnAlloc);
             blockResult.residual.try_realloc_inc(abnAlloc);
         }
     }
 
-    void MB2Locator::setFieldExp10(const int64_t exp10) {
+    void MB2Locator::setExp10(fixed_point_complex &dc, std::vector<fixed_point_complex> &tt,
+                              std::vector<fixed_point_complex> &ut, const int64_t exp10) {
 
         currCenter.set_exp10(exp10);
-        dcNucleus.set_exp10(exp10);
+        dc.set_exp10(exp10);
         temp.set_exp10(exp10);
 
+        for (auto &tt0: tt) {
+            tt0.set_exp10(exp10);
+        }
+        for (auto &ut0: ut) {
+            ut0.set_exp10(exp10);
+        }
         for (auto &checkpoint: checkpoints) {
             checkpoint.z.set_exp10(exp10);
         }
@@ -258,29 +255,17 @@ namespace merutilm::rff2 {
             blockResult.an.set_exp10(exp10);
             blockResult.bn.set_exp10(exp10);
             blockResult.residual.set_exp10(exp10);
-            blockResult.fzgAn.set_exp10(exp10);
         }
     }
 
-    void MB2Locator::setExp10(fixed_point_complex &fzgAn, std::vector<fixed_point_complex> &tt,
-                              std::vector<fixed_point_complex> &ut, const int64_t exp10) {
-        fzgAn.set_exp10(exp10);
-
-        for (auto &tt0: tt) {
-            tt0.set_exp10(exp10);
-        }
-        for (auto &ut0: ut) {
-            ut0.set_exp10(exp10);
-        }
-    }
-
-    bool MB2Locator::checkAndUpdateHistory(const int64_t dcCurrExp10) {
+    bool MB2Locator::checkAndUpdateHistory(std::array<int64_t, EXP10_HISTORY_LENGTH> &exp10History,
+                                           const int64_t dcCurrExp10, const bool burst) {
         for (uint32_t i = 1; i < static_cast<uint32_t>(exp10History.size()); ++i) {
             exp10History[i - 1] = exp10History[i];
         }
         exp10History.back() = dcCurrExp10;
         if (exp10History.front() - dcCurrExp10 <= 1 || dcCurrExp10 - exp10History[exp10History.size() - 2] > 10) {
-            if (locSettings.burst) {
+            if (burst) {
                 vkh::logger::log_err("Failed to locate minibrot using 'Burst-locate'. Please uncheck the “Use "
                                      "Burst-locate” box and try again.");
                 return false;
@@ -296,7 +281,7 @@ namespace merutilm::rff2 {
     void MB2Locator::solvePartitionsParallel(const int64_t aimExp10, const int64_t dcCurrExp10) {
 
 
-        std::vector<std::unique_ptr<std::jthread>> threadPool(generalSettings.threads);
+        std::vector<std::unique_ptr<std::jthread>> threadPool(threads);
         // ReSharper disable once CppTooWideScope
         std::mutex partitionPickerMutex;
         // ReSharper disable once CppTooWideScope
@@ -318,14 +303,16 @@ namespace merutilm::rff2 {
             }
         }
     }
-    void MB2Locator::calcLogZoomAndDcScale(const complex<dex> &fzgAn, const complex<dex> &fpgBn, complex<dex> &mbScale,
-                                           double &aimLogZoom, int64_t &aimExp10) {
+    void MB2Locator::refreshInfos(const complex<dex> &fzgAn, const complex<dex> &fpgBn, const fixed_point_complex &dc,
+                                  complex<dex> &mbScale, double &aimLogZoom, int64_t &aimExp10, dex &dcd) {
         mbScale = fzgAn * fpgBn;
 
         if (!mbScale.is_zero()) {
             aimLogZoom = rff_math::log10(mbScale.max());
             aimExp10 = Perturbator::logZoomToExp10(aimLogZoom + MB2_LOG_ZOOM_OFFSET);
+            dcd = static_cast<complex<dex>>(dc).max();
         }
+
     }
 
     bool MB2Locator::shouldAbort() {
@@ -336,25 +323,33 @@ namespace merutilm::rff2 {
         return std::ranges::any_of(status, [](const PartitionStatus &s) { return s != PartitionStatus::SUCCESS; });
     }
 
+    std::optional<MB2LocateResult> MB2Locator::locate() {
 
-    RFFResult MB2Locator::stmsLocate(const dex dcMax, MB2LocateResult *locateResult) && {
+        // TODO remove me
+        if (reference.hnreCount() > 1) {
+            Utilities::updateNotice("\"Locate Minibrot\" feature in HNRE reference");
+            return std::nullopt;
+        }
 
-        const int64_t refExp10 = Perturbator::logZoomToExp10(generalSettings.logZoom);
-        double aimLogZoom = generalSettings.logZoom * 2;
+        const int64_t refExp10 = Perturbator::logZoomToExp10(reference.generalSettings.logZoom);
+        double aimLogZoom = reference.generalSettings.logZoom * 2;
         int64_t aimExp10 = refExp10 * 2;
 
         // copy highestHNRECheckpoints
-        blockResults.resize(checkpoints.size() - 1);
+        blockResults.resize(checkpoints.size() - 1, BlockResult{
+                                                            .residual = fixed_point_complex(0.0, 0.0, refExp10),
+                                                            .fzgAn = complex<dex>::ONE,
+                                                    });
+
         for (uint32_t i = 0; i < blockResults.size(); i++) {
-            blockResults[i].fzgAn0 = checkpoints[i + 1].fzgAn;
+            blockResults[i].fzgAn = checkpoints[i + 1].fzgAn;
         }
 
         approxAmplitudes.resize(checkpoints.size() - 1);
-        status.resize(generalSettings.threads);
-        threadTempCaches.resize(generalSettings.threads);
+        status.resize(threads);
+        threadTempCaches.resize(threads);
 
-        fixed_point_complex fzgAn{};
-        complex<dex> fzgAn0 = complex<dex>::ONE;
+        complex<dex> fzgAn = complex<dex>::ONE;
         complex<dex> fpgBn = complex<dex>::ZERO;
 
         std::vector tt(checkpoints.size(), fixed_point_complex{0.0, 0.0, refExp10});
@@ -365,51 +360,50 @@ namespace merutilm::rff2 {
             t.set_exp10(refExp10);
         }
 
-        dex dcd = static_cast<complex<dex>>(dcNucleus).max();
+        fixed_point_complex dc = reference.hnreHighestData().mbNucleusOff;
+        dc.set_exp10(refExp10);
+        dex dcd = static_cast<complex<dex>>(dc).max();
         complex<dex> mbScale = complex<dex>::ONE;
 
-        if (dcMax < dcd) {
+        std::array<int64_t, EXP10_HISTORY_LENGTH> exp10History{};
+
+        if (reference.dcMax < dcd) {
             vkh::logger::log_err("Center could not be found");
-            return RFFResult::ERROR_LOCATE_OUTSIDE_NUCLEUS;
+            return std::nullopt;
         }
+
+        currCenter = reference.hnreHighestData().mbNucleus;
         currCenter.set_exp10(refExp10);
-        dcNucleus.set_exp10(refExp10);
-        fixed_point_complex::add(currCenter, currCenter, dcNucleus);
 
 
-        reserveExp10(tt, ut, aimExp10);
-        setExp10(fzgAn, tt, ut, aimExp10);
-        setFieldExp10(aimExp10);
+        reserveExp10(dc, tt, ut, aimExp10);
 
         do {
 
             const int64_t dcCurrExp10 = dcd.is_zero() ? aimExp10 : rff_math::log10_approx(dcd);
-            if (!checkAndUpdateHistory(dcCurrExp10)) {
-                return RFFResult::ERROR_LOCATE_FAILED;
+            if (!checkAndUpdateHistory(exp10History, dcCurrExp10, locSettings.burst)) {
+                return std::nullopt;
             }
 
             prepareApproxAmplitudes();
             solvePartitionsParallel(aimExp10, dcCurrExp10);
             if (shouldAbort())
-                return RFFResult::TERMINATED;
-            setExp10(fzgAn, tt, ut, aimExp10);
-            setFieldExp10(aimExp10);
-            calculateAmplitudes(fzgAn, fzgAn0, fpgBn, tt, ut);
-            translateCenter(tt.back(), ut.back());
-            rebaseCheckpoints(tt, ut);
-            calcLogZoomAndDcScale(fzgAn0, fpgBn, mbScale, aimLogZoom, aimExp10);
-            dcd = static_cast<complex<dex>>(dcNucleus).max();
+                return std::nullopt;
+            setExp10(dc, tt, ut, aimExp10);
+            calculateAmplitudes(fzgAn, fpgBn, tt, ut);
+            translateCenter(dc, tt.back(), ut.back());
+            rebaseCheckpoints(dc, tt, ut);
+            refreshInfos(fzgAn, fpgBn, dc, mbScale, aimLogZoom, aimExp10, dcd);
 
             if (mbScale.is_zero()) {
                 vkh::logger::log_err("minibrot size cannot be measured");
-                return RFFResult::ERROR_LOCATE_FAILED;
+                return std::nullopt;
             }
 
         } while (rff_math::log10(dcd) > -aimLogZoom);
 
         const auto resultLogZoom = aimLogZoom + MB2_LOG_ZOOM_OFFSET;
 
-        *locateResult = MB2LocateResult{.center = std::move(currCenter), .logZoom = resultLogZoom};
-        return RFFResult::SUCCESS;
+        return MB2LocateResult{.center = std::move(currCenter), .logZoom = resultLogZoom};
     }
 } // namespace merutilm::rff2

@@ -201,7 +201,7 @@ namespace merutilm::rff2 {
                                                                  .interiorDetectRadiusPower = 9,
                                                                  .autoIterationMultiplier = 100,
                                                                  .absoluteIterationMode = false,
-                                                                 .hnreRadiusThresholdPower = 0,
+                                                                 .hnreRadiusThresholdPower = 1,
                                                                  .hnreMaxIterationMultiplier = 100}},
                         .render = {.display = RndDisplayPresets::Low().genDisplay(),
                                    .computeShader = RndComputePresets::None().genComputeShader()},
@@ -243,7 +243,7 @@ namespace merutilm::rff2 {
                                                             .interiorDetectRadiusPower = 9,
                                                             .autoIterationMultiplier = 100,
                                                             .absoluteIterationMode = false,
-                                                            .hnreRadiusThresholdPower = 0,
+                                                            .hnreRadiusThresholdPower = 1,
                                                             .hnreMaxIterationMultiplier = 100}},
                 .render = {.display = RndDisplayPresets::High().genDisplay(),
                            .computeShader = RndComputePresets::None().genComputeShader()},
@@ -914,7 +914,7 @@ namespace merutilm::rff2 {
         if (!renderData || !renderData->getReference())
             return;
 
-        auto offDex = static_cast<complex<dex>>(renderData->getReference()->hnreHighestData().mbNucleusOffApprox);
+        auto offDex = static_cast<complex<dex>>(renderData->getReference()->hnreHighestData().mbNucleusOff);
         if (renderData->getPerturbator()) {
             offDex -= renderData->getPerturbator()->off;
         }
@@ -1065,8 +1065,7 @@ namespace merutilm::rff2 {
             } else if (fexDat) {
                 fillIterationComputeShader<fex, float>(startTime, s);
             } else {
-                vkh::logger::log_err(
-                        "Invalid perturbation state! please turn off reuse reference and press 'recompute'");
+                vkh::logger::log_err("Invalid perturbation state! please turn off reuse reference and press 'recompute'");
             }
         } else {
             renderer->rg0->iterationPalette->setPerturbationMainIterator(PerturbationMainIterator::CPU);
@@ -1074,11 +1073,10 @@ namespace merutilm::rff2 {
             renderer->computeIterateFloat->clearMeta(*computeShaderManager->commandPool);
             if (doubleDat) {
                 fillIterationMultithreaded(*doubleDat->perturbator, startTime, s);
-            } else if (dexDat) {
+            } else if (dexDat){
                 fillIterationMultithreaded(*dexDat->perturbator, startTime, s);
             } else {
-                vkh::logger::log_err(
-                        "Invalid perturbation state! please turn off reuse reference and press 'recompute'");
+                vkh::logger::log_err("Invalid perturbation state! please turn off reuse reference and press 'recompute'");
             }
         }
 

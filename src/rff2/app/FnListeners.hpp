@@ -19,6 +19,6 @@ namespace merutilm::rff2::FnListeners {
 
     using FnLocatingMB2W = std::function<void(int64_t, uint32_t, uint32_t)>;
     template<typename F>
-    concept FnLocate = std::is_convertible_v<F, FnLocatingMB2W>;
+    concept FnLocatingMB2 = std::is_convertible_v<F, FnLocatingMB2W>;
 
 } // namespace merutilm::rff2::FnListeners

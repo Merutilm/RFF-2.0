@@ -11,7 +11,6 @@
 #include "../settings/FrtGeneralSettings.hpp"
 #include "../settings/FrtReferenceSettings.hpp"
 #include "ComplexApproximator.hpp"
-#include "MB2Locator.hpp"
 #include "RFFResult.hpp"
 #include "ReferenceCheckpoint.hpp"
 #include "srpc_module/SRPCProcessor.hpp"
@@ -72,6 +71,12 @@ namespace merutilm::rff2 {
 
         void resetPartitionAn() { fzgAnPartition = complex<Num>::ONE; }
 
+        void tryOverwriteApproximatedDerivatives() {
+            if (!hnrePeriodRequests.empty())
+                return;
+            fzgAnArb = fixed_point_complex(fzgAn.re, fzgAn.im, exp10);
+        }
+
         Num radius2;
         std::vector<itt::ref> periodArray = std::vector<itt::ref>();
 
@@ -98,7 +103,6 @@ namespace merutilm::rff2 {
         bool tryUpdateDerivatives(itt::ref periodLimit);
 
         void syncReference();
-        void setPrecision(int32_t currentExp10);
 
         void updatePrecision(int32_t &prevExp2div64);
 
@@ -109,13 +113,6 @@ namespace merutilm::rff2 {
         void applyFormula();
 
         void stepOnceOptimal(int32_t &prevExp2div64, SpecialCenterType specialCenterType);
-
-        void tryOverwriteApproximatedDerivatives() {
-            if (!hnrePeriodRequests.empty())
-                return;
-            fzgAnArb = fixed_point_complex(fzgAn.re, fzgAn.im, exp10);
-        }
-
     };
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     MB2ReferenceGenerator<Num, FnRefCalc>::MB2ReferenceGenerator(
@@ -145,26 +142,19 @@ namespace merutilm::rff2 {
             }
         }
     }
-
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
-    void MB2ReferenceGenerator<Num, FnRefCalc>::setPrecision(const int32_t currentExp10) {
-        z.set_exp10(currentExp10);
-        c = cTrans;
-        c.set_exp10(currentExp10);
-        if (!hnrePeriodRequests.empty())
-            fzgAnArb.set_exp10(currentExp10);
-
-        for (auto &temp: temps) {
-            temp.set_exp10(currentExp10, false);
-        }
-    }
-
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     void MB2ReferenceGenerator<Num, FnRefCalc>::updatePrecision(int32_t &prevExp2div64) {
         const int32_t currentExp10 = std::min(-1, exp10 + static_cast<int>(rff_math::log10_approx(fzgAn.max())));
         const int32_t exp2div64 = fixed_point_decimal::exp10_to_exp2div64(currentExp10);
         if (prevExp2div64 != exp2div64) {
-            setPrecision(currentExp10);
+            z.set_exp10(currentExp10);
+            c = cTrans;
+            c.set_exp10(currentExp10);
+            if (!hnrePeriodRequests.empty())
+                fzgAnArb.set_exp10(currentExp10);
+            for (auto &temp: temps) {
+                temp.set_exp10(currentExp10, false);
+            }
             prevExp2div64 = exp2div64;
         }
     }
@@ -195,7 +185,7 @@ namespace merutilm::rff2 {
     }
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     void MB2ReferenceGenerator<Num, FnRefCalc>::stepOnceOptimal(int32_t &prevExp2div64,
-                                                                          const SpecialCenterType specialCenterType) {
+                                                                const SpecialCenterType specialCenterType) {
 
         switch (specialCenterType) {
             using enum SpecialCenterType;
@@ -276,8 +266,7 @@ namespace merutilm::rff2 {
 
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
-    RFFResult
-    MB2ReferenceGenerator<Num, FnRefCalc>::hnreGenerate(const dex periodMultiplier, size_t initialCapacity,
+    RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::hnreGenerate(const dex periodMultiplier, size_t initialCapacity,
                                                                   const itt::ref periodLimit, dex &mergedPeriod) {
         if (state.interruptRequested()) {
             return RFFResult::TERMINATED;
@@ -335,27 +324,13 @@ namespace merutilm::rff2 {
         dex prevMergedPeriod = mergedPeriod;
         mergedPeriod *= dex(refIteration);
 
-        setPrecision(exp10);
-        fixed_point_complex nucleusOffApprox(exp10);
-        ReferenceUtils::calcCenterOffset(nucleusOffApprox, z, fixed_point_complex(fpgBn.re, fpgBn.im, exp10), temps);
-
-        // approximate nucleus
-        fixed_point_complex nextCInput(exp10);
-        fixed_point_complex nucleusApprox(exp10);
-        fixed_point_complex::add(nucleusApprox, c, nucleusOffApprox);
-
-        fixed_point_complex::mul(nextCInput, fzgAnArb, z, temps);
-        fixed_point_complex zero(exp10);
-
-        hnreList.emplace_back(std::move(processor).finish(), nucleusApprox, nucleusOffApprox,
-                              static_cast<complex<dex>>(fzgAn), static_cast<complex<dex>>(fpgBn), nextCInput,
-                              std::move(periodArray), prevMergedPeriod, mergedPeriod, static_cast<Num>(dcMaxAdjusted));
-
+        hnreList.emplace_back(std::move(processor).finish(), z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn),
+                              exp10, temps, std::move(periodArray), prevMergedPeriod, mergedPeriod, static_cast<Num>(dcMaxAdjusted));
 
         dcMaxAdjusted *= hnreList.back().dcTransform.norm();
         dcMaxAdjusted.try_normalize();
 
-        cTrans = hnreList.back().hnreNextCInput;
+        cTrans = hnreList.back().nextCInput;
 
         return RFFResult::SUCCESS;
     }

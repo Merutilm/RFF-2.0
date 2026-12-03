@@ -245,13 +245,7 @@ namespace merutilm::rff2 {
         if (!addCheck) {
             ImGui::EndDisabled();
         }
-#ifndef NDEBUG
-        if (ImGui::Button("Remove Capture", ImVec2(-FLT_MIN, 0))) {
-            if (!hnreRequests.empty()) {
-                hnreRequests.pop_back();
-            }
-        }
-#endif
+
         const bool removeCheck = ref && ref->hnreCount() < hnreRequests.size() + 1;
         if (!removeCheck) {
             ImGui::BeginDisabled();
@@ -264,7 +258,6 @@ namespace merutilm::rff2 {
         if (!removeCheck) {
             ImGui::EndDisabled();
         }
-
         ImGuiUtils::HelpMarker("Hierarchical Nested Reference Estimation:\n"
                                "This feature allows you to quickly perform recursive zooming on a captured period.\n "
                                "There must be no nearby Minibrots larger than the captured Minibrot. \n"

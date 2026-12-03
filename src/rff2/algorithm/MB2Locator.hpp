@@ -4,24 +4,11 @@
 // Re-Implemented by Merutilm on 2026-09-13
 
 #pragma once
-#include <vector>
-
-#include "../algorithm/ReferenceCheckpoint.hpp"
-#include "../app/FnListeners.hpp"
-#include "../calc/complex.hpp"
-#include "../calc/fixed_point_complex.hpp"
+#include "../data/MB2RenderData.hpp"
 #include "../parallel/ParallelRenderState.h"
-#include "../settings/Settings.h"
-#include "RFFResult.hpp"
+#include "../settings/ExpLocatorSettings.hpp"
 
 namespace merutilm::rff2 {
-    struct MB2NucleusInfo {
-        fixed_point_complex nucleus;
-        fixed_point_complex fzgAn;
-        complex<dex> fpgBn;
-    };
-
-
     struct MB2LocateResult {
         fixed_point_complex center;
         double logZoom{};
@@ -31,8 +18,7 @@ namespace merutilm::rff2 {
         fixed_point_complex residual;
         fixed_point_complex an;
         fixed_point_complex bn;
-        fixed_point_complex fzgAn;
-        complex<dex> fzgAn0;
+        complex<dex> fzgAn;
     };
 
     struct ThreadTempCache {
@@ -49,62 +35,55 @@ namespace merutilm::rff2 {
         static constexpr uint32_t EXP10_HISTORY_LENGTH = 10;
 
         const ParallelRenderState &state;
-        const FrtReferenceSettings refSettings;
-        const FrtGeneralSettings generalSettings;
+        const ReferenceDataBase &reference;
         const ExpLocatorSettings locSettings;
-
-
+        const uint32_t threads;
         fixed_point_complex prevCenter;
         fixed_point_complex currCenter;
-        fixed_point_complex dcNucleus;
         fixed_point_complex temp;
         std::vector<ReferenceCheckpoint> checkpoints;
         std::vector<ThreadTempCache> threadTempCaches;
         std::vector<BlockResult> blockResults;
         std::vector<complex<dex>> approxAmplitudes;
         std::vector<PartitionStatus> status;
-
-        std::array<int64_t, EXP10_HISTORY_LENGTH> exp10History{-10};
-
         FnListeners::FnLocatingMB2W fnLocatingMB2W;
-
     public:
-        explicit MB2Locator(const ParallelRenderState &state, const fixed_point_complex &refCenter, const fixed_point_complex &nucleusApprox,
-                   std::vector<ReferenceCheckpoint> checkpoints, const FrtReferenceSettings &refSettings,
-                   const FrtGeneralSettings &generalSettings, const ExpLocatorSettings &locSettings,
-                   FnListeners::FnLocatingMB2W &&fnLocatingMB2W);
+        explicit MB2Locator(const ParallelRenderState &state, const MB2RenderDataBase &data, const ExpLocatorSettings &locSettings,
+                            FnListeners::FnLocatingMB2W &&fnLocatingMB2W);
 
-        RFFResult stmsLocate(dex dcMax, MB2LocateResult *locateResult) &&;
+        std::optional<MB2LocateResult> locate();
 
     private:
+
+
         PartitionStatus processPartition(uint32_t partitionIndex, int64_t dcCurrExp10, int64_t aimExp10,
                                          ThreadTempCache &cache);
 
         PartitionStatus processPartitions(int64_t dcCurrExp10, int64_t aimExp10, std::mutex &partitionPickerMutex,
                                           uint32_t &processedPartition, ThreadTempCache &cache);
 
-        void translateCenter(const fixed_point_complex &t, const fixed_point_complex &u);
+        void translateCenter(fixed_point_complex &dc, const fixed_point_complex &t, const fixed_point_complex &u);
 
-        void rebaseCheckpoints(const std::vector<fixed_point_complex> &tt, const std::vector<fixed_point_complex> &ut);
+        void rebaseCheckpoints(const fixed_point_complex &dc, const std::vector<fixed_point_complex> &tt,
+                               const std::vector<fixed_point_complex> &ut);
 
-        void calculateAmplitudes(fixed_point_complex &fzgAn, complex<dex> &fzgAn0, complex<dex> &fpgBn,
-                                 std::vector<fixed_point_complex> &tt, std::vector<fixed_point_complex> &ut);
+        void calculateAmplitudes(complex<dex> &fzgAn, complex<dex> &fpgBn, std::vector<fixed_point_complex> &tt,
+                                 std::vector<fixed_point_complex> &ut);
 
         static int64_t getCutDigitCount(const complex<dex> &an);
 
         void prepareApproxAmplitudes();
-        void reserveExp10(std::vector<fixed_point_complex> &tt, std::vector<fixed_point_complex> &ut, int64_t aimExp10);
-        void setFieldExp10(int64_t exp10);
+        void reserveExp10(fixed_point_complex &dc, std::vector<fixed_point_complex> &tt,
+                          std::vector<fixed_point_complex> &ut, int64_t aimExp10);
 
-        static void setExp10(fixed_point_complex &fzgAn, std::vector<fixed_point_complex> &tt,
-                             std::vector<fixed_point_complex> &ut, int64_t exp10);
-
-        bool checkAndUpdateHistory(int64_t dcCurrExp10);
+        void setExp10(fixed_point_complex &dc, std::vector<fixed_point_complex> &tt,
+                      std::vector<fixed_point_complex> &ut, int64_t exp10);
+        static bool checkAndUpdateHistory(std::array<int64_t, EXP10_HISTORY_LENGTH> &exp10History, int64_t dcCurrExp10, bool burst);
 
         void solvePartitionsParallel(int64_t aimExp10, int64_t dcCurrExp10);
 
-        static void calcLogZoomAndDcScale(const complex<dex> &fzgAn, const complex<dex> &fpgBn, complex<dex> &mbScale,
-                                          double &aimLogZoom, int64_t &aimExp10);
+        static void refreshInfos(const complex<dex> &fzgAn, const complex<dex> &fpgBn, const fixed_point_complex &dc,
+                                 complex<dex> &mbScale, double &aimLogZoom, int64_t &aimExp10, dex &dcd);
 
         bool shouldAbort();
 
