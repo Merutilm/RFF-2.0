@@ -21,13 +21,14 @@ namespace merutilm::rff2 {
 
         complex<dex> dcTransform;
         complex<dex> dzTransform;
+        double logW4Norm;
         fixed_point_complex nextCInput{};
 
 
         HNREDataBase() = default;
 
-        explicit HNREDataBase(std::vector<itt::ref> &&generatedPeriods, const dex prevMergedPeriod, const dex mergedPeriod) :
-            generatedPeriods(std::move(generatedPeriods)), prevMergedPeriod(prevMergedPeriod), mergedPeriod(mergedPeriod) {}
+        explicit HNREDataBase(std::vector<itt::ref> &&generatedPeriods, const dex prevMergedPeriod, const dex mergedPeriod, const double logW4Norm) :
+            generatedPeriods(std::move(generatedPeriods)), prevMergedPeriod(prevMergedPeriod), mergedPeriod(mergedPeriod), logW4Norm(logW4Norm) {}
 
         itt::ref longestPeriod() const {
             return generatedPeriods.back();
@@ -43,12 +44,11 @@ namespace merutilm::rff2 {
         HNREReferenceData() = default;
 
         explicit HNREReferenceData(SRPCData<itt::ref, complex<Num>> &&data, fixed_point_complex &z,
-                                   fixed_point_complex &c, fixed_point_complex &fzgAn, const complex<dex> &fpgBn, const int64_t exp10,
+                                   fixed_point_complex &c, fixed_point_complex &fzgAn, const complex<dex> &fpgBn, const double logW4Norm, const int64_t exp10,
                                    std::array<fixed_point_decimal, fixed_point_util::TEMPS_COUNT> &temps,
                                    std::vector<itt::ref> &&generatedPeriods, const dex prevMergedPeriod, const dex mergedPeriod,
                                    const Num dcMaxAdjusted) :
-            HNREDataBase(std::move(generatedPeriods), prevMergedPeriod, mergedPeriod), SRPCData<itt::ref, complex<Num>>(std::move(data)), dcMaxAdjusted(dcMaxAdjusted) {
-
+            HNREDataBase(std::move(generatedPeriods), prevMergedPeriod, mergedPeriod, logW4Norm), SRPCData<itt::ref, complex<Num>>(std::move(data)), dcMaxAdjusted(dcMaxAdjusted) {
             mbNucleusOff.set_exp10(exp10);
             mbNucleus.set_exp10(exp10);
             nextCInput.set_exp10(exp10);

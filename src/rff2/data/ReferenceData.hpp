@@ -35,6 +35,8 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] virtual dex hnreMergedPeriod() const = 0;
 
+        [[nodiscard]] virtual const HNREDataBase &hnreData(size_t index) const = 0;
+
         [[nodiscard]] virtual const HNREDataBase &hnreHighestData() const = 0;
 
         [[nodiscard]] virtual fixed_point_complex hnreApproximateNucleusOffset(int64_t exp10) const = 0;
@@ -66,6 +68,8 @@ namespace merutilm::rff2 {
         [[nodiscard]] dex hnreMergedPeriod() const override {
             return hnreList.back().mergedPeriod;
         }
+
+        [[nodiscard]] const HNREDataBase &hnreData(size_t index) const override { return hnreList[index]; }
 
         [[nodiscard]] const HNREDataBase &hnreHighestData() const override { return hnreList.back(); }
 

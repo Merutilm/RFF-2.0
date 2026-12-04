@@ -51,7 +51,7 @@ namespace merutilm::rff2 {
         explicit MB2Locator(const ParallelRenderState &state, const MB2RenderDataBase &data, const ExpLocatorSettings &locSettings,
                             FnListeners::FnLocatingMB2W &&fnLocatingMB2W);
 
-        std::optional<MB2LocateResult> locate();
+        RFFResult locate(MB2LocateResult &result);
 
     private:
 
@@ -87,5 +87,6 @@ namespace merutilm::rff2 {
 
         bool shouldAbort();
 
+        fixed_point_complex calculateExactFpgBnParallel();
     };
 } // namespace merutilm::rff2

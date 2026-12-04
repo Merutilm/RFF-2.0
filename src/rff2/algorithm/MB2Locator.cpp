@@ -323,12 +323,21 @@ namespace merutilm::rff2 {
         return std::ranges::any_of(status, [](const PartitionStatus &s) { return s != PartitionStatus::SUCCESS; });
     }
 
-    std::optional<MB2LocateResult> MB2Locator::locate() {
+    [[nodiscard]] fixed_point_complex MB2Locator::calculateExactFpgBnParallel() {
+        //TODO parallelize
+        for (size_t i = 0; i < reference.hnreCount(); ++i) {
+            const HNREDataBase &data = reference.hnreData(i);
+            // data.
+        }
+
+        return {};
+    }
+
+    RFFResult MB2Locator::locate(MB2LocateResult &result) {
 
         // TODO remove me
         if (reference.hnreCount() > 1) {
-            Utilities::updateNotice("\"Locate Minibrot\" feature in HNRE reference");
-            return std::nullopt;
+            return RFFResults::ERROR_NOT_IMPLEMENTED;
         }
 
         const int64_t refExp10 = Perturbator::logZoomToExp10(reference.generalSettings.logZoom);
@@ -368,8 +377,7 @@ namespace merutilm::rff2 {
         std::array<int64_t, EXP10_HISTORY_LENGTH> exp10History{};
 
         if (reference.dcMax < dcd) {
-            vkh::logger::log_err("Center could not be found");
-            return std::nullopt;
+            return RFFResults::ERROR_STMS_OUTSIDE_NUCLEUS;
         }
 
         currCenter = reference.hnreHighestData().mbNucleus;
@@ -382,13 +390,13 @@ namespace merutilm::rff2 {
 
             const int64_t dcCurrExp10 = dcd.is_zero() ? aimExp10 : rff_math::log10_approx(dcd);
             if (!checkAndUpdateHistory(exp10History, dcCurrExp10, locSettings.burst)) {
-                return std::nullopt;
+                return RFFResults::ERROR_STMS_NUCLEUS_NOT_FOUND;
             }
 
             prepareApproxAmplitudes();
             solvePartitionsParallel(aimExp10, dcCurrExp10);
             if (shouldAbort())
-                return std::nullopt;
+                return RFFResults::CANCELLED;
             setExp10(dc, tt, ut, aimExp10);
             calculateAmplitudes(fzgAn, fpgBn, tt, ut);
             translateCenter(dc, tt.back(), ut.back());
@@ -396,14 +404,14 @@ namespace merutilm::rff2 {
             refreshInfos(fzgAn, fpgBn, dc, mbScale, aimLogZoom, aimExp10, dcd);
 
             if (mbScale.is_zero()) {
-                vkh::logger::log_err("minibrot size cannot be measured");
-                return std::nullopt;
+                return RFFResults::ERROR_STMS_SIZE_MEASURE_FAILED;
             }
 
         } while (rff_math::log10(dcd) > -aimLogZoom);
 
         const auto resultLogZoom = aimLogZoom + MB2_LOG_ZOOM_OFFSET;
 
-        return MB2LocateResult{.center = std::move(currCenter), .logZoom = resultLogZoom};
+        result = MB2LocateResult{.center = std::move(currCenter), .logZoom = resultLogZoom};
+        return RFFResults::SUCCESS;
     }
 } // namespace merutilm::rff2

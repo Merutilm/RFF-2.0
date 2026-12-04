@@ -9,7 +9,6 @@
 #include "../algorithm/MB2Locator.hpp"
 #include "../io/RFFLocationBinary.hpp"
 #include "../io/RFFShaderBinary.hpp"
-#include "../parallel/ParallelArrayDispatcher.h"
 #include "../preset/calc/approx/ClcApproxPresets.hpp"
 #include "../preset/calc/compress/ClcCompressPresets.hpp"
 #include "../preset/calc/sync/ClcSyncPresets.hpp"
@@ -192,7 +191,6 @@ namespace merutilm::rff2 {
                                                                 .useFixedPrecision = false,
                                                                 .partitionSize = 512,
                                                                 .fixedPrecisionNeg = 1,
-                                                                .hnrePeriodRequests = {},
                                                         },
                                                 .mpa = ClcApproxPresets::UltraFast().genMPA(),
                                                 .perturbation = {.logMaxIteration = 3,
@@ -200,9 +198,10 @@ namespace merutilm::rff2 {
                                                                  .autoMaxIteration = true,
                                                                  .interiorDetectRadiusPower = 9,
                                                                  .autoIterationMultiplier = 100,
-                                                                 .absoluteIterationMode = false,
-                                                                 .hnreRadiusThresholdPower = 1,
-                                                                 .hnreMaxIterationMultiplier = 100}},
+                                                                 .absoluteIterationMode = false},
+                                                .hnre = {.hnrePeriodRequests = {},
+                                                         .hnreRadiusThresholdPower = 0,
+                                                         .hnreMaxIterationMultiplier = 100}},
                         .render = {.display = RndDisplayPresets::Low().genDisplay(),
                                    .computeShader = RndComputePresets::None().genComputeShader()},
                         .shader = {.palette = ShdPalettePresets::LongRandom64().genPalette(),
@@ -234,7 +233,6 @@ namespace merutilm::rff2 {
                                                            .useFixedPrecision = false,
                                                            .partitionSize = 512,
                                                            .fixedPrecisionNeg = 1,
-                                                           .hnrePeriodRequests = {},
                                                    },
                                            .mpa = ClcApproxPresets::UltraFast().genMPA(),
                                            .perturbation = {.logMaxIteration = 3,
@@ -242,9 +240,10 @@ namespace merutilm::rff2 {
                                                             .autoMaxIteration = true,
                                                             .interiorDetectRadiusPower = 9,
                                                             .autoIterationMultiplier = 100,
-                                                            .absoluteIterationMode = false,
-                                                            .hnreRadiusThresholdPower = 1,
-                                                            .hnreMaxIterationMultiplier = 100}},
+                                                            .absoluteIterationMode = false},
+                                           .hnre = {.hnrePeriodRequests = {},
+                                                    .hnreRadiusThresholdPower = 0,
+                                                    .hnreMaxIterationMultiplier = 100}},
                 .render = {.display = RndDisplayPresets::High().genDisplay(),
                            .computeShader = RndComputePresets::None().genComputeShader()},
                 .shader = {.palette = ShdPalettePresets::LongRandom64().genPalette(),
@@ -787,11 +786,11 @@ namespace merutilm::rff2 {
         std::vector<uint64_t> hnreConverted;
 
         if constexpr (std::is_same_v<itt::ref, uint64_t>) {
-            hnreConverted = frt.reference.hnrePeriodRequests;
+            hnreConverted = frt.hnre.hnrePeriodRequests;
         } else {
-            hnreConverted.resize(frt.reference.hnrePeriodRequests.size());
+            hnreConverted.resize(frt.hnre.hnrePeriodRequests.size());
             for (uint64_t i = 0; i < hnreConverted.size(); ++i) {
-                hnreConverted[i] = frt.reference.hnrePeriodRequests[i];
+                hnreConverted[i] = frt.hnre.hnrePeriodRequests[i];
             }
         }
 
@@ -821,7 +820,7 @@ namespace merutilm::rff2 {
                 Perturbator::getExp10WithSettings(settings.fractal.reference, locationBinary.logZoom));
         settings.fractal.general.logZoom = locationBinary.logZoom;
         settings.fractal.perturbation.logMaxIteration = locationBinary.logMaxIteration;
-        std::swap(settings.fractal.reference.hnrePeriodRequests, locationBinary.hnrePeriodRequests);
+        std::swap(settings.fractal.hnre.hnrePeriodRequests, locationBinary.hnrePeriodRequests);
         requests.requestRecompute();
     }
 
@@ -866,14 +865,14 @@ namespace merutilm::rff2 {
                     using enum RecomputeMode;
                     case ALL: {
                         const RFFResult r = prepareRenderData(start, s);
-                        if (r == RFFResult::ERROR_NULL) {
+                        if (r == RFFResults::ERROR_NULL) {
                             this->settings.fractal.reference.reuse = false;
                             vkh::logger::log_err("Do not reuse Reference during reference calculation!");
                             requests.requestRecompute();
                             break;
                         }
 
-                        success = r == RFFResult::SUCCESS;
+                        success = r == RFFResults::SUCCESS;
                         break;
                     }
                     case APPROX: {
@@ -883,7 +882,7 @@ namespace merutilm::rff2 {
                         }
 
                         renderData->fractalSettings.mpa = s.fractal.mpa;
-                        if (renderData->regenerateApprox(getFnCreatingTable(start)) != RFFResult::SUCCESS) {
+                        if (renderData->regenerateApprox(getFnCreatingTable(start)) != RFFResults::SUCCESS) {
                             vkh::logger::log_err("Do not request \"recreate Approximation\" for incomplete reference!");
                             success = false;
                         } else {
@@ -953,7 +952,7 @@ namespace merutilm::rff2 {
     RFFResult RFF2::prepareRenderData(const double startTime, const Settings &s) {
 
         if (state.interruptRequested())
-            return RFFResult::TERMINATED;
+            return RFFResults::CANCELLED;
 
         const auto &frt = s.fractal;
         const double logZoom = frt.general.logZoom;
@@ -969,16 +968,16 @@ namespace merutilm::rff2 {
 
 
         if (state.interruptRequested())
-            return RFFResult::TERMINATED;
+            return RFFResults::CANCELLED;
 
 
         const int64_t exp10 = Perturbator::getExp10WithSettings(settings.fractal.reference, logZoom);
         if (frt.reference.reuse) {
             if (!renderData || !renderData->getReference()) {
-                return RFFResult::ERROR_NULL;
+                return RFFResults::ERROR_NULL;
             }
             if (const RFFResult r = renderData->translate(frt.general.logZoom, frt.perturbation, frt.reference.center);
-                r != RFFResult::SUCCESS) {
+                r != RFFResults::SUCCESS) {
                 return r;
             }
         } else {
@@ -986,7 +985,7 @@ namespace merutilm::rff2 {
 
             if (const RFFResult r = createAppropriateRenderData(s.render.computeShader.use, logZoom, startTime, frt,
                                                                 dcMax, exp10, capacity);
-                r != RFFResult::SUCCESS) {
+                r != RFFResults::SUCCESS) {
                 return r;
             }
         }
@@ -1004,9 +1003,9 @@ namespace merutilm::rff2 {
                           std::format("Reference Size : {}\nMP-Approx Size : {}", Utilities::formatThousands(refLength),
                                       Utilities::formatThousands(mpaLen)));
         if (state.interruptRequested())
-            return RFFResult::TERMINATED;
+            return RFFResults::CANCELLED;
 
-        return RFFResult::SUCCESS;
+        return RFFResults::SUCCESS;
     }
 
 
@@ -1065,7 +1064,8 @@ namespace merutilm::rff2 {
             } else if (fexDat) {
                 fillIterationComputeShader<fex, float>(startTime, s);
             } else {
-                vkh::logger::log_err("Invalid perturbation state! please turn off reuse reference and press 'recompute'");
+                vkh::logger::log_err(
+                        "Invalid perturbation state! please turn off reuse reference and press 'recompute'");
             }
         } else {
             renderer->rg0->iterationPalette->setPerturbationMainIterator(PerturbationMainIterator::CPU);
@@ -1073,10 +1073,11 @@ namespace merutilm::rff2 {
             renderer->computeIterateFloat->clearMeta(*computeShaderManager->commandPool);
             if (doubleDat) {
                 fillIterationMultithreaded(*doubleDat->perturbator, startTime, s);
-            } else if (dexDat){
+            } else if (dexDat) {
                 fillIterationMultithreaded(*dexDat->perturbator, startTime, s);
             } else {
-                vkh::logger::log_err("Invalid perturbation state! please turn off reuse reference and press 'recompute'");
+                vkh::logger::log_err(
+                        "Invalid perturbation state! please turn off reuse reference and press 'recompute'");
             }
         }
 

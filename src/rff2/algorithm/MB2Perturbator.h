@@ -9,6 +9,7 @@
 #include "../settings/FrtPerturbationSettings.hpp"
 #include "MB2MPAGenerator.hpp"
 #include "Perturbator.h"
+#include "../settings/FrtHNRESettings.hpp"
 
 namespace merutilm::rff2 {
 
@@ -21,17 +22,18 @@ namespace merutilm::rff2 {
     protected:
         const FrtGeneralSettings &generalSettings;
         const FrtPerturbationSettings &ptbSettings;
+        const FrtHNRESettings &hnreSettings;
         const dex maxIteration = rff_math::exp10(ptbSettings.logMaxIteration);
         const itt::ptb maxIteration0 = static_cast<itt::ptb>(maxIteration);
         const float interiorDetectRadius =
                 ptbSettings.interiorDetectRadiusPower == 0 ? 0 : pow(10, -ptbSettings.interiorDetectRadiusPower);
         const double bailout2 = generalSettings.bailout * generalSettings.bailout;
-        const double hnreRadiusThreshold = std::pow(10, -ptbSettings.hnreRadiusThresholdPower);
+        const double hnreRadiusThreshold = std::pow(10, -hnreSettings.hnreRadiusThresholdPower);
 
     public:
         MB2PerturbatorBase(ParallelRenderState &state, const FrtGeneralSettings &generalSettings,
-                           const FrtPerturbationSettings &ptbSettings) :
-            state(state), generalSettings(generalSettings), ptbSettings(ptbSettings) {}
+                           const FrtPerturbationSettings &ptbSettings, const FrtHNRESettings &hnreSettings) :
+            state(state), generalSettings(generalSettings), ptbSettings(ptbSettings), hnreSettings(hnreSettings) {}
     };
 
     template<Number Num>
@@ -49,9 +51,9 @@ namespace merutilm::rff2 {
         const MPAData<Num> &mpa;
 
         explicit MB2Perturbator(ParallelRenderState &state, const FrtGeneralSettings &generalSettings,
-                                const FrtPerturbationSettings &ptbSettings, const ReferenceData<Num> &reference,
-                                const MPAData<Num> &table) :
-            MB2PerturbatorBase(state, generalSettings, ptbSettings), reference(reference), mpa(table) {}
+                                const FrtPerturbationSettings &ptbSettings, const FrtHNRESettings &hnreSettings,
+                                const ReferenceData<Num> &reference, const MPAData<Num> &table) :
+            MB2PerturbatorBase(state, generalSettings, ptbSettings, hnreSettings), reference(reference), mpa(table) {}
 
         ~MB2Perturbator() override = default;
 
@@ -224,13 +226,14 @@ namespace merutilm::rff2 {
                 return ptbSettings.absoluteIterationMode ? rff_math::log10(static_cast<double>(absIteration))
                                                          : ptbSettings.logMaxIteration;
 
-            if (iteration + data.hnreTarget->mergedPeriod * ptbSettings.hnreMaxIterationMultiplier == iteration) {
+            if (iteration + data.hnreTarget->mergedPeriod * hnreSettings.hnreMaxIterationMultiplier == iteration) {
                 return ptbSettings.absoluteIterationMode
                                ? rff_math::log10(static_cast<double>(absIteration))
                                : rff_math::log10(iteration); // precision cutting. no longer available
             }
 
-            const itt::ptb hnreMaxIteration = data.hnreTarget->longestPeriod() * ptbSettings.hnreMaxIterationMultiplier;
+            const itt::ptb hnreMaxIteration =
+                    data.hnreTarget->longestPeriod() * hnreSettings.hnreMaxIterationMultiplier;
             if (i > 1) {
                 hnreIterate(dz, data, dcAdjusted, iteration, hnreMaxIteration, absIteration, referenceView, mpaViewPtr,
                             &candidate);
@@ -331,7 +334,7 @@ namespace merutilm::rff2 {
             accIteration += dex(candidate->iteration) * data.hnreTarget->prevMergedPeriod;
         } else if (iteration == hnreMaxIteration) {
             accIteration = maxIteration;
-        }else{
+        } else {
             assert(prevDistance2 <= bailout2 && currDistance2 >= bailout2);
             const double prevDistance = std::sqrt(prevDistance2);
             const double currDistance = std::sqrt(currDistance2);

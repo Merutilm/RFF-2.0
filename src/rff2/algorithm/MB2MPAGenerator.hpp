@@ -157,10 +157,10 @@ namespace merutilm::rff2 {
         fitBufferSize();
 
         for (auto &hnreData: mpaData->hnreList) {
-            if (RFFResult result; hnreData.buffer && (result = generateTable(hnreData)) != RFFResult::SUCCESS)
+            if (RFFResult result; hnreData.buffer && (result = generateTable(hnreData)) != RFFResults::SUCCESS)
                 return result;
         }
-        return RFFResult::SUCCESS;
+        return RFFResults::SUCCESS;
     }
 
     template<Number Num, FnListeners::FnCreatingTable FnCreatingTable>
@@ -599,7 +599,7 @@ namespace merutilm::rff2 {
         while (cp.iteration <= longestPeriod) {
             if (cp.iteration % Constants::Fractal::HOTPATH_INTERRUPT_CHECK_INTERVAL == 0 &&
                 state.interruptRequested()) {
-                return RFFResult::TERMINATED;
+                return RFFResults::CANCELLED;
             }
 
             fnCreatingTable(static_cast<double>(cp.iteration) / static_cast<double>(longestPeriod));
@@ -610,7 +610,7 @@ namespace merutilm::rff2 {
 #ifndef NDEBUG
         checkZero(data);
 #endif
-        return RFFResult::SUCCESS;
+        return RFFResults::SUCCESS;
     }
 
     template<Number Num, FnListeners::FnCreatingTable FnCreatingTable>
@@ -738,14 +738,14 @@ namespace merutilm::rff2 {
         }
 
         if (state.interruptRequested())
-            return RFFResult::TERMINATED;
+            return RFFResults::CANCELLED;
 
         uGluePartialPA(data, ups);
 
 #ifndef NDEBUG
         checkZero(data);
 #endif
-        return RFFResult::SUCCESS;
+        return RFFResults::SUCCESS;
     }
 
 #ifndef NDEBUG

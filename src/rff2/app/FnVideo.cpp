@@ -137,7 +137,7 @@ namespace merutilm::rff2 {
 
                         RFFBinary::exportFile(
                                 RFFLocationBinary(settings.fractal.general.logZoom, center.real.to_string(),
-                                                  center.imag.to_string(), settings.fractal.perturbation.logMaxIteration, settings.fractal.reference.hnrePeriodRequests),
+                                                  center.imag.to_string(), settings.fractal.perturbation.logMaxIteration, settings.fractal.hnre.hnrePeriodRequests),
                                 IOUtilities::generateFilename(dir, Constants::File::EXT_LOCATION, nullptr).string());
                         logZoom -= increment;
                         nextFrame = true;

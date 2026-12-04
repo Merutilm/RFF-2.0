@@ -75,9 +75,9 @@ namespace merutilm::rff2 {
         result = std::make_unique<MB2RenderData>(state, frt, computeShaderUsed, buffer, dcMax);
         MB2RenderData &instance = dynamic_cast<MB2RenderData &>(*result);
         MB2ReferenceGenerator<Num, FnRefCalc> generator(state, frt.general, frt.reference, exp10, refInitialCapacity,
-                                                               dcMax, frt.reference.hnrePeriodRequests, std::move(fnRefCalc));
+                                                               dcMax, frt.hnre.hnrePeriodRequests, std::move(fnRefCalc));
 
-        if (const RFFResult r = generator.generate(); r != RFFResult::SUCCESS) return r;
+        if (const RFFResult r = generator.generate(); r != RFFResults::SUCCESS) return r;
 
         instance.reference = std::move(generator).extract();
         instance.applyAutoMaxIteration();
@@ -87,7 +87,7 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     RFFResult MB2RenderData<Num>::regenerateApprox(FnListeners::FnCreatingTableW &&fnCreatingTable) {
-        if (!reference) return RFFResult::ERROR_NULL;
+        if (!reference) return RFFResults::ERROR_NULL;
 
         MB2MPAGenerator generator(state, *reference, buffer, fractalSettings.general, fractalSettings.mpa,
                                                 computeShaderUsed, std::move(fnCreatingTable));
@@ -95,10 +95,10 @@ namespace merutilm::rff2 {
         table = std::move(generator).extract();
         complex<dex> off = perturbator ? perturbator->off : complex<dex>::ZERO;
         perturbator = std::make_unique<MB2Perturbator<Num>>(
-                state, fractalSettings.general, fractalSettings.perturbation,
+                state, fractalSettings.general, fractalSettings.perturbation, fractalSettings.hnre,
                 *reference, dynamic_cast<MPAData<Num> &>(*table));
         perturbator->off = off;
-        return state.interruptRequested() ? RFFResult::TERMINATED : RFFResult::SUCCESS;
+        return state.interruptRequested() ? RFFResults::CANCELLED : RFFResults::SUCCESS;
     }
 
 
@@ -107,7 +107,7 @@ namespace merutilm::rff2 {
                                        const fixed_point_complex &newCenter) {
         if (!reference || !perturbator || !table) {
             // try to use incomplete reference
-            return RFFResult::ERROR_NULL;
+            return RFFResults::ERROR_NULL;
         }
 
 
@@ -122,7 +122,7 @@ namespace merutilm::rff2 {
         fractalSettings.general.logZoom = logZoom;
 
         applyAutoMaxIteration();
-        return RFFResult::SUCCESS;
+        return RFFResults::SUCCESS;
     }
 
     template<Number Num>

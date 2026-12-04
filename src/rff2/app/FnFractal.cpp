@@ -228,12 +228,14 @@ namespace merutilm::rff2 {
     }
     void FnFractal::hnre(RFF2 &app) {
         ImGuiUtils::BeginSettings("HNRE (Experimental)");
-        auto &hnreRequests = app.getSettings().fractal.reference.hnrePeriodRequests;
-        auto &ptb = app.getSettings().fractal.perturbation;
-        auto *ref = app.getCurrentRenderData() ? app.getCurrentRenderData()->getReference() : nullptr;
+        auto &hnre = app.getSettings().fractal.hnre;
+        auto &hnreRequests = hnre.hnrePeriodRequests;
+        const auto *ref = app.getCurrentRenderData() ? app.getCurrentRenderData()->getReference() : nullptr;
         itt::ref lastPeriod = ref ? ref->hnreHighestData().longestPeriod() : 1;
 
-        bool addCheck = lastPeriod > Constants::Fractal::HNRE_MIN_PERIOD && ref->hnreCount() == hnreRequests.size() + 1;
+        bool addCheck = ref && ref->hnreHighestData().logW4Norm < Constants::Fractal::HNRE_MAX_W4_LOG_RADIUS &&
+                        ref->hnreHighestData().longestPeriod() >= Constants::Fractal::HNRE_MIN_PERIOD_MULTIPLIER &&
+                        ref->hnreCount() == hnreRequests.size() + 1;
         if (!addCheck) {
             ImGui::BeginDisabled();
         }
@@ -266,12 +268,12 @@ namespace merutilm::rff2 {
                                "If you continue zooming outside this area, the image will appear distorted.");
 
 
-        ImGui::InputScalar("HNRE Radius Threshold Power", ImGuiDataType_U8, &ptb.hnreRadiusThresholdPower);
+        ImGui::InputScalar("HNRE Radius Threshold Power", ImGuiDataType_U8, &hnre.hnreRadiusThresholdPower);
         ImGuiUtils::HelpMarker(
                 "The exponent for the distance between z and the origin that is allowed for use at lower levels. \n"
                 "A smaller value results in faster processing but reduces image quality.");
 
-        ImGui::InputScalar("HNRE Max Iteration Multiplier", ImGuiDataType_U16, &ptb.hnreMaxIterationMultiplier);
+        ImGui::InputScalar("HNRE Max Iteration Multiplier", ImGuiDataType_U16, &hnre.hnreMaxIterationMultiplier);
         ImGuiUtils::HelpMarker("Max Iteration multiplier of each level period. if HNRE radius is too small, \n"
                                "The iterations has reached its maximum before escaping, \n"
                                "so the iteration cannot be displayed correctly.");

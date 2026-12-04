@@ -14,7 +14,5 @@ namespace merutilm::rff2 {
         uint8_t interiorDetectRadiusPower;
         uint16_t autoIterationMultiplier;
         bool absoluteIterationMode;
-        uint8_t hnreRadiusThresholdPower;
-        uint16_t hnreMaxIterationMultiplier;
     };
 }
