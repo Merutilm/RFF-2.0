@@ -180,6 +180,7 @@ namespace merutilm::rff2 {
 
     int64_t MB2Locator::getCutDigitCount(const complex<dex> &an) { return rff_math::log10_approx(an.max()); }
     void MB2Locator::prepareApproxAmplitudes() {
+
         complex<dex> an = complex<dex>::ONE;
         for (uint32_t i = 0; i < static_cast<uint32_t>(blockResults.size()); ++i) {
             approxAmplitudes[i] = an;
@@ -375,6 +376,10 @@ namespace merutilm::rff2 {
         dex mbScale;
 
         hnreCurrentCenter = data.inputC;
+
+        for (uint32_t i = 0; i < blockResults.size(); i++) {
+            blockResults[i].an = fixed_point_complex(checkpoints[i + 1].fzgAn, aimExp10);
+        }
 
         reserveExp10(dc, tt, ut, aimExp10);
         setExp10(dc, tt, ut, aimExp10);
