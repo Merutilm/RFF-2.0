@@ -69,6 +69,13 @@ namespace merutilm::rff2 {
         }
         ImGuiUtils::HelpMarker("Sets the imaginary part of center.");
 
+        if (app.getCurrentRenderData() && app.getCurrentRenderData()->getReference() &&
+            app.getCurrentRenderData()->getReference()->hnreCount() > 1) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.5, 0.5, 1));
+            ImGui::TextUnformatted("  [!] HNRE has been activated. The location may be inaccurate!");
+            ImGui::PopStyleColor();
+        }
+
 
         if (ImGui::InputDouble("Log Zoom", &logZoomCache)) {
             logZoom = std::max(logZoomCache, Constants::Fractal::ZOOM_MIN);
