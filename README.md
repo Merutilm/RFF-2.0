@@ -200,7 +200,9 @@ This accounts for approximately `0.5%` of the total source code.
 
 - `Claude Sonnet 5.5` was used solely to validate and benchmark my `HNRE` algorithm.
 
-- The new algorithm: `STMS` for `Locate Minibrot` was developed by `GPT-6 Astra`. 
+- `Claude Opus 5.5` proposed new optimized algorithm: `HNRE+STMS` for `Locate Minibrot`.
+
+- `GPT-6 Astra` proposed new optimized algorithm: `STMS` for `Locate Minibrot`. 
 
 ## Known Issues & Problems
 - The program was compiled with -ffast-math, so sometimes results incorrect image at some location.
