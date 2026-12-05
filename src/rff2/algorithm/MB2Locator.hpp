@@ -7,6 +7,7 @@
 #include "../data/MB2RenderData.hpp"
 #include "../parallel/ParallelRenderState.h"
 #include "../settings/ExpLocatorSettings.hpp"
+#include "HNREFullTransform.hpp"
 
 namespace merutilm::rff2 {
     struct MB2LocateResult {
@@ -38,9 +39,13 @@ namespace merutilm::rff2 {
         const ReferenceDataBase &reference;
         const ExpLocatorSettings locSettings;
         const uint32_t threads;
-        fixed_point_complex prevCenter;
-        fixed_point_complex currCenter;
+        fixed_point_complex currActualCenter;
+        fixed_point_complex hnreHighestCenter;
         fixed_point_complex temp;
+
+
+        HNREFullTransform currTransform;
+
         std::vector<ReferenceCheckpoint> checkpoints;
         std::vector<ThreadTempCache> threadTempCaches;
         std::vector<BlockResult> blockResults;
@@ -62,7 +67,7 @@ namespace merutilm::rff2 {
         PartitionStatus processPartitions(int64_t dcCurrExp10, int64_t aimExp10, std::mutex &partitionPickerMutex,
                                           uint32_t &processedPartition, ThreadTempCache &cache);
 
-        void translateCenter(fixed_point_complex &dc, const fixed_point_complex &t, const fixed_point_complex &u);
+        void translateHNREHighestCenter(fixed_point_complex &dc, const fixed_point_complex &t, const fixed_point_complex &u);
 
         void rebaseCheckpoints(const fixed_point_complex &dc, const std::vector<fixed_point_complex> &tt,
                                const std::vector<fixed_point_complex> &ut);
@@ -75,6 +80,7 @@ namespace merutilm::rff2 {
         void prepareApproxAmplitudes();
         void reserveExp10(fixed_point_complex &dc, std::vector<fixed_point_complex> &tt,
                           std::vector<fixed_point_complex> &ut, int64_t aimExp10);
+        void setExp10(int64_t exp10);
 
         void setExp10(fixed_point_complex &dc, std::vector<fixed_point_complex> &tt,
                       std::vector<fixed_point_complex> &ut, int64_t exp10);
@@ -82,11 +88,12 @@ namespace merutilm::rff2 {
 
         void solvePartitionsParallel(int64_t aimExp10, int64_t dcCurrExp10);
 
-        static void refreshInfos(const complex<dex> &fzgAn, const complex<dex> &fpgBn, const fixed_point_complex &dc,
-                                 complex<dex> &mbScale, double &aimLogZoom, int64_t &aimExp10, dex &dcd);
+        static void refreshTargetMBInfos(const complex<dex> &fzgAn, const complex<dex> &fpgBn, const fixed_point_complex &dc,
+                          double &aimLogZoom, int64_t &aimExp10, dex &dcd);
 
         bool shouldAbort();
 
-        fixed_point_complex calculateExactFpgBnParallel();
+        RFFResult calculateTransform(HNREFullTransform &transform, fixed_point_complex c, int64_t exp10);
+        RFFResult applyTransformCorrection(int64_t aimExp10, double &lastHNRELogMBScale, fixed_point_complex &dc);
     };
 } // namespace merutilm::rff2
