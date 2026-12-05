@@ -28,6 +28,8 @@ namespace merutilm::rff2 {
 
         void put(const Data &value);
 
+        void copy(Index endIndex);
+
         SRPCData<Index, Data> finish() &&;
 
     private:
@@ -57,7 +59,6 @@ namespace merutilm::rff2 {
             segmentStack.clear();
             currentBuildingUnit.end = result.uncompressedSize - 1; // without current index
             addCompressorIfEnough();
-            minCompressSizeReached = false;
             if (minCompressSize > 0 && refIndex < result.compressedArray.size() &&
                 approx.approximately(value, result.compressedArray[refIndex])) {
                 processSegment(value);
@@ -67,6 +68,29 @@ namespace merutilm::rff2 {
         }
 
         ++result.uncompressedSize;
+    }
+
+    template<typename Index, typename Data, typename Approx>
+    void SRPCProcessor<Index, Data, Approx>::copy(const Index endIndex) {
+        assert(endIndex > 0 && endIndex < result.uncompressedSize);
+
+        segmentStack.clear();
+        currentBuildingUnit.end = result.uncompressedSize - 1;
+        addCompressorIfEnough();
+
+        if (minCompressSize > 0 && endIndex >= minCompressSize) {
+            result.compressor.push_back(SRPCUnit<Index>{.start = result.uncompressedSize,
+                                                        .end = result.uncompressedSize + endIndex - 1,
+                                                        .recoverIndex = result.compressedArray.size()});
+        } else {
+            // smaller compressor does not exist
+            assert(result.compressor.empty() || result.compressor.front().start > endIndex);
+            for (size_t i = 1; i <= endIndex; ++i) {
+                result.compressedArray.push_back(result.compressedArray[i]);
+            }
+        }
+        refIndex = 1;
+        result.uncompressedSize += endIndex;
     }
 
     template<typename Index, typename Data, typename Approx>
@@ -83,6 +107,7 @@ namespace merutilm::rff2 {
         if (minCompressSizeReached) {
             currentBuildingUnit.recoverIndex = result.compressedArray.size();
             result.compressor.push_back(currentBuildingUnit);
+            minCompressSizeReached = false;
         } else {
             for (const auto &v: tempBuffer) {
                 result.compressedArray.push_back(v);
@@ -130,7 +155,6 @@ namespace merutilm::rff2 {
                 topPtr = nullptr;
                 currentBuildingUnit.end = result.uncompressedSize;
                 addCompressorIfEnough(); // containing current index
-                minCompressSizeReached = false;
             }
         }
         if (topPtr && topPtr->nextChildUnitIndex < result.compressor.size()) {
