@@ -19,9 +19,6 @@ namespace merutilm::rff2 {
      * many implementations assume that a decimal part is always exist.
      * Therefore, <code>exp10, exp2div64</code> must be <code>negative</code>. However, when these objects are used in calculations
      * with one another, the precision of the integer part is guaranteed.
-     *
-     * A moved object must be automatically destroyed.
-     * Access to moved object via a <code>copy operator=</code> or <code>move operator=</code> is undefined.
      */
     struct fixed_point_decimal {
         static_assert(GMP_NUMB_BITS == 64);
@@ -193,12 +190,11 @@ namespace merutilm::rff2 {
     inline fixed_point_decimal::fixed_point_decimal(const fixed_point_decimal &other) :
         raw(new mp_limb_t[other.alloc]), off(other.off), data(raw + off), size(other.size), alloc(other.alloc),
         exp2div64(other.exp2div64) {
-        mpn_copyi(data, other.data, std::abs(other.size));
+        if (other.size != 0) mpn_copyi(data, other.data, std::abs(other.size));
     }
 
 
     inline fixed_point_decimal &fixed_point_decimal::operator=(const fixed_point_decimal &other) {
-        RFF_ASSERT(raw != nullptr);
         if (&other == this)
             return *this;
 
@@ -211,31 +207,31 @@ namespace merutilm::rff2 {
         off = other.off;
         exp2div64 = other.exp2div64;
         data = raw + off;
-        mpn_copyi(data, other.data, std::abs(other.size));
+        if (other.size != 0) mpn_copyi(data, other.data, std::abs(other.size));
         return *this;
     }
 
 
-    inline fixed_point_decimal::fixed_point_decimal(fixed_point_decimal &&other) noexcept :
-        off(other.off), size(other.size), alloc(other.alloc), exp2div64(other.exp2div64) {
+    inline fixed_point_decimal::fixed_point_decimal(fixed_point_decimal &&other) noexcept {
         std::swap(raw, other.raw);
-        other.data = nullptr;
-        data = raw + off;
+        std::swap(size, other.size);
+        std::swap(off, other.off);
+        std::swap(alloc, other.alloc);
+        std::swap(exp2div64, other.exp2div64);
+        std::swap(data, other.data);
     }
 
 
     inline fixed_point_decimal &fixed_point_decimal::operator=(fixed_point_decimal &&other) noexcept {
-        RFF_ASSERT(raw != nullptr);
         if (&other == this)
             return *this;
 
         std::swap(raw, other.raw);
-        size = other.size;
-        off = other.off;
-        alloc = other.alloc;
-        exp2div64 = other.exp2div64;
-        other.data = nullptr;
-        data = raw + off;
+        std::swap(size, other.size);
+        std::swap(off, other.off);
+        std::swap(alloc, other.alloc);
+        std::swap(exp2div64, other.exp2div64);
+        std::swap(data, other.data);
         return *this;
     }
 

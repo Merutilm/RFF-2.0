@@ -3,6 +3,7 @@
 //
 
 #pragma once
+#include "../algorithm/ReferenceCheckpoint.hpp"
 #include "../algorithm/ReferenceUtils.hpp"
 #include "../algorithm/srpc_module/SRPCData.hpp"
 #include "../calc/fixed_point_complex.hpp"
@@ -12,6 +13,7 @@ namespace merutilm::rff2 {
     class HNREReferenceView;
 
     struct HNREDataBase {
+        fixed_point_complex inputC{};
         fixed_point_complex mbNucleus{};
         fixed_point_complex mbNucleusOff{};
         std::vector<itt::ref> generatedPeriods;
@@ -24,11 +26,13 @@ namespace merutilm::rff2 {
         double logW4Norm;
         fixed_point_complex nextCInput{};
 
+        std::vector<ReferenceCheckpoint> checkpoints;
+
 
         HNREDataBase() = default;
 
-        explicit HNREDataBase(std::vector<itt::ref> &&generatedPeriods, const dex prevMergedPeriod, const dex mergedPeriod, const double logW4Norm) :
-            generatedPeriods(std::move(generatedPeriods)), prevMergedPeriod(prevMergedPeriod), mergedPeriod(mergedPeriod), logW4Norm(logW4Norm) {}
+        explicit HNREDataBase(std::vector<itt::ref> &&generatedPeriods, const dex prevMergedPeriod, const dex mergedPeriod, const double logW4Norm, std::vector<ReferenceCheckpoint> &&checkpoints) :
+            generatedPeriods(std::move(generatedPeriods)), prevMergedPeriod(prevMergedPeriod), mergedPeriod(mergedPeriod), logW4Norm(logW4Norm), checkpoints(std::move(checkpoints)) {}
 
         itt::ref longestPeriod() const {
             return generatedPeriods.back();
@@ -47,8 +51,9 @@ namespace merutilm::rff2 {
                                    fixed_point_complex &c, fixed_point_complex &fzgAn, const complex<dex> &fpgBn, const double logW4Norm, const int64_t exp10,
                                    std::array<fixed_point_decimal, fixed_point_util::TEMPS_COUNT> &temps,
                                    std::vector<itt::ref> &&generatedPeriods, const dex prevMergedPeriod, const dex mergedPeriod,
-                                   const Num dcMaxAdjusted) :
-            HNREDataBase(std::move(generatedPeriods), prevMergedPeriod, mergedPeriod, logW4Norm), SRPCData<itt::ref, complex<Num>>(std::move(data)), dcMaxAdjusted(dcMaxAdjusted) {
+                                   const Num dcMaxAdjusted, std::vector<ReferenceCheckpoint> &&checkpoints) :
+            HNREDataBase(std::move(generatedPeriods), prevMergedPeriod, mergedPeriod, logW4Norm, std::move(checkpoints)), SRPCData<itt::ref, complex<Num>>(std::move(data)), dcMaxAdjusted(dcMaxAdjusted) {
+            inputC = c;
             mbNucleusOff.set_exp10(exp10);
             mbNucleus.set_exp10(exp10);
             nextCInput.set_exp10(exp10);

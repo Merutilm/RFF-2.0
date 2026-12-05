@@ -20,16 +20,12 @@ namespace merutilm::rff2 {
         fixed_point_complex c;
         dex dcMax;
 
-        std::vector<ReferenceCheckpoint> highestHNRECheckpoints;
-
         ReferenceDataBase() = default;
 
         explicit ReferenceDataBase(FrtGeneralSettings generalSettings, FrtReferenceSettings refSettings,
-                                   fixed_point_complex &&c, dex dcMax,
-                                   std::vector<ReferenceCheckpoint> &&highestHNRECheckpoints) :
+                                   fixed_point_complex &&c, dex dcMax) :
             generalSettings(std::move(generalSettings)), refSettings(std::move(refSettings)), c(std::move(c)),
-        dcMax(dcMax),
-        highestHNRECheckpoints(std::move(highestHNRECheckpoints)) {}
+        dcMax(dcMax) {}
 
         virtual ~ReferenceDataBase() = default;
 
@@ -51,10 +47,8 @@ namespace merutilm::rff2 {
         std::vector<HNREReferenceData<Num>> hnreList;
 
         explicit ReferenceData(FrtGeneralSettings generalSettings, FrtReferenceSettings refSettings,
-                               fixed_point_complex &&c, dex dcMax, std::vector<HNREReferenceData<Num>> &&hnreList,
-                               std::vector<ReferenceCheckpoint> &&highestHNRECheckpoints) :
-            ReferenceDataBase(std::move(generalSettings), std::move(refSettings), std::move(c), dcMax,
-                              std::move(highestHNRECheckpoints)),
+                               fixed_point_complex &&c, dex dcMax, std::vector<HNREReferenceData<Num>> &&hnreList) :
+            ReferenceDataBase(std::move(generalSettings), std::move(refSettings), std::move(c), dcMax),
             hnreList(std::move(hnreList)) {}
 
         [[nodiscard]] size_t calcTotalLength() const override {

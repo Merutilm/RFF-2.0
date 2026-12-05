@@ -276,7 +276,7 @@ namespace merutilm::rff2 {
             return RFFResults::CANCELLED;
         }
         resetAnBn();
-        checkpoints.clear();
+        checkpoints = {};
         checkpoints.reserve(generalSettings.threads + 1);
         fzgAnArb.one();
         z.zero();
@@ -332,7 +332,7 @@ namespace merutilm::rff2 {
         w4 /= Num(2) * fzgAn * fzgAn;
         auto logW4Norm = rff_math::log10(w4.norm());
         hnreList.emplace_back(std::move(processor).finish(), z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn), logW4Norm,
-                              exp10, temps, std::move(periodArray), prevMergedPeriod, mergedPeriod, static_cast<Num>(dcMaxAdjusted));
+                              exp10, temps, std::move(periodArray), prevMergedPeriod, mergedPeriod, static_cast<Num>(dcMaxAdjusted), std::move(checkpoints));
 
         dcMaxAdjusted *= hnreList.back().dcTransform.norm();
         dcMaxAdjusted.try_normalize();
@@ -345,7 +345,7 @@ namespace merutilm::rff2 {
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     std::unique_ptr<ReferenceData<Num>> MB2ReferenceGenerator<Num, FnRefCalc>::extract() && {
         result = std::make_unique<ReferenceData<Num>>(generalSettings, refSettings, std::move(cOrig), dcMax,
-                                                      std::move(hnreList), std::move(checkpoints));
+                                                      std::move(hnreList));
 
         return std::move(result);
     }
