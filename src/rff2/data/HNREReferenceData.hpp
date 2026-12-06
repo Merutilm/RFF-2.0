@@ -68,8 +68,8 @@ namespace merutilm::rff2 {
 
             auto fzgAn0 = static_cast<complex<dex>>(fzgAn);
 
-            dcTransform = fzgAn0 * fpgBn;
-            dzTransform = fzgAn0;
+            dcTransform = complex<dex>::safe_wrap(fzgAn0 * fpgBn);
+            dzTransform = complex<dex>::safe_wrap(fzgAn0);
 
             ReferenceUtils::calcCenterOffset(mbNucleusOff, z, fixed_point_complex(fpgBn.re, fpgBn.im, exp10), temps);
 

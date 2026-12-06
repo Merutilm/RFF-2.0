@@ -62,7 +62,7 @@ namespace merutilm::rff2 {
         complex<Num> z0;
         complex<Num> c0;
 
-        complex<Num> w4;
+        complex<dex> w4;
 
         complex<Num> fzgAn = complex<Num>::ONE;
         complex<Num> fpgBn = complex<Num>::ZERO;
@@ -284,7 +284,7 @@ namespace merutilm::rff2 {
         c = cTrans;
         z0 = complex<Num>::ZERO;
         c0 = static_cast<complex<Num>>(c);
-        w4 = complex<Num>::ZERO;
+        w4 = complex<dex>::ZERO;
 
         auto bailoutSqr = Num(generalSettings.bailout * generalSettings.bailout);
 
@@ -328,8 +328,8 @@ namespace merutilm::rff2 {
 
         dex prevMergedPeriod = mergedPeriod;
         mergedPeriod *= dex(refIteration);
-
-        w4 = (w4 / (Num(2) * fzgAn * fzgAn)).try_normalized_value();
+        const complex<dex> fzgAnDex = complex<Num>::safe_wrap(fzgAn);
+        w4 = (w4 / (dex(2) * fzgAnDex * fzgAnDex)).try_normalized_value();
         auto logW4Norm = rff_math::log10(w4.norm());
         hnreList.emplace_back(std::move(processor).finish(), z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn), logW4Norm,
                               exp10, temps, std::move(periodArray), prevMergedPeriod, mergedPeriod, static_cast<Num>(dcMaxAdjusted), std::move(checkpoints));
@@ -371,7 +371,7 @@ namespace merutilm::rff2 {
                 fixed_point_complex::mul(fzgAnArb, fzgAnArb, z, temps);
                 fixed_point_complex::dbl(fzgAnArb, fzgAnArb);
             }
-            w4 += fzgAn / z0;
+            w4 += complex<Num>::safe_wrap(fzgAn) / complex<Num>::safe_wrap(z0);
             fzgAn = (fzgAn * z0 * Num(2)).try_normalized_value();
             fzgAnPartition = (fzgAnPartition * z0 * Num(2)).try_normalized_value();
         }

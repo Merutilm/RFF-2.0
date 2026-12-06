@@ -42,7 +42,9 @@ namespace merutilm::rff2 {
             return complex{.re = a * b.re, .im = a * b.im};
         }
 
-        friend complex operator+(const complex a, const complex b) { return complex{.re = a.re + b.re, .im = a.im + b.im}; }
+        friend complex operator+(const complex a, const complex b) {
+            return complex{.re = a.re + b.re, .im = a.im + b.im};
+        }
 
         friend complex &operator+=(complex &a, const complex b) { return a = a + b; }
 
@@ -79,8 +81,20 @@ namespace merutilm::rff2 {
         }
 
         friend complex operator/(const complex a, const complex b) {
-            auto m = b.re * b.re + b.im * b.im;
-            return complex{.re = (a.re * b.re + a.im * b.im) / m, .im = (a.im * b.re - a.re * b.im) / m};
+            if constexpr (rff_math::is_exponent<Num>) {
+                auto m = b.re * b.re + b.im * b.im;
+                return complex{.re = (a.re * b.re + a.im * b.im) / m, .im = (a.im * b.re - a.re * b.im) / m};
+            } else {
+                if (rff_math::abs(b.re) >= rff_math::abs(b.im)) {
+                    const Num r = b.im / b.re;
+                    const Num d = b.re + b.im * r;
+                    return complex{.re = (a.re + a.im * r) / d, .im = (a.im - a.re * r) / d};
+                } else {
+                    const Num r = b.re / b.im;
+                    const Num d = b.im + b.re * r;
+                    return complex{.re = (a.re * r + a.im) / d, .im = (a.im * r - a.re) / d};
+                }
+            }
         }
 
         friend complex operator/=(complex &a, const complex b) { return a = a / b; }
