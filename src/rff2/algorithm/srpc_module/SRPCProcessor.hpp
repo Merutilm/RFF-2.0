@@ -30,6 +30,8 @@ namespace merutilm::rff2 {
 
         void copy(Index endIndex);
 
+        void flush();
+
         SRPCData<Index, Data> finish() &&;
 
     private:
@@ -91,6 +93,14 @@ namespace merutilm::rff2 {
         }
         refIndex = 1;
         result.uncompressedSize += endIndex;
+    }
+    template<typename Index, typename Data, typename Approx>
+    void SRPCProcessor<Index, Data, Approx>::flush() {
+        if (segmentStack.empty()) return;
+        segmentStack.clear();
+        currentBuildingUnit.end = result.uncompressedSize - 1;
+        addCompressorIfEnough();
+        refIndex = 1;
     }
 
     template<typename Index, typename Data, typename Approx>
