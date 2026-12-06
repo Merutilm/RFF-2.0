@@ -255,14 +255,20 @@ namespace merutilm::rff2 {
             ImGui::EndDisabled();
         }
 
-        const bool removeCheck = ref && ref->hnreCount() < hnreRequests.size() + 1;
+        const bool removeCheck =
+                ref && ref->hnreCount() > 1 &&
+                (ref->hnreCount() < hnreRequests.size() + 1 || ref->hnreHighestData().longestPeriod() == 1);
         if (!removeCheck) {
             ImGui::BeginDisabled();
         }
         if (ImGui::Button("Remove Unused Captures", ImVec2(-FLT_MIN, 0))) {
+            if (ref->hnreHighestData().longestPeriod() == 1) {
+                hnreRequests.pop_back();
+            }
             while (ref->hnreCount() < hnreRequests.size() + 1) {
                 hnreRequests.pop_back();
             }
+            app.getRequests().requestRecompute();
         }
         if (!removeCheck) {
             ImGui::EndDisabled();

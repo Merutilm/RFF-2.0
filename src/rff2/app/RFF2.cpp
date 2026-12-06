@@ -783,19 +783,9 @@ namespace merutilm::rff2 {
     void RFF2::saveCurrentLocation(const std::filesystem::path &path) const {
         const auto frt = settings.fractal; // clone the settings
         const auto &center = frt.reference.center;
-        std::vector<uint64_t> hnreConverted;
-
-        if constexpr (std::is_same_v<itt::ref, uint64_t>) {
-            hnreConverted = frt.hnre.hnrePeriodRequests;
-        } else {
-            hnreConverted.resize(frt.hnre.hnrePeriodRequests.size());
-            for (uint64_t i = 0; i < hnreConverted.size(); ++i) {
-                hnreConverted[i] = frt.hnre.hnrePeriodRequests[i];
-            }
-        }
 
         RFFBinary::exportFile(RFFLocationBinary(frt.general.logZoom, center.real.to_string(), center.imag.to_string(),
-                                                frt.perturbation.logMaxIteration, std::move(hnreConverted)),
+                                                frt.perturbation.logMaxIteration, frt.hnre.hnrePeriodRequests),
                               path);
     }
 

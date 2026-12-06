@@ -19,6 +19,7 @@ namespace merutilm::rff2 {
             return {NCast(re), NCast(im)};
         }
 
+
         friend complex operator*(const complex a, const complex b) {
             return complex{.re = a.re * b.re - a.im * b.im, .im = a.re * b.im + a.im * b.re};
         }
@@ -33,15 +34,15 @@ namespace merutilm::rff2 {
 
         template<Number N2>
         friend complex operator*(const complex a, const N2 b) {
-            return complex{a.re * b, a.im * b};
+            return complex{.re = a.re * b, .im = a.im * b};
         }
 
         template<Number N2>
         friend complex operator*(const N2 a, const complex b) {
-            return complex{a * b.re, a * b.im};
+            return complex{.re = a * b.re, .im = a * b.im};
         }
 
-        friend complex operator+(const complex a, const complex b) { return complex{a.re + b.re, a.im + b.im}; }
+        friend complex operator+(const complex a, const complex b) { return complex{.re = a.re + b.re, .im = a.im + b.im}; }
 
         friend complex &operator+=(complex &a, const complex b) { return a = a + b; }
 
@@ -54,9 +55,7 @@ namespace merutilm::rff2 {
         friend complex operator+(const complex a, const N2 b) {
             return complex{.re = a.re + b, .im = a.im};
         }
-        friend complex operator-(const complex a) {
-            return complex{.re = -a.re, .im = -a.im};
-        }
+        friend complex operator-(const complex a) { return complex{.re = -a.re, .im = -a.im}; }
 
         friend complex operator-(const complex a, const complex b) {
             return complex{.re = a.re - b.re, .im = a.im - b.im};
@@ -84,17 +83,26 @@ namespace merutilm::rff2 {
             return complex{.re = (a.re * b.re + a.im * b.im) / m, .im = (a.im * b.re - a.re * b.im) / m};
         }
 
-        friend complex operator/=(complex &a, const complex b) {
-            return a = a / b;
-        }
+        friend complex operator/=(complex &a, const complex b) { return a = a / b; }
 
         friend bool operator==(const complex &a, const complex &b) = default;
 
         [[nodiscard]] Num norm_sqr() const { return re * re + im * im; }
 
-        [[nodiscard]] Num norm() const { return rff_math::sqrt(norm_sqr()); }
+        [[nodiscard]] dex norm_sqr_dex() const {
+            return rff_math::try_normalized_value(dex(re) * dex(re)) +
+                   rff_math::try_normalized_value(dex(im) * dex(im));
+        }
+
+        constexpr static complex<dex> safe_wrap(complex v) {
+            return {.re = rff_math::safe_wrap(v.re), .im = rff_math::safe_wrap(v.im)};
+        }
+
+
+        [[nodiscard]] Num norm() const { return Num(rff_math::sqrt(norm_sqr_dex())); }
 
         [[nodiscard]] Num max() const { return std::max(rff_math::abs(re), rff_math::abs(im)); }
+        [[nodiscard]] Num min() const { return std::min(rff_math::abs(re), rff_math::abs(im)); }
 
         [[nodiscard]] bool is_zero() const { return rff_math::is_zero(re) && rff_math::is_zero(im); }
 

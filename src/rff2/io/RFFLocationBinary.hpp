@@ -16,12 +16,12 @@ namespace merutilm::rff2 {
         std::string real;
         std::string imag;
         double logMaxIteration;
-        std::vector<uint64_t> hnrePeriodRequests;
+        std::vector<itt::uint128_t> hnrePeriodRequests;
 
         static const RFFLocationBinary DEFAULT;
 
         explicit RFFLocationBinary(double logZoom, std::string real, std::string imag, double logMaxIteration,
-                          std::vector<uint64_t> hnrePeriodRequests);
+                          std::vector<itt::uint128_t> hnrePeriodRequests);
         [[nodiscard]] static RFFLocationBinary read(std::ifstream &in);
 
         void exportAsKeyframe(const std::filesystem::path &dir) const;

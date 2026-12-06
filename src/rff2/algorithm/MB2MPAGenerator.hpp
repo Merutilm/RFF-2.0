@@ -24,8 +24,6 @@
 #include "srpc_module/SRPCUnit.hpp"
 #include "srpc_module/SRPCUtils.hpp"
 
-#include "vulkan-helper/base/logger.hpp"
-
 namespace merutilm::rff2 {
 
     template<Number Num>
@@ -47,6 +45,8 @@ namespace merutilm::rff2 {
 
         std::vector<itt::ref> itCount;
         std::vector<itt::ref> itCountLim;
+        std::vector<itt::ref> itPAStartPTI;
+        std::vector<SRPCCursor<itt::ref>> itCursor;
         std::vector<PAGenerator<Num>> currentPA;
         std::vector<uint64_t> currentPASkips;
         size_t unitIndex = 0;
@@ -171,7 +171,8 @@ namespace merutilm::rff2 {
     template<Number Num, FnListeners::FnCreatingTable FnCreatingTable>
     void MB2MPAGenerator<Num, FnCreatingTable>::calcBufferSize(HNREMPAData<Num> &data, size_t &tableLen,
                                                                size_t &mapperLen) const {
-        if (!data.buffer) return;
+        if (!data.buffer)
+            return;
 
         const itt::ref longestPeriod = data.info.tablePeriods.back();
 
@@ -249,8 +250,7 @@ namespace merutilm::rff2 {
         const auto &tablePeriods = data.info.tablePeriods;
         const size_t levels = tablePeriods.size();
         const auto &skippableIterationsCount = data.info.skippableIterationCounts;
-        const size_t level =
-                ArrayUtils::binarySearch(skippableIterationsCount, unit.end - unit.start + 2);
+        const size_t level = ArrayUtils::binarySearch(skippableIterationsCount, unit.end - unit.start + 2);
         // count itself and periodic point, +2
 
         const size_t generatedLevels = MPAIndexMapperUtils::iterationToGeneratedLevels(data.info, cp.iteration);
@@ -267,21 +267,11 @@ namespace merutilm::rff2 {
 
         auto mpa = getMutableMPAFromMapper(data, {.mapped = cp.flattenTableIndex, .generatedLevels = generatedLevels});
 
-
+#ifndef NDEBUG
         for (uint32_t i = level + 1; i < levels; ++i) {
-            if (i <= level && cp.itCount[i] != 0) {
-                vkh::logger::log("WARNING : Failed to compress!! \n what : the table period count {} is not zero.",
-                                 cp.itCount[i]);
-                return false;
-            }
-            if (cp.itCount[i] + skip > tablePeriods[i] - MPAUtils::PERTURBATION_REQ) {
-                vkh::logger::log("WARNING : Failed to compress!! \n what : the table period count {} + "
-                                 "skip {} exceeds its period {}.",
-                                 cp.itCount[i], skip, tablePeriods[i]);
-                return false;
-            }
+            assert(cp.itCount[i] + skip <= cp.itCountLim[i] - MPAUtils::PERTURBATION_REQ);
         }
-
+#endif
         cp.cursor->jump(skippableIterationsCount[level]);
         cp.iteration += skip;
         cp.flattenTableIndex += generatedLevels;
@@ -353,7 +343,6 @@ namespace merutilm::rff2 {
 
     template<Number Num, FnListeners::FnCreatingTable FnCreatingTable>
     void MB2MPAGenerator<Num, FnCreatingTable>::cVerifyPA(HNREMPAData<Num> &data, CProcessor<Num> &cp) {
-
         // reset current and lower level count when it reached limit
         // table period is exponential
         // Amortized O(1)
@@ -366,16 +355,23 @@ namespace merutilm::rff2 {
                                   cp.itCountLim[level] != tablePeriods[level] || !cp.generationAvailable[level])) {
 
             if (cp.itCountLim[level] == tablePeriods[level] && cp.generationAvailable[level]) {
-                const MPAIndexMapper flattenIndexMapper =
-                        MPAUtils::cGetFlattenIndexMapper(data, cp.currentPA[level].start);
+                const itt::ref pti = cp.itPAStartPTI[level];
+                const itt::ref currentIdx = cp.itCursor[level].currentOriginalIndex();
+                const itt::ref cursorJump = pti - currentIdx;
+                assert(pti >= currentIdx);
 
-                auto pa = getMutableMPAFromMapper(data, flattenIndexMapper);
+                cp.itCursor[level].jump(cursorJump);
+                const MPAIndexMapper flattenIndexMapper = MPAUtils::cGetFlattenIndexMapperFromCompressedPulledIndex(
+                        data, cp.itCursor[level].currentRefIndex());
 #ifndef NDEBUG
+                const MPAIndexMapper flattenIndexMapperDebug =
+                        MPAUtils::cGetFlattenIndexMapper(data, cp.currentPA[level].start);
+                assert(flattenIndexMapper.mapped == flattenIndexMapperDebug.mapped);
                 if (level >= flattenIndexMapper.generatedLevels) {
                     throw std::invalid_argument("invalid level provided");
                 }
 #endif
-
+                auto pa = getMutableMPAFromMapper(data, flattenIndexMapper);
                 pa[level] = cp.currentPA[level].build();
                 cp.generationAvailable[level] = false;
             }
@@ -411,6 +407,9 @@ namespace merutilm::rff2 {
             cp.itCountLim[level] = std::min(tablePeriods[level], cp.itCountLim[level + 1] - cp.itCount[level + 1]);
             cp.itCount[level] = 0;
             cp.generationAvailable[level] = cp.itCountLim[level] == tablePeriods[level];
+            if (cp.generationAvailable[level]) {
+                cp.itPAStartPTI[level] = cp.cursor->currentOriginalIndex();
+            }
         }
     }
 
@@ -437,7 +436,8 @@ namespace merutilm::rff2 {
 
         while (level > 0) {
             --level;
-            up.itCountLim[level] = std::min(static_cast<uint64_t>(tablePeriods[level]), up.itCountLim[level + 1] - up.itCount[level + 1]);
+            up.itCountLim[level] = std::min(static_cast<uint64_t>(tablePeriods[level]),
+                                            up.itCountLim[level + 1] - up.itCount[level + 1]);
             up.itCount[level] = 0;
             up.generationAvailable[level] = up.itCountLim[level] == tablePeriods[level];
         }
@@ -482,10 +482,12 @@ namespace merutilm::rff2 {
         bool jumped = false;
         if (levels > 0) {
 #ifndef NDEBUG
-            const size_t compIndex = SRPCUtils::compress(data.info.pulledMPACompressor, cp.cursor->currentOriginalIndex());
+            const size_t compIndex =
+                    SRPCUtils::compress(data.info.pulledMPACompressor, cp.cursor->currentOriginalIndex());
             RFF_ASSERT(buffer.flattenIndexMapper.sizeUsed > compIndex);
 #endif
-            data.interpretMapper(cp.cursor->currentRefIndex()) = {.mapped = cp.flattenTableIndex, .generatedLevels = levels};
+            data.interpretMapper(cp.cursor->currentRefIndex()) = {.mapped = cp.flattenTableIndex,
+                                                                  .generatedLevels = levels};
 
             jumped = cTryJumpTableGeneration(data, cp);
         }
@@ -523,9 +525,13 @@ namespace merutilm::rff2 {
         const size_t levels = tablePeriods.size();
         cp.itCount.resize(levels, 0);
         cp.itCountLim = tablePeriods;
+        cp.itPAStartPTI.resize(levels, 0);
+        cp.itCursor = std::vector(levels, SRPCCursor<itt::ref>(data.info.pulledMPACompressor));
+
         cp.generationAvailable.resize(levels, true);
 
-        cp.currentPA = std::vector(levels, PAGenerator<Num>(*data.hnreTarget, epsilon, data.hnreTarget->dcMaxAdjusted, 1));
+        cp.currentPA =
+                std::vector(levels, PAGenerator<Num>(*data.hnreTarget, epsilon, data.hnreTarget->dcMaxAdjusted, 1));
 
         cp.iteration = 1;
         cp.unitIndex = 0;
@@ -581,7 +587,8 @@ namespace merutilm::rff2 {
         }
 
         up.flattenTableIndex = MPAIndexMapperUtils::iterationToNearestFlattenTableIndex(data.info, startIteration);
-        up.currentPA = std::vector(levels, PAGenerator<Num>(*data.hnreTarget, epsilon, data.hnreTarget->dcMaxAdjusted, startIteration));
+        up.currentPA = std::vector(
+                levels, PAGenerator<Num>(*data.hnreTarget, epsilon, data.hnreTarget->dcMaxAdjusted, startIteration));
         up.iteration = startIteration;
 
         return up;
@@ -602,7 +609,7 @@ namespace merutilm::rff2 {
                 return RFFResults::CANCELLED;
             }
 
-            fnCreatingTable(static_cast<double>(cp.iteration) / static_cast<double>(longestPeriod));
+            fnCreatingTable(static_cast<double>(cp.flattenTableIndex) / static_cast<double>(data.tableSize));
             cStepOnce(data, cp);
             cVerifyPA(data, cp);
             cRefreshCounter(data, cp);

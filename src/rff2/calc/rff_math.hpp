@@ -63,7 +63,6 @@ namespace merutilm::rff2::rff_math {
     }
 
 
-
     inline dex exp10(const double v) {
         // 10 ^ v
         // 2 ^ (v * log2(10))
@@ -74,16 +73,18 @@ namespace merutilm::rff2::rff_math {
         return dex{exp2, std::exp2(raw_exp2 - exp2)};
     }
     template<Number Num>
-        Num sin(const Num v) {
+    Num sin(const Num v) {
         Num v2 = std::sin(static_cast<double>(v));
-        if (is_zero(v2)) return v;
+        if (is_zero(v2))
+            return v;
         return Num(v2);
     }
 
     template<Number Num>
     Num cos(const Num v) {
         Num v2 = std::cos(static_cast<double>(v));
-        if (is_zero(v2)) return v;
+        if (is_zero(v2))
+            return v;
         return Num(v2);
     }
 
@@ -165,4 +166,10 @@ namespace merutilm::rff2::rff_math {
         }
     }
 
+    template<Number Num>
+    constexpr static dex safe_wrap(Num value) {
+        dex v(value);
+        v.normalize();
+        return v;
+    }
 } // namespace merutilm::rff2::rff_math

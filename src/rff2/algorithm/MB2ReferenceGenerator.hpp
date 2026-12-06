@@ -329,7 +329,7 @@ namespace merutilm::rff2 {
         dex prevMergedPeriod = mergedPeriod;
         mergedPeriod *= dex(refIteration);
 
-        w4 /= Num(2) * fzgAn * fzgAn;
+        w4 = (w4 / (Num(2) * fzgAn * fzgAn)).try_normalized_value();
         auto logW4Norm = rff_math::log10(w4.norm());
         hnreList.emplace_back(std::move(processor).finish(), z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn), logW4Norm,
                               exp10, temps, std::move(periodArray), prevMergedPeriod, mergedPeriod, static_cast<Num>(dcMaxAdjusted), std::move(checkpoints));
