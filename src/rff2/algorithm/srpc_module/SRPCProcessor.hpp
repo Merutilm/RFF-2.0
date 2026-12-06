@@ -57,10 +57,7 @@ namespace merutilm::rff2 {
             result.compressedArray.push_back(value);
         } else {
             // clear and add compressor unit
-            refIndex = 1;
-            segmentStack.clear();
-            currentBuildingUnit.end = result.uncompressedSize - 1; // without current index
-            addCompressorIfEnough();
+            flush();
             if (minCompressSize > 0 && refIndex < result.compressedArray.size() &&
                 approx.approximately(value, result.compressedArray[refIndex])) {
                 processSegment(value);
@@ -75,10 +72,7 @@ namespace merutilm::rff2 {
     template<typename Index, typename Data, typename Approx>
     void SRPCProcessor<Index, Data, Approx>::copy(const Index endIndex) {
         assert(endIndex > 0 && endIndex < result.uncompressedSize);
-
-        segmentStack.clear();
-        currentBuildingUnit.end = result.uncompressedSize - 1;
-        addCompressorIfEnough();
+        flush();
 
         if (minCompressSize > 0 && endIndex >= minCompressSize) {
             result.compressor.push_back(SRPCUnit<Index>{.start = result.uncompressedSize,
@@ -91,12 +85,10 @@ namespace merutilm::rff2 {
                 result.compressedArray.push_back(result.compressedArray[i]);
             }
         }
-        refIndex = 1;
         result.uncompressedSize += endIndex;
     }
     template<typename Index, typename Data, typename Approx>
     void SRPCProcessor<Index, Data, Approx>::flush() {
-        if (segmentStack.empty()) return;
         segmentStack.clear();
         currentBuildingUnit.end = result.uncompressedSize - 1;
         addCompressorIfEnough();
