@@ -53,12 +53,7 @@ int main() {
                               .instanceExtensions = {},
                               .deviceExtensions =
                                       {
-                                              VK_KHR_SWAPCHAIN_EXTENSION_NAME,
-                                              // VK_KHR_VIDEO_QUEUE_EXTENSION_NAME,
-                                              // VK_KHR_VIDEO_ENCODE_QUEUE_EXTENSION_NAME,
-                                              // VK_KHR_VIDEO_ENCODE_H264_EXTENSION_NAME,
-                                              // VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME,
-                                              // VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME,
+                                              VK_KHR_SWAPCHAIN_EXTENSION_NAME
                                       }},
                              {.framerate = Constants::Render::INIT_FPS,
                               .name = "RFF 2.0",

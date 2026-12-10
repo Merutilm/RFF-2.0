@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "FrtDecimalizeIterationMethodUtil.h"
+#include "../util/FrtDecimalizeIterationMethodUtil.h"
 #include "PerturbationMainIterator.hpp"
 #include "ShdIterationColoringMethod.hpp"
 #include "ShdPalSingleIterationColoringMethod.h"
