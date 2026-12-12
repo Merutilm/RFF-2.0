@@ -194,7 +194,7 @@ namespace merutilm::rff2 {
         itt::ptb absIteration = 0;
         complex<Num> dz = complex<Num>::ZERO;
 
-        hnreIterate(dz, mpa.hnreList[0], dc, iteration, maxIteration0, absIteration, referenceView, mpaView, nullptr);
+        hnreIterate(dz, mpa.hnreList[0], dc + static_cast<complex<Num>>(off), iteration, maxIteration0, absIteration, referenceView, mpaView, nullptr);
         if (ptbSettings.absoluteIterationMode) {
             return rff_math::log10(static_cast<double>(std::max(absIteration, static_cast<itt::ptb>(1))));
         } else {
@@ -208,7 +208,7 @@ namespace merutilm::rff2 {
             const complex<Num> &dc, std::vector<HNREReferenceView<Num>> &referenceViews,
             std::vector<std::optional<HNREMPAView<Num>>> &mpaViews) const noexcept {
         complex<Num> dz = complex<Num>::ZERO;
-        complex<Num> dcAdjusted = dc;
+        complex<Num> dcAdjusted = dc +  static_cast<complex<Num>>(off);
         itt::ptb absIteration = 0;
         dex iteration(0);
         for (size_t i = 0; i < mpa.hnreList.size() - 1; ++i) {
@@ -271,7 +271,6 @@ namespace merutilm::rff2 {
             candidate->iteration = 0;
         }
 
-        const auto dc0 = dc + static_cast<complex<Num>>(off);
         const itt::ref maxRefIteration = data.hnreTarget->longestPeriod();
 
         referenceView.reset();
@@ -303,7 +302,7 @@ namespace merutilm::rff2 {
         for (; currDistance2 <= bailout2 && iteration < hnreMaxIteration; ++absIteration) {
 
             assert(refIteration < maxRefIteration);
-            perturbationStep(referenceView, dz, dc0, iteration, refIteration);
+            perturbationStep(referenceView, dz, dc, iteration, refIteration);
 
             const complex<Num> z = referenceView.get() + dz;
             if (tryRebase(referenceView, z, dz, refIteration, maxRefIteration) &&
@@ -321,7 +320,7 @@ namespace merutilm::rff2 {
             }
 
             if (mpaView)
-                applyMPApproximation(referenceView, *mpaView, dz, dc0, iteration, refIteration);
+                applyMPApproximation(referenceView, *mpaView, dz, dc, iteration, refIteration);
 
             if ((absIteration + 1) % Constants::Fractal::HOTPATH_INTERRUPT_CHECK_INTERVAL == 0 &&
                 state.interruptRequested())
