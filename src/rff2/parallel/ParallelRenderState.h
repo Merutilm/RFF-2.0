@@ -4,6 +4,7 @@
 
 #pragma once
 #include <functional>
+#include <future>
 #include <mutex>
 #include <thread>
 
@@ -25,14 +26,13 @@ namespace merutilm::rff2 {
             std::scoped_lock lock(mutex);
 
             cancelUnsafe();
-            thread = std::jthread([this, f = std::forward<T>(func)]() mutable {
-                {
-                    //wait until jthread allocation
-                    std::scoped_lock lock2(mutex);
-                }
-
+            std::promise<void> promise;
+            std::shared_future<void> ready = promise.get_future().share();
+            thread = std::jthread([ready, f = std::forward<T>(func)]() mutable {
+                ready.wait();
                 f();
             });
+            promise.set_value();
         }
 
         [[nodiscard]] std::stop_token stopToken() const;

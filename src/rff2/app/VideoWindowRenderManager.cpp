@@ -193,7 +193,6 @@ namespace merutilm::rff2 {
         }
         wc.getSyncObject().getFence(frameIndex).wait();
 
-        vkh::BufferContext::unmapMemory(wc.core, dstBuffer);
         return VideoBufferCache(wc.core, std::move(dstBuffer), static_cast<int>(videoExtent.width),
                                 static_cast<int>(videoExtent.height),
                                 calculateLogZoom(targetSettings.video.data.defaultZoomIncrement, renderer->currentFrame));

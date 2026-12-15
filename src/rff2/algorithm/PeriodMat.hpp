@@ -17,7 +17,7 @@ namespace merutilm::rff2 {
             return generatedLevels;
         }
 
-        [[nodiscard]] size_t appendNew() {
+        size_t appendNew() {
             periodMat.resize(periodMat.size() + generatedLevels + 1, 0);
             return generatedLevels++;
         }

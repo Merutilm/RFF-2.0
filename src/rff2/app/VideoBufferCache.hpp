@@ -39,6 +39,7 @@ namespace merutilm::rff2 {
 
         void cleanup() override {
             core.getLogicalDevice().waitDeviceIdle();
+            vkh::BufferContext::unmapMemory(core, bufferContext);
             vkh::BufferContext::destroyContext(core, bufferContext);
         }
     };

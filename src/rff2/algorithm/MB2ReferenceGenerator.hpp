@@ -45,7 +45,8 @@ namespace merutilm::rff2 {
 
         // if empty: no HNRE, using full orbit calculation
         std::vector<HNREReferenceData<Num>> hnreList;
-        std::vector<itt::ref> hnrePeriodRequests;
+        std::vector<itt::ref> hnrePeriodRequests; //TODO period request array -> matrix
+        PeriodMat periodMat;
 
         FnRefCalc fnRefCalc;
         Num refSyncRadius2 = Num(pow(10.0, -refSettings.sync.referenceSynchronizationRadiusPower * 2));
@@ -71,6 +72,8 @@ namespace merutilm::rff2 {
         complex<Num> fzgAnPartition = complex<Num>::ONE;
         dex dcMaxAdjusted = dcMax;
 
+        dex periodicPointInterferenceRadius = dex::ONE;
+        dex fpgSkipDetectRadius = dex::ONE;
 
         void resetPartitionAn() { fzgAnPartition = complex<Num>::ONE; }
 
@@ -124,7 +127,14 @@ namespace merutilm::rff2 {
             const dex dcMax, std::vector<itt::ref> requestedHNREPeriods, FnRefCalc &&fnRefCalc) :
         state(state), generalSettings(generalSettings), refSettings(refSettings), exp10(exp10),
         highestHNRERefInitialCapacity(highestHNRERefInitialCapacity), dcMax(dcMax),
-        hnrePeriodRequests(std::move(requestedHNREPeriods)), fnRefCalc(std::move(fnRefCalc)) {}
+        hnrePeriodRequests(std::move(requestedHNREPeriods)), fnRefCalc(std::move(fnRefCalc)) {
+        //TODO
+        for (const itt::ref req : hnrePeriodRequests) {
+            const size_t level = periodMat.appendNew();
+            std::span v = periodMat.getLevelPeriod(level);
+            v.back() = req;
+        }
+    }
 
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
