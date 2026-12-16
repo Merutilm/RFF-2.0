@@ -41,7 +41,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
             cameraUBOHost.set<glm::mat4>(DescCamera3D::TARGET_CAMERA_VIEW, view);
             cameraUBOHost.set<glm::mat4>(DescCamera3D::TARGET_CAMERA_PROJ, proj);
 
-            for (uint32_t i = 0; i < wc.core.getPhysicalDeviceLoader().getMaxFramesInFlight(); ++i) {
+            for (uint32_t i = 0; i < vkh::Constants::MAX_FRAMES_IN_FLIGHT; ++i) {
                 cameraUBO.updateMF(i);
             }
         }
@@ -85,7 +85,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
             iterSSBO.localize(commandPool);
 
             vkh::DescriptorUpdateQueue queue = vkh::DescriptorUpdater::createQueue();
-            for (uint32_t i = 0; i < wc.core.getPhysicalDeviceLoader().getMaxFramesInFlight(); ++i) {
+            for (uint32_t i = 0; i < vkh::Constants::MAX_FRAMES_IN_FLIGHT; ++i) {
                 desc.queue(queue, i, {}, {DescIteration::BINDING_SSBO_ITERATION_MATRIX});
             }
             vkh::DescriptorUpdater::write(wc.core.getLogicalDevice().getLogicalDeviceHandle(), queue);
@@ -107,7 +107,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
             iterSSBO.localize(commandPool);
 
             vkh::DescriptorUpdateQueue queue = vkh::DescriptorUpdater::createQueue();
-            for (uint32_t i = 0; i < wc.core.getPhysicalDeviceLoader().getMaxFramesInFlight(); ++i) {
+            for (uint32_t i = 0; i < vkh::Constants::MAX_FRAMES_IN_FLIGHT; ++i) {
                 desc.queue(queue, i, {}, {DescIteration::BINDING_SSBO_ITERATION_MATRIX});
             }
             vkh::DescriptorUpdater::write(wc.core.getLogicalDevice().getLogicalDeviceHandle(), queue);
@@ -153,7 +153,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
             paletteSSBO.localize(wc.getCommandPool());
 
             vkh::DescriptorUpdateQueue queue = vkh::DescriptorUpdater::createQueue();
-            for (uint32_t i = 0; i < wc.core.getPhysicalDeviceLoader().getMaxFramesInFlight(); ++i) {
+            for (uint32_t i = 0; i < vkh::Constants::MAX_FRAMES_IN_FLIGHT; ++i) {
                 desc.queue(queue, i, {}, {DescPalette::BINDING_SSBO_PALETTE});
             }
             vkh::DescriptorUpdater::write(wc.core.getLogicalDevice().getLogicalDeviceHandle(), queue);
@@ -246,7 +246,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
             bloomUBO.update();
             bloomUBO.localize(wc.getCommandPool());
             vkh::DescriptorUpdateQueue queue = vkh::DescriptorUpdater::createQueue();
-            for (uint32_t i = 0; i < wc.core.getPhysicalDeviceLoader().getMaxFramesInFlight(); ++i) {
+            for (uint32_t i = 0; i < vkh::Constants::MAX_FRAMES_IN_FLIGHT; ++i) {
                 desc.queue(queue, i, {}, {DescBloom::BINDING_UBO_BLOOM});
             }
             vkh::DescriptorUpdater::write(wc.core.getLogicalDevice().getLogicalDeviceHandle(), queue);
@@ -284,7 +284,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
             auto &vidUBO = desc.get<vkh::Uniform>(0, DescVideo::BINDING_UBO_VIDEO);
             auto &vidUBOHost = vidUBO.getHostObject();
             vidUBOHost.set<double>(DescVideo::TARGET_VIDEO_DEFAULT_ZOOM_INCREMENT, defaultZoomIncrement);
-            for (uint32_t i = 0; i < wc.core.getPhysicalDeviceLoader().getMaxFramesInFlight(); ++i) {
+            for (uint32_t i = 0; i < vkh::Constants::MAX_FRAMES_IN_FLIGHT; ++i) {
                 vidUBO.updateMF(i);
             }
         }
@@ -325,7 +325,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
             batchResultSSBO.localize(commandPool);
 
             vkh::DescriptorUpdateQueue queue = vkh::DescriptorUpdater::createQueue();
-            for (uint32_t i = 0; i < wc.core.getPhysicalDeviceLoader().getMaxFramesInFlight(); ++i) {
+            for (uint32_t i = 0; i < vkh::Constants::MAX_FRAMES_IN_FLIGHT; ++i) {
                 desc.queue(queue, i, {}, {DescBatchResult::BINDING_BATCH_RESULT_SSBO});
             }
             vkh::DescriptorUpdater::write(wc.core.getLogicalDevice().getLogicalDeviceHandle(), queue);

@@ -83,7 +83,7 @@ namespace merutilm::rff2 {
         template<vkh::DescTemplateHasID D, typename Ret> requires std::is_constructible_v<Ret, vkh::WindowContext&, vkh::Descriptor &>
         std::unique_ptr<Ret> pickAndQueue(vkh::DescriptorUpdateQueue& queue) const {
             auto desc = &descRepo->pick(vkh::DescriptorTemplate::from<D>(), engine.getSharedResource(), *layoutRepo);
-            for (uint32_t i = 0; i < engine.getCore().getPhysicalDeviceLoader().getMaxFramesInFlight(); i++) {
+            for (uint32_t i = 0; i < vkh::Constants::MAX_FRAMES_IN_FLIGHT; i++) {
                 desc->queue(queue, i, {}, {});
             }
             return std::make_unique<Ret>(wc, *desc);

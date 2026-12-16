@@ -43,27 +43,26 @@ static void count() {
 #endif
 
 int main() {
-    using namespace merutilm::rff2;
-    using namespace merutilm::vkh;
+    using namespace merutilm;
 
 #ifndef NDEBUG
     count();
 #endif
-    Application::start<RFF2>({.version = VK_API_VERSION_1_3,
+    vkh::Application::start<rff2::RFF2>({.version = VK_API_VERSION_1_3,
                               .instanceExtensions = {},
                               .deviceExtensions =
                                       {
                                               VK_KHR_SWAPCHAIN_EXTENSION_NAME
                                       }},
-                             {.framerate = Constants::Render::INIT_FPS,
+                             {.framerate = rff2::Constants::Render::INIT_FPS,
                               .name = "RFF 2.0",
                               .icon = "../res/icon.png",
-                              .widthInfo = {.min = Constants::Render::MIN_WINDOW_WIDTH,
+                              .widthInfo = {.min = rff2::Constants::Render::MIN_WINDOW_WIDTH,
                                             .max = GLFW_DONT_CARE,
-                                            .first = Constants::Render::INIT_WINDOW_WIDTH},
-                              .heightInfo = {.min = Constants::Render::MIN_WINDOW_HEIGHT,
+                                            .first = rff2::Constants::Render::INIT_WINDOW_WIDTH},
+                              .heightInfo = {.min = rff2::Constants::Render::MIN_WINDOW_HEIGHT,
                                              .max = GLFW_DONT_CARE,
-                                             .first = Constants::Render::INIT_WINDOW_HEIGHT},
+                                             .first = rff2::Constants::Render::INIT_WINDOW_HEIGHT},
                               .resizable = true,
                               .filedrop = false});
 

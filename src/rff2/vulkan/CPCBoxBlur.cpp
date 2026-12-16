@@ -67,12 +67,11 @@ namespace merutilm::rff2 {
 
     void CPCBoxBlur::initSize() const {
         auto &desc = getDescriptor(SET_BLUR_IMAGE);
-        const uint32_t maxFramesInFlight = wc.core.getPhysicalDeviceLoader().getMaxFramesInFlight();
         for (uint32_t i = 0; i < BOX_BLUR_COUNT; ++i) {
             desc.get<vkh::StorageImage>(i, BINDING_BLUR_IMAGE_SRC).setImageContextMF(vkh::MultiframeImageContext(
-                maxFramesInFlight));
+                vkh::Constants::MAX_FRAMES_IN_FLIGHT));
             desc.get<vkh::StorageImage>(i, BINDING_BLUR_IMAGE_DST).setImageContextMF(vkh::MultiframeImageContext(
-                maxFramesInFlight));
+                vkh::Constants::MAX_FRAMES_IN_FLIGHT));
         }
     }
 
