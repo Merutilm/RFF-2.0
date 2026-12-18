@@ -33,8 +33,7 @@ namespace merutilm::rff2 {
                 return;
             }
             const size_t len = width * height * (newPeriodMat.levels() + 1);
-            auto iterationBuf1 = std::vector<itt::ptb>(len);
-            iterationBuf = std::move(iterationBuf1);
+            iterationBuf = std::vector<itt::ptb>(len);
             periodMat = std::move(newPeriodMat);
         }
 
@@ -96,7 +95,7 @@ namespace merutilm::rff2 {
         IterationView makeIterationView(const uint32_t x, const uint32_t y) {
             assert(x < width && y < height);
             const size_t index = y * width + x;
-            const size_t levels = periodMat.levels() + 1;
+            const size_t levels = periodMat.levels();
             return {.iterationsArray = std::span(iterationBuf.begin() + index * levels, levels),
                     .logIteration = &(*visibleLogIterationBuf)[index],
                     .decIteration = &visibleDecIterationBuf[index],

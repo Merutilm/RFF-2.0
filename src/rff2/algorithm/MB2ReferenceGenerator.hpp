@@ -128,12 +128,6 @@ namespace merutilm::rff2 {
         state(state), generalSettings(generalSettings), refSettings(refSettings), exp10(exp10),
         highestHNRERefInitialCapacity(highestHNRERefInitialCapacity), dcMax(dcMax),
         hnrePeriodRequests(std::move(requestedHNREPeriods)), fnRefCalc(std::move(fnRefCalc)) {
-        //TODO
-        for (const itt::ref req : hnrePeriodRequests) {
-            const size_t level = periodMat.appendNew();
-            std::span v = periodMat.getLevelPeriod(level);
-            v.back() = req;
-        }
     }
 
 
@@ -354,6 +348,13 @@ namespace merutilm::rff2 {
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     std::unique_ptr<ReferenceData<Num>> MB2ReferenceGenerator<Num, FnRefCalc>::extract() && {
+        //TODO reference stack tracing
+        for (const auto &hnre : hnreList) {
+            const size_t level = periodMat.appendNew();
+            std::span v = periodMat.getLevelPeriod(level);
+            v.back() = hnre.longestPeriod();
+        }
+
         result = std::make_unique<ReferenceData<Num>>(generalSettings, refSettings, std::move(cOrig), dcMax,
                                                       std::move(hnreList), std::move(periodMat));
 
