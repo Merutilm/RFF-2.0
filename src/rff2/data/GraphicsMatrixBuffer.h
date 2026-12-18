@@ -7,7 +7,6 @@
 #include <array>
 #include <vector>
 
-#include "../parallel/SIMDChunk.hpp"
 #include "vulkan-helper/engine/context/BufferContext.hpp"
 #include "vulkan-helper/handle/CoreHandler.hpp"
 
@@ -40,9 +39,15 @@ namespace merutilm::rff2 {
 
         GraphicsMatrixBuffer &operator=(GraphicsMatrixBuffer &&) = delete;
 
-        [[nodiscard]] T operator[](const uint32_t i) const { return vkh::BufferContext::get<T>(context, i); }
+        [[nodiscard]] T &operator[](const uint32_t i) { return data[i]; }
 
-        [[nodiscard]] T operator()(const uint32_t x, const uint32_t y) const {
+        [[nodiscard]] const T &operator[](const uint32_t i) const { return data[i]; }
+
+        [[nodiscard]] T &operator()(const uint32_t x, const uint32_t y) {
+            return data[getIndex(x, y)];
+        }
+
+        [[nodiscard]] const T &operator()(const uint32_t x, const uint32_t y) const {
             return data[getIndex(x, y)];
         }
 
@@ -51,16 +56,6 @@ namespace merutilm::rff2 {
             data[i] = value;
         }
 
-        void setBatch(const SIMDChunk<T>& chunk) {
-            if (chunk.validLen == 0) {
-                return;
-            }
-            updated = true;
-            for (uint32_t i = 0; i < chunk.validLen; ++i) {
-                const auto& item = chunk.data[i];
-                data[getIndex(item.x, item.y)] = *item.value;
-            }
-        }
 
         void set(const uint32_t x, const uint32_t y, const T &value) {
             updated = true;
@@ -80,6 +75,8 @@ namespace merutilm::rff2 {
         }
 
         std::vector<T> &getData() { return data; }
+
+        const std::vector<T> &getData() const { return data; }
 
         void fill(const std::vector<T> &data) {
             memcpy(this->data.data(), data.data(), data.size() * sizeof(T));

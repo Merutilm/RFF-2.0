@@ -13,7 +13,10 @@
 namespace merutilm::rff2::itt {
     using uint128_t = __uint128_t;
     using ref = uint64_t;
-    using ptb = uint128_t;
+    using ptb = uint64_t;
+
+    constexpr static ptb REF_MAX = ~static_cast<ref>(0);
+    constexpr static ptb PTB_MAX = ~static_cast<ptb>(0);
 
 
     inline std::string u128tostr(const uint128_t value) {

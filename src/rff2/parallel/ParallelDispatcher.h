@@ -7,23 +7,20 @@
 #include "ParallelRenderState.h"
 #include "SIMDChunk.hpp"
 namespace merutilm::rff2 {
-    template<typename T>
-    using ParallelArrayRenderer = std::function<void(SIMDChunk<T> &)>;
+    using ParallelArrayRenderer = std::function<void(SIMDChunk &)>;
 
-
-    template<typename T>
-    class ParallelArrayDispatcher {
+    template<typename Func> requires std::is_invocable_r_v<void, Func, SIMDChunk &>
+    class ParallelDispatcher {
         ParallelRenderState &state;
-        std::vector<T> &arr;
         uint32_t threads;
         uint16_t xRes;
         uint16_t yRes;
         uint32_t blockSize;
-        ParallelArrayRenderer<T> func;
+        Func func;
 
     public:
-        ParallelArrayDispatcher(ParallelRenderState &state, std::vector<T> &arr, uint16_t xRes, uint16_t yRes,
-                                uint32_t threads, uint32_t blockSize, ParallelArrayRenderer<T> func);
+        ParallelDispatcher(ParallelRenderState &state, uint16_t xRes, uint16_t yRes,
+                                uint32_t threads, uint32_t blockSize, Func &&func);
 
         void dispatch() const;
 
@@ -34,16 +31,16 @@ namespace merutilm::rff2 {
     // DEFINITION OF PARALLEL ARRAY DISPATCHER
 
 
-    template<typename T>
-    ParallelArrayDispatcher<T>::ParallelArrayDispatcher(ParallelRenderState &state, std::vector<T> &arr,
+    template<typename Func> requires std::is_invocable_r_v<void, Func, SIMDChunk &>
+    ParallelDispatcher<Func>::ParallelDispatcher(ParallelRenderState &state,
                                                         const uint16_t xRes, const uint16_t yRes,
                                                         const uint32_t threads,
                                                         const uint32_t blockSize,
-                                                        ParallelArrayRenderer<T> func) :
-        state(state), arr(arr), threads(threads), xRes(xRes), yRes(yRes), blockSize(blockSize), func(std::move(func)) {}
+                                                        Func &&func) :
+        state(state), threads(threads), xRes(xRes), yRes(yRes), blockSize(blockSize), func(std::move(func)) {}
 
-    template<typename T>
-    void ParallelArrayDispatcher<T>::dispatch() const {
+    template<typename Func> requires std::is_invocable_r_v<void, Func, SIMDChunk &>
+    void ParallelDispatcher<Func>::dispatch() const {
         if (state.interruptRequested()) {
             return;
         }
@@ -80,17 +77,15 @@ namespace merutilm::rff2 {
     }
 
 
-    template<typename T>
-    void ParallelArrayDispatcher<T>::process(const glm::uvec2 startPoint, const size_t threadId) const {
+    template<typename Func> requires std::is_invocable_r_v<void, Func, SIMDChunk &>
+    void ParallelDispatcher<Func>::process(const glm::uvec2 startPoint, const size_t threadId) const {
 
-        SIMDChunk<T> chunk = {
+        SIMDChunk chunk = {
             .threadId = threadId,
             .validLen = 0,
             .xRes = xRes,
             .yRes = yRes,
-        };
-
-        T tmp = T(); //null pointer protection
+        }; //null pointer protection
 
 
         uint32_t filled = 0;
@@ -104,11 +99,9 @@ namespace merutilm::rff2 {
                 auto y = startPoint.y + j;
                 if (y >= yRes) break;
 
-                uint32_t index = y * xRes + x;
-                SIMDChunkData<T> chunkData{
+                SIMDChunkInfo chunkData{
                     .x = x,
-                    .y = y,
-                    .value = &arr[index]
+                    .y = y
                 };
 
                 chunk.data[filled] = std::move(chunkData);
@@ -117,9 +110,6 @@ namespace merutilm::rff2 {
                 if (filled == 0) {
                     func(chunk);
                     chunk.validLen = 0;
-                    for (auto &ptr : chunk.data) {
-                        ptr.value = &tmp;
-                    }
                 }
             }
         }

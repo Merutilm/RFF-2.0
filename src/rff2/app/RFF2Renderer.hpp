@@ -9,11 +9,11 @@
 #include "vulkan-helper/util/BarrierUtils.hpp"
 #include "vulkan-helper/util/RenderContextUtils.hpp"
 
+#include "../algorithm/PixelIterationBuffer.hpp"
 #include "ZoomAnimationInfo.hpp"
 
-#include "../vulkan/desc/SharedDescriptorStorage.hpp"
-#include "../settings/Settings.h"
 #include "../data/GraphicsMatrixBuffer.h"
+#include "../settings/Settings.h"
 #include "../util/RendererUtils.hpp"
 #include "../vulkan/CPCBoxBlur.hpp"
 #include "../vulkan/CPCInterpolateIsolated.hpp"
@@ -25,6 +25,7 @@
 #include "../vulkan/RenderGraph5.hpp"
 #include "../vulkan/RenderGraphDownsampleForBlur.hpp"
 #include "../vulkan/RenderGraphPresentPrepareImgui.hpp"
+#include "../vulkan/desc/SharedDescriptorStorage.hpp"
 
 
 namespace merutilm::rff2 {
@@ -60,14 +61,14 @@ namespace merutilm::rff2 {
 
 
         std::unique_ptr<SharedDescriptorStorage> descriptorStorage = nullptr;
-        std::unique_ptr<GraphicsMatrixBuffer<double>> visibleIterationBufferData = nullptr;
+        std::unique_ptr<PixelIterationBuffer> pixelIterationBuffer = nullptr;
 
         bool updateStagingBuffer;
 
         template<typename F>
             requires std::is_invocable_v<F>
         explicit RFF2Renderer(vkh::Engine &engine, vkh::WindowContext &wc, Settings &settings,
-                             ZoomAnimationInfo &zoomAnimationInfo, F &&renderFunc) :
+                              ZoomAnimationInfo &zoomAnimationInfo, F &&renderFunc) :
             RendererImGui(engine, wc, std::forward<F>(renderFunc)), settings(settings),
             zoomAnimationInfo(zoomAnimationInfo) {
             RFF2Renderer::init();
@@ -92,11 +93,16 @@ namespace merutilm::rff2 {
                 return vkh::ImageContext::fromSwapchain(wc.core, swapchain);
             };
             descriptorStorage = std::make_unique<SharedDescriptorStorage>(engine, wc);
+            pixelIterationBuffer = std::make_unique<PixelIterationBuffer>(engine.getCore());
 
-            computeIterateFloat = vkh::ComputePipelineConfigurator::createComputePipeline<CPCIterate<float>>(configurators, engine, wc);
-            computeIterateFex = vkh::ComputePipelineConfigurator::createComputePipeline<CPCIterate<fex>>(configurators, engine, wc);
-            computeIgnoreIsolated = vkh::ComputePipelineConfigurator::createComputePipeline<CPCInterpolateIsolated>(configurators, engine, wc);
-            computeBoxBlur = vkh::ComputePipelineConfigurator::createComputePipeline<CPCBoxBlur>(configurators, engine, wc);
+            computeIterateFloat = vkh::ComputePipelineConfigurator::createComputePipeline<CPCIterate<float>>(
+                    configurators, engine, wc);
+            computeIterateFex =
+                    vkh::ComputePipelineConfigurator::createComputePipeline<CPCIterate<fex>>(configurators, engine, wc);
+            computeIgnoreIsolated = vkh::ComputePipelineConfigurator::createComputePipeline<CPCInterpolateIsolated>(
+                    configurators, engine, wc);
+            computeBoxBlur =
+                    vkh::ComputePipelineConfigurator::createComputePipeline<CPCBoxBlur>(configurators, engine, wc);
             rc0 = vkh::RenderContextUtils::attachRenderContext<RenderGraph0>(
                     &rg0, configurators, engine, wc,
                     [this] {
@@ -152,7 +158,8 @@ namespace merutilm::rff2 {
         void beforeCmdRender() override {
             RendererImGui::beforeCmdRender();
             const auto mouseAdditionalZoom = static_cast<float>(std::pow(10.0, -zoomAnimationInfo.targetLogZoomOffset));
-            const auto mouseOffset = (zoomAnimationInfo.targetMouseZoomOffset - glm::vec2{0.5, 0.5}) + zoomAnimationInfo.targetMouseDragOffset;
+            const auto mouseOffset = (zoomAnimationInfo.targetMouseZoomOffset - glm::vec2{0.5, 0.5}) +
+                                     zoomAnimationInfo.targetMouseDragOffset;
 
             descriptorStorage->time->setToCurrentTime(frameIndex);
             descriptorStorage->surface->set(settings.shader.surface, mouseAdditionalZoom, mouseOffset, frameIndex);
@@ -175,9 +182,11 @@ namespace merutilm::rff2 {
             if (updateStagingBuffer) {
                 updateStagingBuffer = false;
 
-                descriptorStorage->iteration->cmdRefreshIterations(commandBuffer, visibleIterationBufferData->getContext());
+                descriptorStorage->iteration->cmdRefreshIterations(
+                        commandBuffer, pixelIterationBuffer->visibleLogIterationBuf->getContext());
                 auto &ctx = descriptorStorage->iteration->getResultIterationBuffer();
-                vkh::BarrierUtils::cmdBufferMemoryBarrier(commandBuffer.getCommandBufferHandle(), VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                vkh::BarrierUtils::cmdBufferMemoryBarrier(commandBuffer.getCommandBufferHandle(),
+                                                          VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                                                           ctx.buffer, 0, ctx.bufferSize, VK_PIPELINE_STAGE_TRANSFER_BIT,
                                                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             }
@@ -199,9 +208,10 @@ namespace merutilm::rff2 {
             // [SUBPASS OUT] PRIMARY (color)
 
             vkh::BarrierUtils::cmdSynchronizeImageWriteToRead(
-                    commandBuffer.getCommandBufferHandle(), mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_PRIMARY),
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                    commandBuffer.getCommandBufferHandle(),
+                    mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_PRIMARY),
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             // [BARRIER] PRIMARY
 
             rccDownsample->descIndexer = RenderGraphDownsampleForBlur::DescIndexer::FOG;
@@ -211,8 +221,9 @@ namespace merutilm::rff2 {
             // [OUT] DOWNSAMPLED_PRIMARY
 
             vkh::BarrierUtils::cmdSynchronizeImageWriteToRead(
-                    commandBuffer.getCommandBufferHandle(), mfg(SharedImageContextIndices::MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_PRIMARY),
-                    VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                    commandBuffer.getCommandBufferHandle(),
+                    mfg(SharedImageContextIndices::MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_PRIMARY), VK_IMAGE_LAYOUT_GENERAL,
+                    VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
             // [BARRIER] DOWNSAMPLED_PRIMARY
@@ -223,14 +234,16 @@ namespace merutilm::rff2 {
             // [OUT] DOWNSAMPLED_SECONDARY
 
             vkh::BarrierUtils::cmdSynchronizeImageWriteToRead(
-                    commandBuffer.getCommandBufferHandle(), mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_PRIMARY),
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                    commandBuffer.getCommandBufferHandle(),
+                    mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_PRIMARY),
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             vkh::BarrierUtils::cmdImageMemoryBarrier(
-                    commandBuffer.getCommandBufferHandle(), mfg(SharedImageContextIndices::MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_SECONDARY),
+                    commandBuffer.getCommandBufferHandle(),
+                    mfg(SharedImageContextIndices::MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_SECONDARY),
                     VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_GENERAL,
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             // [BARRIER] PRIMARY
             // [BARRIER] DOWNSAMPLED_SECONDARY
 
@@ -243,9 +256,10 @@ namespace merutilm::rff2 {
             // [OUT] PRIMARY (Threshold Masked)
 
             vkh::BarrierUtils::cmdSynchronizeImageWriteToRead(
-                    commandBuffer.getCommandBufferHandle(), mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_PRIMARY),
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                    commandBuffer.getCommandBufferHandle(),
+                    mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_PRIMARY),
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
             // [BARRIER] PRIMARY
 
@@ -255,8 +269,9 @@ namespace merutilm::rff2 {
             // [OUT] DOWNSAMPLED_PRIMARY
 
             vkh::BarrierUtils::cmdSynchronizeImageWriteToRead(
-                    commandBuffer.getCommandBufferHandle(), mfg(SharedImageContextIndices::MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_PRIMARY),
-                    VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                    commandBuffer.getCommandBufferHandle(),
+                    mfg(SharedImageContextIndices::MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_PRIMARY), VK_IMAGE_LAYOUT_GENERAL,
+                    VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
             // [BARRIER] DOWNSAMPLED_PRIMARY
 
@@ -266,14 +281,16 @@ namespace merutilm::rff2 {
             // [OUT] DOWNSAMPLED_SECONDARY
 
             vkh::BarrierUtils::cmdSynchronizeImageWriteToRead(
-                    commandBuffer.getCommandBufferHandle(), mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_SECONDARY),
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                    commandBuffer.getCommandBufferHandle(),
+                    mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_SECONDARY),
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             vkh::BarrierUtils::cmdImageMemoryBarrier(
-                    commandBuffer.getCommandBufferHandle(), mfg(SharedImageContextIndices::MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_SECONDARY),
+                    commandBuffer.getCommandBufferHandle(),
+                    mfg(SharedImageContextIndices::MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_SECONDARY),
                     VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_GENERAL,
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
             // [BARRIER] SECONDARY
             // [BARRIER] DOWNSAMPLED_SECONDARY
@@ -286,9 +303,10 @@ namespace merutilm::rff2 {
             // [OUT] SECONDARY
 
             vkh::BarrierUtils::cmdSynchronizeImageWriteToRead(
-                    commandBuffer.getCommandBufferHandle(), mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_SECONDARY),
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                    commandBuffer.getCommandBufferHandle(),
+                    mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_SECONDARY),
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
             // [BARRIER] SECONDARY
 
@@ -298,9 +316,10 @@ namespace merutilm::rff2 {
             // [OUT] PRIMARY
 
             vkh::BarrierUtils::cmdSynchronizeImageWriteToRead(
-                    commandBuffer.getCommandBufferHandle(), mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_PRIMARY),
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                    commandBuffer.getCommandBufferHandle(),
+                    mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_PRIMARY),
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
             // [BARRIER] PRIMARY
 
@@ -309,12 +328,13 @@ namespace merutilm::rff2 {
             // [IN] PRIMARY
             // [OUT] EXTERNAL
 
-            vkh::BarrierUtils::cmdOverlaySwapchain(wc.getCommandBufferGroup().getCommandBuffer(frameIndex).getCommandBufferHandle(),
-                                                   wc.getSwapchain().getSwapchainImages()[swapchainImageIndex]);
+            vkh::BarrierUtils::cmdOverlaySwapchain(
+                    wc.getCommandBufferGroup().getCommandBuffer(frameIndex).getCommandBufferHandle(),
+                    wc.getSwapchain().getSwapchainImages()[swapchainImageIndex]);
 
             RendererImGui::cmdRender(swapchainImageIndex);
         }
 
-        void cleanup() override { visibleIterationBufferData = nullptr; }
+        void cleanup() override { pixelIterationBuffer = nullptr; }
     };
 } // namespace merutilm::rff2

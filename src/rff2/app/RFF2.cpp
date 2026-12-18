@@ -57,7 +57,7 @@ namespace merutilm::rff2 {
         cursorManager = std::make_unique<CursorManager>(rootWindowContext->getWindow()->getWindow());
         multithreadedManager = std::make_unique<MultithreadedRenderManager>(*rootWindowContext);
         computeShaderManager = std::make_unique<ComputeShaderRenderManager>(*rootWindowContext);
-        approxTableCache = std::make_unique<ApproxTableBuffer>(engine->getCore());
+        memoryPool = std::make_unique<CachedMemoryPool>(*rootWindowContext);
         NFD::Init();
         initImGui();
     }
@@ -127,21 +127,21 @@ namespace merutilm::rff2 {
                                                 const int64_t exp10, const size_t refInitialCapacity) {
         if (computeShader) {
             if (logZoomTest > Constants::Fractal::COMPUTESHADER_ZOOM_THRESHOLD) {
-                return FexMB2RenderData::createRenderData(state, frt, computeShader, *approxTableCache, dcMax, exp10,
+                return FexMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
                                                           refInitialCapacity, getFnRefCalc(startTime),
                                                           getFnCreatingTable(startTime), renderData);
             } else {
-                return FloatMB2RenderData::createRenderData(state, frt, computeShader, *approxTableCache, dcMax, exp10,
+                return FloatMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
                                                             refInitialCapacity, getFnRefCalc(startTime),
                                                             getFnCreatingTable(startTime), renderData);
             }
         } else {
             if (logZoomTest > Constants::Fractal::MULTITHREAD_ZOOM_THRESHOLD) {
-                return DexMB2RenderData::createRenderData(state, frt, computeShader, *approxTableCache, dcMax, exp10,
+                return DexMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
                                                           refInitialCapacity, getFnRefCalc(startTime),
                                                           getFnCreatingTable(startTime), renderData);
             } else {
-                return DoubleMB2RenderData::createRenderData(state, frt, computeShader, *approxTableCache, dcMax, exp10,
+                return DoubleMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
                                                              refInitialCapacity, getFnRefCalc(startTime),
                                                              getFnCreatingTable(startTime), renderData);
             }
@@ -157,11 +157,11 @@ namespace merutilm::rff2 {
         const auto my = static_cast<int>(mdy);
         const uint16_t x = getMouseXOnIterationBuffer(mx);
         const uint16_t y = getMouseYOnIterationBuffer(my);
-        if (renderer->visibleIterationBufferData == nullptr || x >= getIterationBufferWidth() ||
+        if (renderer->pixelIterationBuffer == nullptr || x >= getIterationBufferWidth() ||
             y >= getIterationBufferHeight()) {
             return;
         }
-        const auto it = (*renderer->visibleIterationBufferData)(x, y);
+        const auto it = (*renderer->pixelIterationBuffer->visibleLogIterationBuf)(x, y);
         setStatusMessage(Constants::Status::ITERATION_STATUS,
                          std::format("Iterations : {}", Utilities::numToString(rff_math::exp10(it))));
     }
@@ -303,9 +303,9 @@ namespace merutilm::rff2 {
                                      multiplier);
     }
 
-    uint16_t RFF2::getIterationBufferWidth() const { return renderer->visibleIterationBufferData->getWidth(); }
+    uint16_t RFF2::getIterationBufferWidth() const { return renderer->pixelIterationBuffer->width; }
 
-    uint16_t RFF2::getIterationBufferHeight() const { return renderer->visibleIterationBufferData->getHeight(); }
+    uint16_t RFF2::getIterationBufferHeight() const { return renderer->pixelIterationBuffer->height; }
 
 
     void RFF2::addListeners() {
@@ -460,7 +460,8 @@ namespace merutilm::rff2 {
         time = t;
 
         if (updateFractalFrame && !zoomAnimationInfo.animationReserved && !zoomAnimationInfo.dragging) {
-            renderer->updateStagingBuffer |= renderer->visibleIterationBufferData->fill();
+            renderer->updateStagingBuffer |= renderer->pixelIterationBuffer->visibleLogIterationBuf->fill();
+            //TODO fill() => to palette
 
             if (recomputeFirstRefresh) {
                 recomputeFirstRefresh = false;
@@ -515,7 +516,6 @@ namespace merutilm::rff2 {
                 GPCDownsampleForBlur::DESC_INDEX_RESAMPLE_IMAGE_BLOOM, {dWidth, dHeight});
         renderer->rccPresentPrepare->resample->setRescaledResolution({sWidth, sHeight});
 
-
 #ifdef USE_EXPERIMENTAL_3D
         renderer->rg1->fractal3d->resetPiplineVI(iw, ih);
 #endif
@@ -523,10 +523,8 @@ namespace merutilm::rff2 {
         renderer->computeIterateFex->setExtent({.width = iw, .height = ih});
         renderer->computeIgnoreIsolated->setExtent({.width = iw, .height = ih});
 
-        renderer->visibleIterationBufferData = std::make_unique<GraphicsMatrixBuffer<double>>(
-                rootWindowContext->core, iw, ih, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
-                        VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+        //visible buffer
+        renderer->pixelIterationBuffer->resize(iw, ih);
         renderer->updateStagingBuffer = true;
     }
 
@@ -763,7 +761,9 @@ namespace merutilm::rff2 {
 
         renderer->descriptorStorage->iteration->setLogMaxIteration(map.logMaxIteration);
         renderer->descriptorStorage->iteration->applyLogMaxIteration();
-        renderer->visibleIterationBufferData->fill(map.logIterations);
+
+        //TODO fill logIteration
+        renderer->pixelIterationBuffer->visibleLogIterationBuf->fill(map.logIterations);
         renderer->updateStagingBuffer = true;
     }
 
@@ -928,6 +928,10 @@ namespace merutilm::rff2 {
 
         if (settings.file.autoSaveBackup)
             saveBackup();
+
+        assert(renderData->getReference());
+        renderer->pixelIterationBuffer->reloadIterationBuf(renderData->getReference()->periodMat);
+        renderer->pixelIterationBuffer->fillDefault();
     }
 
     void RFF2::matchSettingsBeforeCreatingRenderData(Settings &s) {
@@ -984,7 +988,7 @@ namespace merutilm::rff2 {
 
         const ReferenceDataBase &reference = *renderData->getReference();
         const size_t refLength = reference.calcTotalLength();
-        const size_t mpaLen = approxTableCache ? approxTableCache->mpaTable.sizeUsed : 0;
+        const size_t mpaLen = memoryPool ? memoryPool->mpaTable.sizeUsed : 0;
         const dex period = reference.hnreMergedPeriod();
 
         setStatusMessage(Constants::Status::PERIOD_STATUS, periodToStatusString(period));
@@ -1006,7 +1010,10 @@ namespace merutilm::rff2 {
     void RFF2::loadSnapshot() const {
 
         const auto &srcCtx = renderer->descriptorStorage->iterationSnapshot->getResultIterationBuffer();
-        const auto &dstCtx = renderer->visibleIterationBufferData->getContext();
+
+        //TODO additional buffer(palette, slope, ...) required
+        const auto &dstCtx = renderer->pixelIterationBuffer->visibleLogIterationBuf->getContext();
+
         multithreadedManager->fence->waitAndReset();
         {
             const auto executor =
@@ -1028,7 +1035,9 @@ namespace merutilm::rff2 {
         }
 
         multithreadedManager->fence->wait();
-        renderer->visibleIterationBufferData->loadIfDefault();
+
+        //TODO additional buffer(palette, slope, ...) required
+        renderer->pixelIterationBuffer->visibleLogIterationBuf->loadIfDefault();
     }
 
 
@@ -1075,7 +1084,7 @@ namespace merutilm::rff2 {
             return false;
         }
 
-        const auto [min, max] = std::ranges::minmax(renderer->visibleIterationBufferData->getData());
+        const auto [min, max] = std::ranges::minmax(renderer->pixelIterationBuffer->visibleLogIterationBuf->getData());
         setTooltipMessage(Constants::Status::ITERATION_STATUS,
                           std::format("Min : {}\nMax : {}", Utilities::numToString(rff_math::exp10(min)),
                                       Utilities::numToString(rff_math::exp10(max))));

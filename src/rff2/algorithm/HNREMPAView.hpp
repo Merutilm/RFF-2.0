@@ -85,7 +85,7 @@ namespace merutilm::rff2 {
     template<Number Num>
     const PA<Num> *HNREMPAView<Num>::uLookup(HNREReferenceView<Num> &referenceView, const itt::ref refIteration,
                                              const complex<Num> dz) noexcept {
-        if (refIteration == 0 || !data.buffer) {
+        if (refIteration == 0 || !data.pool) {
             return nullptr;
         }
 
@@ -94,7 +94,7 @@ namespace merutilm::rff2 {
             return nullptr;
         }
 
-        MPAUtils::debugCheckMPAFromMapper(data.buffer->mpaTable.sizeUsed, mapper.mapped, data.info.tablePeriods.size(),
+        MPAUtils::debugCheckMPAFromMapper(data.pool->mpaTable.sizeUsed, mapper.mapped, data.info.tablePeriods.size(),
                                           mapper.generatedLevels);
 
         const auto table = MPAUtils::getMPAFromMapper<Num>(data, mapper);
@@ -125,7 +125,7 @@ namespace merutilm::rff2 {
             reset();
             return nullptr;
         }
-        if (!data.buffer || nextExpectedRefIteration != refIteration) {
+        if (!data.pool || nextExpectedRefIteration != refIteration) {
             return nullptr;
         }
 
@@ -146,7 +146,7 @@ namespace merutilm::rff2 {
             return nullptr;
         }
 
-        MPAUtils::debugCheckMPAFromMapper(data.buffer->mpaTable.sizeUsed, mapper.mapped, data.info.tablePeriods.size(),
+        MPAUtils::debugCheckMPAFromMapper(data.pool->mpaTable.sizeUsed, mapper.mapped, data.info.tablePeriods.size(),
                                           mapper.generatedLevels);
 
         const auto table = MPAUtils::getMPAFromMapper<Num>(data, mapper);

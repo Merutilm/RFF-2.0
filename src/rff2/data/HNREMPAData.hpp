@@ -3,10 +3,10 @@
 //
 
 #pragma once
-#include "../calc/templates.hpp"
 #include "../algorithm/MPAInfo.hpp"
 #include "../algorithm/PA.h"
-#include "ApproxTableBuffer.h"
+#include "../calc/templates.hpp"
+#include "CachedMemoryPool.h"
 #include "HNREReferenceData.hpp"
 
 namespace merutilm::rff2 {
@@ -16,7 +16,7 @@ namespace merutilm::rff2 {
     template<Number Num>
     struct HNREMPAData {
         const HNREReferenceData<Num> *hnreTarget = nullptr;
-        ApproxTableBuffer *buffer = nullptr;
+        CachedMemoryPool *pool = nullptr;
         MPAInfo info;
 
         // buffer offset
@@ -27,21 +27,21 @@ namespace merutilm::rff2 {
 
         PA<Num> &interpretPA(const size_t index) const {
             assert(index < tableSize);
-            return buffer->mpaTable.interpret<PA<Num>>(tableOffset + index);
+            return pool->mpaTable.interpret<PA<Num>>(tableOffset + index);
         }
 
         MPAIndexMapper &interpretMapper(const size_t index) const {
             assert(index < mapperSize);
-            return buffer->flattenIndexMapper.interpret<MPAIndexMapper>(mapperOffset + index);
+            return pool->flattenIndexMapper.interpret<MPAIndexMapper>(mapperOffset + index);
         }
 
         std::span<PA<Num>> interpretPA(const size_t index, const size_t len) const {
             assert(index + len <= tableSize);
-            return buffer->mpaTable.interpret<PA<Num>>(tableOffset + index, len);
+            return pool->mpaTable.interpret<PA<Num>>(tableOffset + index, len);
         }
         std::span<MPAIndexMapper> interpretMapper(const size_t index, const size_t len) const {
             assert(index + len <= mapperSize);
-            return buffer->flattenIndexMapper.interpret<MPAIndexMapper>(mapperOffset + index, len);
+            return pool->flattenIndexMapper.interpret<MPAIndexMapper>(mapperOffset + index, len);
         }
 
         [[nodiscard]] HNREMPAView<Num> makeMPAView() const;

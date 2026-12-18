@@ -3,6 +3,7 @@
 //
 
 #pragma once
+#include "../algorithm/HNREPeriodMat.hpp"
 #include "../algorithm/ReferenceCheckpoint.hpp"
 #include "../algorithm/srpc_module/SRPCDataView.hpp"
 #include "../calc/iteration_types.hpp"
@@ -19,13 +20,14 @@ namespace merutilm::rff2 {
         FrtReferenceSettings refSettings;
         fixed_point_complex c;
         dex dcMax;
+        HNREPeriodMat periodMat;
 
         ReferenceDataBase() = default;
 
         explicit ReferenceDataBase(FrtGeneralSettings generalSettings, FrtReferenceSettings refSettings,
-                                   fixed_point_complex &&c, dex dcMax) :
+                                   fixed_point_complex &&c, dex dcMax, HNREPeriodMat &&periodMat) :
             generalSettings(std::move(generalSettings)), refSettings(std::move(refSettings)), c(std::move(c)),
-        dcMax(dcMax) {}
+        dcMax(dcMax), periodMat(std::move(periodMat)) {}
 
         virtual ~ReferenceDataBase() = default;
 
@@ -47,8 +49,8 @@ namespace merutilm::rff2 {
         std::vector<HNREReferenceData<Num>> hnreList;
 
         explicit ReferenceData(FrtGeneralSettings generalSettings, FrtReferenceSettings refSettings,
-                               fixed_point_complex &&c, dex dcMax, std::vector<HNREReferenceData<Num>> &&hnreList) :
-            ReferenceDataBase(std::move(generalSettings), std::move(refSettings), std::move(c), dcMax),
+                               fixed_point_complex &&c, dex dcMax, std::vector<HNREReferenceData<Num>> &&hnreList, HNREPeriodMat &&periodMat) :
+            ReferenceDataBase(std::move(generalSettings), std::move(refSettings), std::move(c), dcMax, std::move(periodMat)),
             hnreList(std::move(hnreList)) {}
 
         [[nodiscard]] size_t calcTotalLength() const override {

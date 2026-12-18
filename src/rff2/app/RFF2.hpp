@@ -20,14 +20,15 @@
 #include "ZoomAnimationInfo.hpp"
 
 #include "../algorithm/MB2Perturbator.h"
+#include "../algorithm/PixelIterationBuffer.hpp"
 #include "../data/MB2RenderData.hpp"
 #include "../data/ReferenceData.hpp"
 #include "../io/RFFDynamicMapBinary.hpp"
 #include "../parallel/BackgroundThreads.h"
+#include "../parallel/ParallelDispatcher.h"
 #include "../preset/Presets.hpp"
 #include "../settings/Settings.h"
 #include "../vulkan/desc/SharedDescriptorStorage.hpp"
-#include "../parallel/ParallelArrayDispatcher.h"
 
 namespace merutilm::rff2 {
     class RFF2 final : public vkh::Application {
@@ -45,7 +46,7 @@ namespace merutilm::rff2 {
 
         std::array<StatusBarInfo, Constants::Status::LENGTH> statusInfos = {};
         std::unique_ptr<MB2RenderDataBase> renderData = nullptr;
-        std::unique_ptr<ApproxTableBuffer> approxTableCache = nullptr;
+        std::unique_ptr<CachedMemoryPool> memoryPool = nullptr;
         std::unique_ptr<CursorManager> cursorManager = nullptr;
         std::unique_ptr<MultithreadedRenderManager> multithreadedManager = nullptr;
         std::unique_ptr<ComputeShaderRenderManager> computeShaderManager = nullptr;
@@ -171,7 +172,7 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] MB2RenderDataBase *getCurrentRenderData() const { return renderData.get(); }
 
-        [[nodiscard]] ApproxTableBuffer &getApproxTableCache() const { return *approxTableCache; }
+        [[nodiscard]] CachedMemoryPool &getApproxTableCache() const { return *memoryPool; }
 
         [[nodiscard]] UpdateRequests &getRequests() { return requests; }
 
@@ -184,9 +185,9 @@ namespace merutilm::rff2 {
             return RFFDynamicMapBinary{renderData->fractalSettings.general.logZoom,
                                        renderData->getReference()->hnreMergedPeriod(),
                                        renderData->fractalSettings.perturbation.logMaxIteration,
-                                       renderer->visibleIterationBufferData->getData(),
-                                       renderer->visibleIterationBufferData->getWidth(),
-                                       renderer->visibleIterationBufferData->getHeight()};
+                                       renderer->pixelIterationBuffer->visibleLogIterationBuf->getData(), //TODO additional data requried
+                                       renderer->pixelIterationBuffer->width,
+                                       renderer->pixelIterationBuffer->height};
         }
 
 
@@ -239,44 +240,45 @@ namespace merutilm::rff2 {
         const uint16_t w = getIterationBufferWidth();
         const uint16_t h = getIterationBufferHeight();
 
-        static std::vector<double> actualIterationMatrix(0);
-        if (actualIterationMatrix.size() != w * h)
-            actualIterationMatrix.resize(w * h);
-
         uint32_t len = static_cast<uint32_t>(w) * h;
         uint32_t hnreCount = ptb.reference.hnreCount();
 
 
-        auto func = [this,&s, &ptb, len, hnreCount, &renderPixelsCount](SIMDChunk<double> &chunk) {
+        auto func = [this,&s, &ptb, len, hnreCount, &renderPixelsCount](SIMDChunk &chunk) {
             std::array<complex<Num>, RFF_SIMD_CHUNK_SIZE> dcs;
+            std::array<IterationView, RFF_SIMD_CHUNK_SIZE> itViews;
+
             for (uint32_t i = 0; i < chunk.validLen; ++i) {
                 const uint32_t x = chunk.data[i].x;
                 const uint32_t y = chunk.data[i].y;
                 dcs[i] = static_cast<complex<Num>>(offsetConversion(s.fractal.general.logZoom, s.render.display.clarityMultiplier, x, y));
+                itViews[i] = renderer->pixelIterationBuffer->makeIterationView(x, y);
                 RFF_ASSERT(i < len);
             }
 
             std::vector<HNREReferenceView<Num>> referenceViews;
             std::vector<std::optional<HNREMPAView<Num>>> mpaViews;
+
             referenceViews.reserve(hnreCount);
             mpaViews.reserve(hnreCount);
 
             for (size_t i = 0; i < hnreCount; ++i) {
                 referenceViews.push_back(ptb.reference.hnreList[i].makeReferenceView());
                 auto &hnreMPA = ptb.mpa.hnreList[i];
-                mpaViews.emplace_back(hnreMPA.buffer ? std::optional(hnreMPA.makeMPAView()) : std::nullopt);
-
+                mpaViews.emplace_back(hnreMPA.pool ? std::optional(hnreMPA.makeMPAView()) : std::nullopt);
             }
 
             for (size_t i = 0; i < chunk.validLen; ++i) {
-                *chunk.data[i].value = ptb.compute(dcs[i], referenceViews, mpaViews);
+                ptb.compute(itViews[i], dcs[i], referenceViews, mpaViews);
             }
-
-            renderer->visibleIterationBufferData->setBatch(chunk);
+            renderer->pixelIterationBuffer->visibleLogIterationBuf->markUpdate();
+            //TODO update marking
             renderPixelsCount += chunk.validLen;
         };
+
+
         const auto previewer =
-                ParallelArrayDispatcher<double>(state, actualIterationMatrix, w, h, s.fractal.general.threads,
+                ParallelDispatcher(state, w, h, s.fractal.general.threads,
                                                 s.render.display.blockSize, std::move(func));
 
 
@@ -295,7 +297,6 @@ namespace merutilm::rff2 {
         });
 
 
-        renderer->visibleIterationBufferData->fillDefault();
         recomputeFirstRefresh = true;
         updateFractalFrame = true;
 
@@ -303,19 +304,6 @@ namespace merutilm::rff2 {
 
         statusThread.request_stop();
         statusThread.join();
-
-        if (state.interruptRequested())
-            return;
-
-        const auto syncer =
-                ParallelArrayDispatcher<double>(state, actualIterationMatrix, w, h, s.fractal.general.threads,
-                                                s.render.display.blockSize, [this](const SIMDChunk<double> &chunk) {
-                                                    for (uint32_t i = 0; i < chunk.validLen; ++i) {
-                                                        renderer->visibleIterationBufferData->setBatch(chunk);
-                                                    }
-                                                });
-
-        syncer.dispatch();
     }
 
     template<Number Num, Number Other>
@@ -338,8 +326,8 @@ namespace merutilm::rff2 {
         renderer->descriptorStorage->renderMetaIteration->resetIterationBuffer(commandPool, width, height);
         renderer->computeIterateFloat->resizeWriteBuffer(commandPool, width, height);
         renderer->computeIterateFex->resizeWriteBuffer(commandPool, width, height);
-        const auto &tableData = approxTableCache->mpaTable;
-        const auto &mapperData = approxTableCache->flattenIndexMapper;
+        const auto &tableData = memoryPool->mpaTable;
+        const auto &mapperData = memoryPool->flattenIndexMapper;
 
         other->clearMeta(commandPool);
         target->setMPAIgnore(s.render.computeShader.completelyIgnoreMpa);
@@ -462,12 +450,15 @@ namespace merutilm::rff2 {
 
 
             memcpy(stagingData.data(), dstBatchBuffer.mappedMemory, dstBatchBuffer.bufferSize);
-            memcpy(renderer->visibleIterationBufferData->getData().data(), dstIterBuffer.mappedMemory,
+            memcpy(renderer->pixelIterationBuffer->visibleLogIterationBuf->getData().data(), dstIterBuffer.mappedMemory,
                    dstIterBuffer.bufferSize);
+            //TODO additional buffer required
 
             glitches = std::ranges::count_if(stagingData, [](const uint32_t data) { return data != 1; });
 
-            renderer->visibleIterationBufferData->markUpdate();
+            renderer->pixelIterationBuffer->visibleLogIterationBuf->markUpdate();
+            //TODO additional buffer required
+
             updateFractalFrame = true;
         } // batching and checking scope
     }

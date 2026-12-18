@@ -7,7 +7,7 @@
 #include "../calc/iteration_types.hpp"
 namespace merutilm::rff2 {
 
-    class PeriodMat {
+    class HNREPeriodMat {
         std::vector<itt::ref> periodMat;
         size_t generatedLevels = 0;
 

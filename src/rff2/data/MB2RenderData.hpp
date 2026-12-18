@@ -18,11 +18,11 @@ namespace merutilm::rff2 {
         ParallelRenderState &state;
         FractalSettings fractalSettings;
         bool computeShaderUsed;
-        ApproxTableBuffer &buffer;
+        CachedMemoryPool &buffer;
         dex dcMax;
 
         explicit MB2RenderDataBase(ParallelRenderState &state, FractalSettings frt, bool computeShaderUsed,
-                                   ApproxTableBuffer &buffer, dex dcMax) :
+                                   CachedMemoryPool &buffer, dex dcMax) :
             state(state), fractalSettings(std::move(frt)), computeShaderUsed(computeShaderUsed), buffer(buffer), dcMax(dcMax) {}
 
         virtual ~MB2RenderDataBase() = default;
@@ -48,7 +48,7 @@ namespace merutilm::rff2 {
         template<FnListeners::FnRefCalc FnRefCalc,
              FnListeners::FnCreatingTable FnCreatingTable>
         static RFFResult createRenderData(ParallelRenderState &state, const FractalSettings &frt, bool computeShaderUsed,
-                               ApproxTableBuffer &buffer, dex dcMax, int64_t exp10, uint64_t refInitialCapacity,
+                               CachedMemoryPool &buffer, dex dcMax, int64_t exp10, uint64_t refInitialCapacity,
                                FnRefCalc &&fnRefCalc,
                                FnCreatingTable &&fnCreatingTable, std::unique_ptr<MB2RenderDataBase> &result);
 
@@ -69,7 +69,7 @@ namespace merutilm::rff2 {
     template<FnListeners::FnRefCalc FnRefCalc,
              FnListeners::FnCreatingTable FnCreatingTable>
     RFFResult MB2RenderData<Num>::createRenderData(ParallelRenderState &state, const FractalSettings &frt, const bool computeShaderUsed,
-                               ApproxTableBuffer &buffer, const dex dcMax, const int64_t exp10, const uint64_t refInitialCapacity,
+                               CachedMemoryPool &buffer, const dex dcMax, const int64_t exp10, const uint64_t refInitialCapacity,
                                FnRefCalc &&fnRefCalc,
                                FnCreatingTable &&fnCreatingTable, std::unique_ptr<MB2RenderDataBase> &result) {
         result = std::make_unique<MB2RenderData>(state, frt, computeShaderUsed, buffer, dcMax);

@@ -11,7 +11,7 @@
 #include "../algorithm/MPAUtils.hpp"
 #include "../app/FnListeners.hpp"
 #include "../constants/Constants.hpp"
-#include "../data/ApproxTableBuffer.h"
+#include "../data/CachedMemoryPool.h"
 #include "../data/MPAData.hpp"
 #include "../data/ReferenceData.hpp"
 #include "../parallel/ParallelRenderState.h"
@@ -66,7 +66,7 @@ namespace merutilm::rff2 {
         // input value
         const ParallelRenderState &state;
         const ReferenceData<Num> &reference;
-        ApproxTableBuffer &buffer;
+        CachedMemoryPool &pool;
 
         const FrtGeneralSettings &generalSettings;
         const FrtMPASettings &mpaSettings;
@@ -79,10 +79,10 @@ namespace merutilm::rff2 {
 
     public:
         explicit MB2MPAGenerator(const ParallelRenderState &state, const ReferenceData<Num> &reference,
-                                 ApproxTableBuffer &buffer, const FrtGeneralSettings &generalSettings,
+                                 CachedMemoryPool &buffer, const FrtGeneralSettings &generalSettings,
                                  const FrtMPASettings &mpaSettings, const bool computeShaderUsed,
                                  FnCreatingTable &&fnCreatingTable) :
-            state(state), reference(reference), buffer(buffer), generalSettings(generalSettings),
+            state(state), reference(reference), pool(buffer), generalSettings(generalSettings),
             mpaSettings(mpaSettings), computeShaderUsed(computeShaderUsed),
             fnCreatingTable(std::move(fnCreatingTable)) {}
 
@@ -148,7 +148,7 @@ namespace merutilm::rff2 {
             if (const int minSkip = mpaSettings.minSkipReference; longestPeriod < minSkip) {
                 mpaData->hnreList.emplace_back(std::move(data));
             } else {
-                data.buffer = &buffer;
+                data.pool = &pool;
                 data.info = MPAInfo(referencePeriod, hnreData.getCompressor(), mpaSettings);
                 mpaData->hnreList.emplace_back(std::move(data));
             }
@@ -157,7 +157,7 @@ namespace merutilm::rff2 {
         fitBufferSize();
 
         for (auto &hnreData: mpaData->hnreList) {
-            if (RFFResult result; hnreData.buffer && (result = generateTable(hnreData)) != RFFResults::SUCCESS)
+            if (RFFResult result; hnreData.pool && (result = generateTable(hnreData)) != RFFResults::SUCCESS)
                 return result;
         }
         return RFFResults::SUCCESS;
@@ -171,7 +171,7 @@ namespace merutilm::rff2 {
     template<Number Num, FnListeners::FnCreatingTable FnCreatingTable>
     void MB2MPAGenerator<Num, FnCreatingTable>::calcBufferSize(HNREMPAData<Num> &data, size_t &tableLen,
                                                                size_t &mapperLen) const {
-        if (!data.buffer)
+        if (!data.pool)
             return;
 
         const itt::ref longestPeriod = data.info.tablePeriods.back();
@@ -219,8 +219,8 @@ namespace merutilm::rff2 {
             totalMapperLen += mapperLen;
         }
 
-        buffer.resize<PA<Num>>(static_cast<size_t>(totalTableLen), static_cast<size_t>(totalMapperLen),
-                               computeShaderUsed);
+        pool.mpaTable.resizeWithWarning<PA<Num>>(totalTableLen, computeShaderUsed);
+        pool.flattenIndexMapper.resizeWithWarning<MPAIndexMapper>(totalMapperLen, computeShaderUsed);
     }
 
     template<Number Num, FnListeners::FnCreatingTable FnCreatingTable>
@@ -454,7 +454,7 @@ namespace merutilm::rff2 {
 
 
         if (levels > 0) {
-            MPAUtils::debugCheckMPAFromMapper(buffer.mpaTable.sizeUsed, up.flattenTableIndex, tablePeriods.size(),
+            MPAUtils::debugCheckMPAFromMapper(pool.mpaTable.sizeUsed, up.flattenTableIndex, tablePeriods.size(),
                                               levels);
             RFF_ASSERT(data.mapperSize > up.iteration);
             data.interpretMapper(up.iteration) = {up.flattenTableIndex, levels};
@@ -484,7 +484,7 @@ namespace merutilm::rff2 {
 #ifndef NDEBUG
             const size_t compIndex =
                     SRPCUtils::compress(data.info.pulledMPACompressor, cp.cursor->currentOriginalIndex());
-            RFF_ASSERT(buffer.flattenIndexMapper.sizeUsed > compIndex);
+            RFF_ASSERT(pool.flattenIndexMapper.sizeUsed > compIndex);
 #endif
             data.interpretMapper(cp.cursor->currentRefIndex()) = {.mapped = cp.flattenTableIndex,
                                                                   .generatedLevels = levels};

@@ -16,12 +16,12 @@ namespace merutilm::rff2 {
         dex period;
         double logMaxIteration;
         std::vector<double> logIterations;
-        uint16_t width;
-        uint16_t height;
+        uint32_t width;
+        uint32_t height;
         static const RFFDynamicMapBinary DEFAULT;
 
         explicit RFFDynamicMapBinary(double logZoom, dex period, double logMaxIteration, std::vector<double> logIterations,
-                            uint16_t width, uint16_t height);
+                            uint32_t width, uint32_t height);
 
         [[nodiscard]] static RFFDynamicMapBinary read(std::ifstream &in);
 

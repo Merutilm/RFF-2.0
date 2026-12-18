@@ -5,13 +5,12 @@
 #pragma once
 #include <cmath>
 
-#include "../algorithm/PeriodMat.hpp"
+#include "../algorithm/HNREPeriodMat.hpp"
 #include "../constants/FractalConstants.hpp"
 
 namespace merutilm::rff2::FrtDecimalizeIterationMethodUtil {
 
-
-    inline void getModularPeriods(std::vector<double> &result, const PeriodMat &periodMat, const double paletteLength) {
+    inline void getModularPeriods(std::vector<double> &result, const HNREPeriodMat &periodMat, const double paletteLength) {
         assert(paletteLength > 0);
         result.clear();
         for (size_t i = 0; i < periodMat.levels(); ++i) {

@@ -16,8 +16,8 @@ namespace merutilm::rff2 {
             RFFDynamicMapBinary(0, dex(0), 0, std::vector<double>(), 0, 0);
 
     RFFDynamicMapBinary::RFFDynamicMapBinary(const double logZoom, const dex period, const double logMaxIteration,
-                                             std::vector<double> logIterations, const uint16_t width,
-                                             const uint16_t height) :
+                                             std::vector<double> logIterations, const uint32_t width,
+                                             const uint32_t height) :
         RFFMapBinary(logZoom), period(period), logMaxIteration(logMaxIteration),
         logIterations(std::move(logIterations)), width(width), height(height) {
         static_assert(RFFBinaryRequirements<RFFDynamicMapBinary>);
@@ -28,8 +28,9 @@ namespace merutilm::rff2 {
 
         uint32_t wh = 0;
         const uint32_t version = readVersion(in, reinterpret_cast<std::byte *>(&wh));
-        uint16_t w;
-        uint16_t h;
+
+        uint32_t w;
+        uint32_t h;
         double lz;
         if (version == 0) {
             w = static_cast<uint16_t>(wh & 0xffffU);
@@ -37,6 +38,14 @@ namespace merutilm::rff2 {
             float z;
             IOUtilities::readAndDecode(in, &z);
             lz = z;
+        } else if (version <= 8){
+            uint16_t w16;
+            uint16_t h16;
+            IOUtilities::readAndDecode(in, &w16);
+            IOUtilities::readAndDecode(in, &h16);
+            IOUtilities::readAndDecode(in, &lz);
+            w = w16;
+            h = h16;
         } else {
             IOUtilities::readAndDecode(in, &w);
             IOUtilities::readAndDecode(in, &h);

@@ -46,7 +46,7 @@ namespace merutilm::rff2 {
         // if empty: no HNRE, using full orbit calculation
         std::vector<HNREReferenceData<Num>> hnreList;
         std::vector<itt::ref> hnrePeriodRequests; //TODO period request array -> matrix
-        PeriodMat periodMat;
+        HNREPeriodMat periodMat;
 
         FnRefCalc fnRefCalc;
         Num refSyncRadius2 = Num(pow(10.0, -refSettings.sync.referenceSynchronizationRadiusPower * 2));
@@ -355,7 +355,7 @@ namespace merutilm::rff2 {
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     std::unique_ptr<ReferenceData<Num>> MB2ReferenceGenerator<Num, FnRefCalc>::extract() && {
         result = std::make_unique<ReferenceData<Num>>(generalSettings, refSettings, std::move(cOrig), dcMax,
-                                                      std::move(hnreList));
+                                                      std::move(hnreList), std::move(periodMat));
 
         return std::move(result);
     }
