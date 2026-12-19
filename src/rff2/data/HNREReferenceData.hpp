@@ -3,10 +3,13 @@
 //
 
 #pragma once
+#include <srpc-module/Data.hpp>
+
 #include "../algorithm/ReferenceCheckpoint.hpp"
 #include "../algorithm/ReferenceUtils.hpp"
-#include "../algorithm/srpc_module/SRPCData.hpp"
 #include "../calc/fixed_point_complex.hpp"
+#include "../calc/srpc_types.hpp"
+
 namespace merutilm::rff2 {
 
     template<Number Num>
@@ -41,18 +44,18 @@ namespace merutilm::rff2 {
 
     // HNRE (Hierarchical Nested Reference Estimation) Info
     template<Number Num>
-    struct HNREReferenceData : HNREDataBase, SRPCData<itt::ref, complex<Num>> {
+    struct HNREReferenceData : HNREDataBase, SRPC::Data<itt::ref, complex<Num>> {
 
         Num dcMaxAdjusted;
 
         HNREReferenceData() = default;
 
-        explicit HNREReferenceData(SRPCData<itt::ref, complex<Num>> &&data, fixed_point_complex &z,
+        explicit HNREReferenceData(SRPC::Data<itt::ref, complex<Num>> &&data, fixed_point_complex &z,
                                    fixed_point_complex &c, fixed_point_complex &fzgAn, const complex<dex> &fpgBn, const double logW4Norm, const int64_t exp10,
                                    std::array<fixed_point_decimal, fixed_point_util::TEMPS_COUNT> &temps,
                                    std::vector<itt::ref> &&generatedPeriods, const dex prevMergedPeriod, const dex mergedPeriod,
                                    const Num dcMaxAdjusted, std::vector<ReferenceCheckpoint> &&checkpoints) :
-            HNREDataBase(std::move(generatedPeriods), prevMergedPeriod, mergedPeriod, logW4Norm, std::move(checkpoints)), SRPCData<itt::ref, complex<Num>>(std::move(data)), dcMaxAdjusted(dcMaxAdjusted) {
+            HNREDataBase(std::move(generatedPeriods), prevMergedPeriod, mergedPeriod, logW4Norm, std::move(checkpoints)), SRPC::Data<itt::ref, complex<Num>>(std::move(data)), dcMaxAdjusted(dcMaxAdjusted) {
             inputC = c;
             mbNucleusOff.set_exp10(exp10);
             mbNucleus.set_exp10(exp10);
@@ -78,10 +81,10 @@ namespace merutilm::rff2 {
         }
 
         [[nodiscard]] const std::vector<complex<Num>> &getCompressedArray() const {
-            return SRPCData<itt::ref, complex<Num>>::compressedArray;
+            return SRPC::Data<itt::ref, complex<Num>>::compressedArray;
         }
         [[nodiscard]] const ReferenceCompressor &getCompressor() const {
-            return SRPCData<itt::ref, complex<Num>>::compressor;
+            return SRPC::Data<itt::ref, complex<Num>>::compressor;
         }
 
         [[nodiscard]] HNREReferenceView<Num> makeReferenceView() const;

@@ -13,7 +13,7 @@
 #include "ComplexApproximator.hpp"
 #include "RFFResult.hpp"
 #include "ReferenceCheckpoint.hpp"
-#include "srpc_module/SRPCProcessor.hpp"
+#include <srpc-module/Processor.hpp>
 
 namespace merutilm::rff2 {
 
@@ -298,7 +298,7 @@ namespace merutilm::rff2 {
 
         const double compressionThreshold = compressionThresholdPower <= 0 ? 0 : pow(10, -compressionThresholdPower);
 
-        SRPCProcessor<itt::ref, complex<Num>, ComplexApproximator<Num>> processor(
+        SRPC::Processor<itt::ref, complex<Num>, ComplexApproximator<Num>> processor(
                 minCompressSize, initialCapacity, ComplexApproximator<Num>(compressionThreshold));
         processor.put(complex<Num>::ZERO);
 

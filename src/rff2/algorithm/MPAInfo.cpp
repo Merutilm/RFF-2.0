@@ -7,7 +7,7 @@
 
 #include "../util/ArrayUtils.hpp"
 #include "MPAIndexMapperUtils.hpp"
-#include "srpc_module/SRPCUnit.hpp"
+#include <srpc-module/Unit.hpp>
 
 
 namespace merutilm::rff2 {

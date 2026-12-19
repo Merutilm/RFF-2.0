@@ -3,10 +3,13 @@
 //
 #pragma once
 #include <concepts>
-template<typename T>
-   concept Number = std::totally_ordered<T> && std::is_trivially_copyable_v<T> && requires(T a, T b) {
-    { a + b } -> std::same_as<T>;
-    { a - b } -> std::same_as<T>;
-    { a * b } -> std::same_as<T>;
-    { a / b } -> std::same_as<T>;
-   };
+
+namespace merutilm::rff2 {
+    template<typename T>
+      concept Number = std::totally_ordered<T> && std::is_trivially_copyable_v<T> && requires(T a, T b) {
+        { a + b } -> std::same_as<T>;
+        { a - b } -> std::same_as<T>;
+        { a * b } -> std::same_as<T>;
+        { a / b } -> std::same_as<T>;
+      };
+}

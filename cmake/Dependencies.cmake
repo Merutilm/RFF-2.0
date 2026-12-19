@@ -26,6 +26,8 @@ target_include_directories(RFF PRIVATE
         ${CMAKE_SOURCE_DIR}/include
         # vulkan-helper include dirs
         ${CMAKE_SOURCE_DIR}/extern/vulkan-helper/include
+        # srpc-module include dirs
+        ${CMAKE_SOURCE_DIR}/extern/srpc-module/include
 )
 if (WIN32)
     target_link_libraries(

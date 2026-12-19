@@ -5,7 +5,7 @@
 #pragma once
 #include <cstdint>
 
-#include "srpc_module/SRPCUtils.hpp"
+#include <srpc-module/Utils.hpp>
 #include "../calc/iteration_types.hpp"
 #include "../data/MPAData.hpp"
 #include "MPAIndexMapperUtils.hpp"
@@ -53,7 +53,7 @@ namespace merutilm::rff2::MPAUtils {
         if (pulled == UINT64_MAX) {
             return MPAIndexMapper{.mapped = UINT64_MAX, .generatedLevels = 0};
         }
-        return cGetFlattenIndexMapperFromCompressedPulledIndex(data, SRPCUtils::compress(data.info.pulledMPACompressor, pulled));
+        return cGetFlattenIndexMapperFromCompressedPulledIndex(data, SRPC::Utils::compress(data.info.pulledMPACompressor, pulled));
     }
 
     template<Number Num>

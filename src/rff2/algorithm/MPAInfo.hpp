@@ -7,7 +7,7 @@
 
 #include "../calc/iteration_types.hpp"
 #include "../settings/FrtMPASettings.h"
-#include "srpc_module/SRPCUnit.hpp"
+#include "../calc/srpc_types.hpp"
 
 
 namespace merutilm::rff2 {

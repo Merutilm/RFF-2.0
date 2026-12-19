@@ -7,19 +7,19 @@
 #include "../calc/iteration_types.hpp"
 #include "../data/HNREReferenceData.hpp"
 #include "MPAUtils.hpp"
-#include "srpc_module/SRPCDataView.hpp"
+#include <srpc-module/DataView.hpp>
 
 namespace merutilm::rff2 {
 
     template<Number Num>
-    class HNREReferenceView : public SRPCDataView<itt::ref, complex<Num>> {
+    class HNREReferenceView : public SRPC::DataView<itt::ref, complex<Num>> {
     public:
-        using SRPCDataView<itt::ref, complex<Num>>::SRPCDataView;
+        using SRPC::DataView<itt::ref, complex<Num>>::DataView;
 
 
         void endpoint() {
-            using View = SRPCDataView<itt::ref, complex<Num>>;
-            using Cursor = SRPCCursor<itt::ref>;
+            using View = SRPC::DataView<itt::ref, complex<Num>>;
+            using Cursor = SRPC::Cursor<itt::ref>;
 
             Cursor::originalIndex = View::data.uncompressedSize - MPAUtils::PERTURBATION_REQ;
             Cursor::refIndex = View::data.compressedArray.size() - MPAUtils::PERTURBATION_REQ;
@@ -39,7 +39,7 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     HNREReferenceView<Num> HNREReferenceData<Num>::makeReferenceView() const {
-        return HNREReferenceView<Num>(static_cast<const SRPCData<itt::ref, complex<Num>> &>(*this));
+        return HNREReferenceView<Num>(static_cast<const SRPC::Data<itt::ref, complex<Num>> &>(*this));
     }
 
 } // namespace merutilm::rff2

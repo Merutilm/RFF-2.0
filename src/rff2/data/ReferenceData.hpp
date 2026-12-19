@@ -4,8 +4,6 @@
 
 #pragma once
 #include "../algorithm/HNREPeriodMat.hpp"
-#include "../algorithm/ReferenceCheckpoint.hpp"
-#include "../algorithm/srpc_module/SRPCDataView.hpp"
 #include "../calc/iteration_types.hpp"
 #include "../settings/FrtGeneralSettings.hpp"
 #include "../settings/FrtReferenceSettings.hpp"

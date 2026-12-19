@@ -8,12 +8,12 @@
 #include "HNREReferenceView.hpp"
 #include "MPAUtils.hpp"
 #include "PA.h"
-#include "srpc_module/SRPCCursor.hpp"
+#include <srpc-module/Cursor.hpp>
 namespace merutilm::rff2 {
 
 
     template<Number Num>
-    class HNREMPAView : public SRPCCursor<itt::ref> {
+    class HNREMPAView : public SRPC::Cursor<itt::ref> {
         const HNREMPAData<Num> &data;
         size_t nextExpectedRefIteration = 0;
         size_t pulledTableSize;
@@ -25,7 +25,7 @@ namespace merutilm::rff2 {
         explicit HNREMPAView(const HNREMPAData<Num> &data);
 
         void reset() {
-            SRPCCursor::reset();
+            Cursor::reset();
             nextExpectedRefIteration = 1;
 
             if (!compressor.empty()){
@@ -56,7 +56,7 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     HNREMPAView<Num>::HNREMPAView(const HNREMPAData<Num> &data) :
-        SRPCCursor(data.info.pulledMPACompressor), data(data) {
+        Cursor(data.info.pulledMPACompressor), data(data) {
         pulledTableSize =
                 MPAIndexMapperUtils::iterationToPulledTableIndex(data.info, data.info.tablePeriods.back() + 1);
         if (!compressor.empty()) {
@@ -135,7 +135,7 @@ namespace merutilm::rff2 {
                 MPAIndexMapperUtils::iterationToPulledTableIndexMapper(data.info, refIteration);
 
         assert(mapped == originalIndex);
-        const auto compressed = SRPCUtils::compress(data.info.pulledMPACompressor, originalIndex);
+        const auto compressed = SRPC::Utils::compress(data.info.pulledMPACompressor, originalIndex);
         assert(compressed == refIndex);
 #endif
         const MPAIndexMapper mapper = MPAUtils::cGetFlattenIndexMapperFromCompressedPulledIndex(data, refIndex);
@@ -190,7 +190,7 @@ namespace merutilm::rff2 {
         nextExpectedRefIteration += data.info.tablePeriods[0];
         itCount[0] = data.info.tablePeriods[0]; // next pulled mpa sequence
         measureLevelCount(0);
-        next(); // SRPCCursor::originalIndex is equal to pulledTableIndex
+        next(); // SRPC::Cursor::originalIndex is equal to pulledTableIndex
     }
 
 

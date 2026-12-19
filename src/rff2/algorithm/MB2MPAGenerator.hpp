@@ -21,8 +21,8 @@
 #include "MPAInfo.hpp"
 #include "PAGenerator.h"
 #include "RFFResult.hpp"
-#include "srpc_module/SRPCUnit.hpp"
-#include "srpc_module/SRPCUtils.hpp"
+#include <srpc-module/Unit.hpp>
+#include <srpc-module/Utils.hpp>
 
 namespace merutilm::rff2 {
 
@@ -46,14 +46,14 @@ namespace merutilm::rff2 {
         std::vector<itt::ref> itCount;
         std::vector<itt::ref> itCountLim;
         std::vector<itt::ref> itPAStartPTI;
-        std::vector<SRPCCursor<itt::ref>> itCursor;
+        std::vector<SRPC::Cursor<itt::ref>> itCursor;
         std::vector<PAGenerator<Num>> currentPA;
         std::vector<uint64_t> currentPASkips;
         size_t unitIndex = 0;
         std::vector<bool> generationAvailable;
         size_t flattenTableIndex = 0;
         itt::ref iteration = 0;
-        std::optional<SRPCCursor<itt::ref>> cursor;
+        std::optional<SRPC::Cursor<itt::ref>> cursor;
     };
 
 
@@ -184,7 +184,7 @@ namespace merutilm::rff2 {
         } else {
             const auto pulledTableIndex =
                     MPAIndexMapperUtils::iterationToPulledTableIndex(data.info, longestPeriod + 1);
-            const auto compressedIndex = SRPCUtils::compress(data.info.pulledMPACompressor, pulledTableIndex);
+            const auto compressedIndex = SRPC::Utils::compress(data.info.pulledMPACompressor, pulledTableIndex);
             mapperLen = compressedIndex;
 
             for (const auto &compressor: data.info.pulledMPACompressor) {
@@ -483,7 +483,7 @@ namespace merutilm::rff2 {
         if (levels > 0) {
 #ifndef NDEBUG
             const size_t compIndex =
-                    SRPCUtils::compress(data.info.pulledMPACompressor, cp.cursor->currentOriginalIndex());
+                    SRPC::Utils::compress(data.info.pulledMPACompressor, cp.cursor->currentOriginalIndex());
             RFF_ASSERT(pool.flattenIndexMapper.sizeUsed > compIndex);
 #endif
             data.interpretMapper(cp.cursor->currentRefIndex()) = {.mapped = cp.flattenTableIndex,
@@ -526,7 +526,7 @@ namespace merutilm::rff2 {
         cp.itCount.resize(levels, 0);
         cp.itCountLim = tablePeriods;
         cp.itPAStartPTI.resize(levels, 0);
-        cp.itCursor = std::vector(levels, SRPCCursor<itt::ref>(data.info.pulledMPACompressor));
+        cp.itCursor = std::vector(levels, SRPC::Cursor<itt::ref>(data.info.pulledMPACompressor));
 
         cp.generationAvailable.resize(levels, true);
 

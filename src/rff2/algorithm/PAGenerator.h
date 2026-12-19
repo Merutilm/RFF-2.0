@@ -17,7 +17,7 @@ namespace merutilm::rff2 {
         itt::ref skip = 0;
         const float epsilon;
 
-        SRPCDataView<itt::ref, complex<Num>> view;
+        SRPC::DataView<itt::ref, complex<Num>> view;
         const Num dcMax;
         complex<Num> an = complex<Num>::ONE;
         complex<Num> bn = complex<Num>::ZERO;
