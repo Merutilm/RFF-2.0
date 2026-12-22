@@ -29,6 +29,7 @@ it is very fast.
 - This program uses `HNRE(Hierarchical Nested Reference Estimation)` which I developed.
 Drawing inspiration from the Nested Minibrot calculation in the `Lavaurs` algorithm. 
 However, the approach is entirely different and can be generalized.
+See [HNRE-General](#hnre-general) for the generalized version.
 
 - You can specify a compressor to render even extremely long period using less memory. \
 Of course, the approximation table can also be compressed using this algorithm, and jumps a <u>**HUGE**</u> process! \
@@ -39,11 +40,48 @@ This will be <u>**SIGNIFICANTLY**</u> faster because it <u>**SUPERJUMPS**</u> pr
 
 - Save amazing images using shaders!
 
+### HNRE-General
+`HNRE` captures the period of a Minibrot and uses it as a single step of the next level.
+
+- `HNRE-Special` only goes up the levels, so every period must be a multiple of the captured period.
+- `HNRE-General` can also go down, so it can express **any** period, including prime numbers.
+
+#### Period Matrix
+Each period is a polynomial of the lower periods. The coefficients form a lower triangular matrix:
+```text
+P_0 = m_00
+P_i = m_i0 + m_i1 * P_0 + m_i2 * P_1 + ... + m_ii * P_(i-1)
+```
+If only the diagonal is non-zero, it is the same as `HNRE-Special`.
+
+For example, when `17024` is captured, the period `393072 = 1520 + 23 * 17024` becomes the row `[1520, 23]`.
+The reference of this period needs only `18,566` steps instead of `393,072`.
+
+#### Push and Pop
+Before each step of an upper level, the program checks whether something important exists inside the step.
+If one of them is detected, it pops to the lower level. When the step is safe again, it pushes back to the upper level.
+
+1. **Periodic point interference** : a periodic point exists inside the step.
+2. **FPG escape** : the period ends inside the step.
+
+#### Usage
+These options are in `HNRE` in `Fractal` menu.
+
+1. Find a Minibrot with `Locate Minibrot`, and press `Capture Period`. \
+The period must be at least `1000`, and at least `1000` times longer than the previous captured period.
+2. Keep zooming **inside the area of the captured Minibrot**. The matrix is generated automatically.
+3. `HNRE Interference Tolerance Power` is the strictness of the interference check. `2` means `1e-2`, and it is the default value. \
+`0` disables the check, which means `HNRE-Special`.
+
+- Set the tolerance **before** zooming. If you change it at a deep location, the location will be shifted.
+- Location files of older versions which contain captured periods are opened with `0`, because they were located with `HNRE-Special`.
+- `HNRE` is an approximation and still experimental. It does not support the Compute Shader.
+
 ## Get Started
 
 - It's very simple. Just go into the `releases`, 
 download the zip,
-unzip it and run installer.
+unzip it and run it.
 
 - Or you can build manually.
 
@@ -193,7 +231,7 @@ the extension of `info` file is `.rfsm`.
 - More features will be added soon.
 
 ## Uses of AI
-- The installer and some shaders have been rewritten based on `AI-generated code`. 
+- The code and some shaders have been rewritten based on `AI-generated code`. 
 This accounts for approximately `11.2%` of the total source code.
 
 - `GPT-6 Luna` was used to generate `math.glsl` to calculating log and exp.
@@ -206,6 +244,11 @@ This accounts for approximately `11.2%` of the total source code.
 
 - `Claude Opus 5.6` was used to implement the `Modular Iteration` pipeline, based on my `HNRE` period matrix. 
 It connects the renderer, shaders, map files and video, to get accurate colors at extremely high iterations.
+
+- `Claude Opus 5.6` was used to implement `HNRE-General`, based on my theory and design.
+The period matrix, push/pop of the levels, and the conditions that detect interference and FPG escape are my own work.
+The AI wrote the code and filled in the parts that my design had left open, such as the exact rule for returning to the upper level
+and the extension of `Locate Minibrot`.
 
 ## Known Issues & Problems
 - The program was compiled with -ffast-math, so sometimes results incorrect image at some location.
