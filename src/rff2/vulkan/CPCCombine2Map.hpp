@@ -26,6 +26,9 @@ namespace merutilm::rff2 {
         static constexpr uint32_t SET_OUTPUT_ITERATION = 5;
         static constexpr uint32_t SET_STRIPE = 6;
 
+        // host-visible, empty if the modular iteration is not used
+        std::array<vkh::BufferContext, 2> modularBuffers = {};
+
         explicit CPCCombine2Map(vkh::Engine &engine, vkh::WindowContext &wc)
             : ComputePipelineConfigurator(engine, wc, "vk_combine_2map.comp") {
         }
@@ -57,15 +60,12 @@ namespace merutilm::rff2 {
 
         void set2MapSize(const VkExtent2D &extent, bool useModular);
 
-    private:
-        // host-visible, empty if the modular iteration is not used
-        std::array<vkh::BufferContext, 2> modularBuffers = {};
-
-        void destroyModularBuffers();
-
     protected:
         void configurePushConstant(vkh::PipelineLayoutManager &pipelineLayoutManager) override;
 
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+
+    private:
+        void destroyModularBuffers();
     };
 }

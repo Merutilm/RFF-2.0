@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-06-08.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #include "FnVideo.hpp"
@@ -137,7 +138,9 @@ namespace merutilm::rff2 {
 
                         RFFBinary::exportFile(
                                 RFFLocationBinary(settings.fractal.general.logZoom, center.real.to_string(),
-                                                  center.imag.to_string(), settings.fractal.perturbation.logMaxIteration, settings.fractal.hnre.hnrePeriodRequests),
+                                                  center.imag.to_string(), settings.fractal.perturbation.logMaxIteration,
+                                                  settings.fractal.hnre.hnrePeriodRequests,
+                                                  settings.fractal.hnre.hnreInterferenceTolerancePower),
                                 IOUtilities::generateFilename(dir, Constants::File::EXT_LOCATION, nullptr).string());
                         logZoom -= increment;
                         nextFrame = true;

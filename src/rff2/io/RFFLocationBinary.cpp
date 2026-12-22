@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-06-25.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #include "RFFLocationBinary.hpp"
@@ -9,14 +10,18 @@
 #include "../app/IOUtilities.h"
 #include "../calc/rff_math.hpp"
 #include "../constants/FileConstants.hpp"
+#include "../constants/FractalConstants.hpp"
 
 namespace merutilm::rff2 {
-    inline const RFFLocationBinary RFFLocationBinary::DEFAULT = RFFLocationBinary(0, "", "", 0, {});
+    inline const RFFLocationBinary RFFLocationBinary::DEFAULT = RFFLocationBinary(
+            0, "", "", 0, {}, Constants::Fractal::HNRE_INTERFERENCE_TOLERANCE_POWER);
 
     RFFLocationBinary::RFFLocationBinary(const double logZoom, std::string real, std::string imag,
-                                         const double logMaxIteration, std::vector<uint64_t> hnrePeriodRequests) :
+                                         const double logMaxIteration, HNREPeriodMat hnrePeriodRequests,
+                                         const uint8_t hnreInterferenceTolerancePower) :
         logZoom(logZoom), real(std::move(real)), imag(std::move(imag)), logMaxIteration(logMaxIteration),
-        hnrePeriodRequests(std::move(hnrePeriodRequests)) {
+        hnrePeriodRequests(std::move(hnrePeriodRequests)),
+        hnreInterferenceTolerancePower(hnreInterferenceTolerancePower) {
         static_assert(RFFBinaryRequirements<RFFLocationBinary>);
     }
 
@@ -60,24 +65,44 @@ namespace merutilm::rff2 {
         std::string r = re.data();
         std::string i = im.data();
 
-        std::vector<uint64_t> hnrePeriodRequests;
-        if (version >= 6) {
+        HNREPeriodMat hnrePeriodRequests;
+        uint8_t hnreInterferenceTolerancePower = Constants::Fractal::HNRE_INTERFERENCE_TOLERANCE_POWER;
+        if (version >= 11) {
             IOUtilities::readAndDecode(in, &len);
-            hnrePeriodRequests.resize(len);
+            std::vector<itt::ref> raw(HNREPeriodMat::offset(len));
+            IOUtilities::readAndDecode(in, &raw);
+            IOUtilities::readAndDecode(in, &hnreInterferenceTolerancePower);
+            hnrePeriodRequests = HNREPeriodMat(std::move(raw), len);
+        } else if (version >= 6) {
+            IOUtilities::readAndDecode(in, &len);
+            std::vector<itt::ref> periods(len);
 
             if (version < 7) {
                 std::vector<itt::uint128_t> temp(len);
                 IOUtilities::readAndDecode(in, &temp);
                 for (uint64_t j = 0; j < len; ++j) {
-                    hnrePeriodRequests[j] = static_cast<uint64_t>(temp[j]);
+                    periods[j] = static_cast<itt::ref>(temp[j]);
                 }
             }else {
-                IOUtilities::readAndDecode(in, &hnrePeriodRequests);
+                IOUtilities::readAndDecode(in, &periods);
             }
+
+            for (const itt::ref period: periods) {
+                const size_t level = hnrePeriodRequests.appendNew();
+                hnrePeriodRequests.getLevelPeriod(level).back() = period;
+            }
+            // the location is valid only if the level never goes down
+            if (len > 0)
+                hnreInterferenceTolerancePower = 0;
         }
 
+        if (!hnrePeriodRequests.isNormalized()) {
+            vkh::logger::log_err("Failed to load location! reason: invalid period matrix");
+            return DEFAULT;
+        }
 
-        return RFFLocationBinary{lz, std::move(r), std::move(i), logMax, std::move(hnrePeriodRequests)};
+        return RFFLocationBinary{lz, std::move(r), std::move(i), logMax, std::move(hnrePeriodRequests),
+                                 hnreInterferenceTolerancePower};
     }
 
 
@@ -96,9 +121,10 @@ namespace merutilm::rff2 {
         len = imag.length();
         IOUtilities::encodeAndWrite(out, len);
         IOUtilities::encodeAndWrite(out, imag.data(), imag.length());
-        len = hnrePeriodRequests.size();
+        len = hnrePeriodRequests.levels();
         IOUtilities::encodeAndWrite(out, len);
-        IOUtilities::encodeAndWrite(out, hnrePeriodRequests);
+        IOUtilities::encodeAndWrite(out, hnrePeriodRequests.getRaw());
+        IOUtilities::encodeAndWrite(out, hnreInterferenceTolerancePower);
     }
 
 

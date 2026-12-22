@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2026-04-25.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -17,8 +18,8 @@ namespace merutilm::rff2 {
         explicit spin_thread_pool() = default;
         ~spin_thread_pool() = default;
         spin_thread_pool(spin_thread_pool const&) = delete;
-        spin_thread_pool(spin_thread_pool&&) = delete;
         spin_thread_pool& operator=(spin_thread_pool const&) = delete;
+        spin_thread_pool(spin_thread_pool&&) = delete;
         spin_thread_pool& operator=(spin_thread_pool&&) = delete;
 
         template<typename F> requires std::is_invocable_r_v<void, F, Args...>

@@ -1,18 +1,21 @@
 //
 // Created by Merutilm on 11/8/26.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
 #include "../app/FnListeners.hpp"
 #include "../calc/templates.hpp"
 #include "../constants/FractalConstants.hpp"
-#include "../data/HNREReferenceData.hpp"
+#include "../data/ReferenceData.hpp"
 #include "../parallel/ParallelRenderState.h"
 #include "../settings/FrtGeneralSettings.hpp"
+#include "../settings/FrtHNRESettings.hpp"
 #include "../settings/FrtReferenceSettings.hpp"
 #include "ComplexApproximator.hpp"
 #include "RFFResult.hpp"
 #include "ReferenceCheckpoint.hpp"
+#include <optional>
 #include <srpc-module/Processor.hpp>
 
 namespace merutilm::rff2 {
@@ -43,10 +46,13 @@ namespace merutilm::rff2 {
         const size_t highestHNRERefInitialCapacity;
         const dex dcMax;
 
-        // if empty: no HNRE, using full orbit calculation
+        // if the requests are empty: no HNRE, using full orbit calculation
         std::vector<HNREReferenceData<Num>> hnreList;
-        std::vector<itt::ref> hnrePeriodRequests; //TODO period request array -> matrix
+        std::vector<HNRERowData> hnreRows;
+        HNREPeriodMat hnrePeriodRequests;
         HNREPeriodMat periodMat;
+        const dex interferenceTolerance;
+        const bool levelCanGoDown;
 
         FnRefCalc fnRefCalc;
         Num refSyncRadius2 = Num(pow(10.0, -refSettings.sync.referenceSynchronizationRadiusPower * 2));
@@ -71,17 +77,23 @@ namespace merutilm::rff2 {
 
         complex<Num> fzgAnPartition = complex<Num>::ONE;
         dex dcMaxAdjusted = dcMax;
+        int32_t prevExp2div64 = 0;
+        SpecialCenterType specialCenterType = SpecialCenterType::NONE;
+        std::optional<SRPC::Processor<itt::ref, complex<Num>, ComplexApproximator<Num>>> processor;
+        Num minZRadius = Num(1);
 
-        dex periodicPointInterferenceRadius = dex::ONE;
-        dex fpgSkipDetectRadius = dex::ONE;
+        // current level, index of the current row is same as hnreRows.size()
+        size_t level = 0;
+        bool rowStarted = false;
+        Num levelUpRadius2 = Num(0); // z is close enough to the origin to use the higher level if |z|^2 is smaller than this
+        std::vector<itt::ref> rowPeriod;
+        std::vector<itt::ref> fpgSkipTarget; // if empty: the level has never gone down because of the FPG
+        dex segmentStartIteration = dex::ZERO;
+        complex<dex> dcScale = complex<dex>::ONE; // product of the transforms from the current level to the row
 
-        void resetPartitionAn() { fzgAnPartition = complex<Num>::ONE; }
-
-        void tryOverwriteApproximatedDerivatives() {
-            if (!hnrePeriodRequests.empty())
-                return;
-            fzgAnArb = fixed_point_complex(fzgAn.re, fzgAn.im, exp10);
-        }
+        complex<dex> fzgAnDerivative;
+        dex maxAnDivZ = dex::ZERO;
+        dex maxFpgRatio = dex::ZERO;
 
         Num radius2;
         std::vector<itt::ref> periodArray = std::vector<itt::ref>();
@@ -93,7 +105,7 @@ namespace merutilm::rff2 {
         explicit MB2ReferenceGenerator(const ParallelRenderState &state, const FrtGeneralSettings &generalSettings,
                                        const FrtReferenceSettings &refSettings, int32_t exp10,
                                        size_t highestHNRERefInitialCapacity, dex dcMax,
-                                       std::vector<itt::ref> requestedHNREPeriods, FnRefCalc &&fnRefCalc);
+                                       const FrtHNRESettings &hnreSettings, FnRefCalc &&fnRefCalc);
 
 
         RFFResult generate();
@@ -101,34 +113,96 @@ namespace merutilm::rff2 {
         std::unique_ptr<ReferenceData<Num>> extract() &&;
 
     private:
-        [[nodiscard]] RFFResult hnreGenerate(dex periodMultiplier, size_t initialCapacity, itt::ref periodLimit,
-                                             dex &mergedPeriod);
+        [[nodiscard]] RFFResult generateRow(std::span<const itt::ref> request, size_t initialCapacity);
+
+        [[nodiscard]] RFFResult processRow(std::span<const itt::ref> request, size_t initialCapacity,
+                                           bool detectFpgSkip);
+
+        void initRow();
+
+        void finishRow();
+
+        void openSegment(size_t initialCapacity);
+
+        void closeSegment();
+
+        [[nodiscard]] bool prepareStep(std::span<const itt::ref> request, bool detectFpgSkip);
+
+        void resolveLevel(std::span<const itt::ref> request, bool detectFpgSkip);
+
+        [[nodiscard]] bool canStep(size_t targetLevel, std::span<const itt::ref> request, bool detectFpgSkip);
+
+        void recordFpgSkip(size_t targetLevel);
+
+        void levelDown();
+
+        void levelUp();
+
+        void loadLevel();
+
+        void countStep();
+
+        [[nodiscard]] dex stepPeriod() const { return level == 0 ? dex::ONE : hnreRows[level - 1].mergedPeriod; }
+
+        [[nodiscard]] const fixed_point_complex &levelCenter() const {
+            return level == hnreRows.size() ? cTrans : hnreRows[level].inputC;
+        }
+
+        [[nodiscard]] dex levelDcMax() const {
+            return level == hnreRows.size() ? dcMaxAdjusted : hnreRows[level].dcMaxAdjusted;
+        }
+
+        [[nodiscard]] bool isEscaped() const {
+            // z of the higher levels returns to the lower level instead of escaping
+            return radius2 >= Num(generalSettings.bailout * generalSettings.bailout) &&
+                   (level == 0 || interferenceTolerance.is_zero());
+        }
 
         void resetAnBn();
 
-        bool tryUpdateDerivatives(itt::ref periodLimit);
+        bool tryUpdateDerivatives(bool detectFpg);
+
+        void updateRowProperties(const complex<dex> &fzgAnDivZ, dex fpgRadius);
 
         void syncReference();
 
-        void updatePrecision(int32_t &prevExp2div64);
+        [[nodiscard]] int32_t calcCurrentExp10() const {
+            return std::min(-1, exp10 + static_cast<int>(rff_math::log10_approx(fzgAn.max())));
+        }
 
-        void tryAppendPeriodCandidate(Num &minZRadius, Num radius2);
+        void setPrecision(int32_t currentExp10);
+
+        void updatePrecision();
+
+        void tryAppendPeriodCandidate();
 
         SpecialCenterType resolveSpecialCenterType() const;
 
         void applyFormula();
 
-        void stepOnceOptimal(int32_t &prevExp2div64, SpecialCenterType specialCenterType);
+        void stepOnceOptimal();
+
+        void resetPartitionAn() { fzgAnPartition = complex<Num>::ONE; }
+
+        void tryOverwriteApproximatedDerivatives() {
+            if (hnrePeriodRequests.levels() > 0)
+                return;
+            fzgAnArb = fixed_point_complex(fzgAn.re, fzgAn.im, exp10);
+        }
     };
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     MB2ReferenceGenerator<Num, FnRefCalc>::MB2ReferenceGenerator(
             const ParallelRenderState &state, const FrtGeneralSettings &generalSettings,
             const FrtReferenceSettings &refSettings, const int32_t exp10, const size_t highestHNRERefInitialCapacity,
-            const dex dcMax, std::vector<itt::ref> requestedHNREPeriods, FnRefCalc &&fnRefCalc) :
+            const dex dcMax, const FrtHNRESettings &hnreSettings, FnRefCalc &&fnRefCalc) :
         state(state), generalSettings(generalSettings), refSettings(refSettings), exp10(exp10),
         highestHNRERefInitialCapacity(highestHNRERefInitialCapacity), dcMax(dcMax),
-        hnrePeriodRequests(std::move(requestedHNREPeriods)), fnRefCalc(std::move(fnRefCalc)) {
-    }
+        hnrePeriodRequests(hnreSettings.hnrePeriodRequests),
+        interferenceTolerance(hnreSettings.hnreInterferenceTolerancePower == 0
+                                      ? dex::ZERO
+                                      : rff_math::exp10(-static_cast<double>(hnreSettings.hnreInterferenceTolerancePower))),
+        levelCanGoDown(!interferenceTolerance.is_zero() || !hnrePeriodRequests.isDiagonal()),
+        fnRefCalc(std::move(fnRefCalc)) {}
 
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
@@ -150,25 +224,30 @@ namespace merutilm::rff2 {
         }
     }
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
-    void MB2ReferenceGenerator<Num, FnRefCalc>::updatePrecision(int32_t &prevExp2div64) {
-        const int32_t currentExp10 = std::min(-1, exp10 + static_cast<int>(rff_math::log10_approx(fzgAn.max())));
+    void MB2ReferenceGenerator<Num, FnRefCalc>::setPrecision(const int32_t currentExp10) {
+        z.set_exp10(currentExp10);
+        if (hnrePeriodRequests.levels() > 0) {
+            fzgAnArb.set_exp10(currentExp10);
+        }
+        for (auto &temp: temps) {
+            temp.set_exp10(currentExp10, false);
+        }
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::updatePrecision() {
+        const int32_t currentExp10 = calcCurrentExp10();
         const int32_t exp2div64 = fixed_point_decimal::exp10_to_exp2div64(currentExp10);
         if (prevExp2div64 != exp2div64) {
-            z.set_exp10(currentExp10);
-            c = cTrans;
+            setPrecision(currentExp10);
+            c = levelCenter();
             c.set_exp10(currentExp10);
-            if (!hnrePeriodRequests.empty()) {
-                fzgAnArb.set_exp10(currentExp10);
-            }
-            for (auto &temp: temps) {
-                temp.set_exp10(currentExp10, false);
-            }
             prevExp2div64 = exp2div64;
         }
     }
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
-    void MB2ReferenceGenerator<Num, FnRefCalc>::tryAppendPeriodCandidate(Num &minZRadius, Num radius2) {
+    void MB2ReferenceGenerator<Num, FnRefCalc>::tryAppendPeriodCandidate() {
         if (refIteration > 0 && minZRadius > radius2) {
             minZRadius = radius2;
             periodArray.push_back(refIteration);
@@ -192,14 +271,13 @@ namespace merutilm::rff2 {
         fixed_point_complex::add(z, z, c);
     }
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
-    void MB2ReferenceGenerator<Num, FnRefCalc>::stepOnceOptimal(int32_t &prevExp2div64,
-                                                                const SpecialCenterType specialCenterType) {
+    void MB2ReferenceGenerator<Num, FnRefCalc>::stepOnceOptimal() {
 
         switch (specialCenterType) {
             using enum SpecialCenterType;
             case NONE:
                 // single-threaded for this method
-                updatePrecision(prevExp2div64);
+                updatePrecision();
                 applyFormula();
                 syncReference();
                 break;
@@ -254,34 +332,77 @@ namespace merutilm::rff2 {
     RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::generate() {
         cOrig = refSettings.center.create_variant(exp10);
         cTrans = cOrig;
-        dex periodMultiplier = dex::ONE;
-        dex mergedPeriod = dex::ONE;
-        for (const itt::ref hnrePeriod: hnrePeriodRequests) {
-            if (RFFResult result;
-                (result = hnreGenerate(periodMultiplier, hnrePeriod, hnrePeriod, mergedPeriod)) != RFFResults::SUCCESS) {
+        for (size_t i = 0; i < hnrePeriodRequests.levels(); ++i) {
+            const std::span request = std::as_const(hnrePeriodRequests).getLevelPeriod(i);
+            if (const RFFResult result = generateRow(request, request.back()); result != RFFResults::SUCCESS)
                 return result;
-            }
-
-            periodMultiplier *= hnrePeriod;
-            if (hnreList.back().longestPeriod() < hnrePeriod)
+            if (HNREPeriodMat::isSmaller(rowPeriod, request))
                 return RFFResults::SUCCESS;
-
-            periodMultiplier.try_normalize();
-            mergedPeriod.try_normalize();
         }
-        return hnreGenerate(periodMultiplier, highestHNRERefInitialCapacity, 0, mergedPeriod);
+        return generateRow({}, highestHNRERefInitialCapacity);
     }
 
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::generateRow(const std::span<const itt::ref> request,
+                                                                 const size_t initialCapacity) {
+        const size_t firstSegment = hnreList.size();
+
+        if (const RFFResult result = processRow(request, initialCapacity, true); result != RFFResults::SUCCESS)
+            return result;
+
+        if (!isEscaped() && !fpgSkipTarget.empty() && !HNREPeriodMat::isSmaller(rowPeriod, fpgSkipTarget)) {
+            // The level went down earlier than necessary because the end of the period was unknown.
+            // The period is known now. Process it again so that the segments do not depend on the zoom.
+            const std::vector<itt::ref> period = rowPeriod;
+            hnreList.erase(hnreList.begin() + static_cast<int64_t>(firstSegment), hnreList.end());
+            if (const RFFResult result = processRow(period, initialCapacity, false); result != RFFResults::SUCCESS)
+                return result;
+        }
+
+        finishRow();
+        return RFFResults::SUCCESS;
+    }
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
-    RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::hnreGenerate(const dex periodMultiplier, size_t initialCapacity,
-                                                                  const itt::ref periodLimit, dex &mergedPeriod) {
+    RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::processRow(const std::span<const itt::ref> request,
+                                                                const size_t initialCapacity,
+                                                                const bool detectFpgSkip) {
         if (state.interruptRequested()) {
             return RFFResults::CANCELLED;
         }
+        initRow();
+
+        while (prepareStep(request, detectFpgSkip)) {
+            if (!processor)
+                openSegment(initialCapacity);
+
+            if (refIteration % Constants::Fractal::HOTPATH_INTERRUPT_CHECK_INTERVAL == 0 &&
+                state.interruptRequested()) {
+                return RFFResults::CANCELLED;
+            }
+
+            tryAppendPeriodCandidate();
+
+            if (refIteration % refSettings.partitionSize == 0) {
+                checkpoints.emplace_back(z, refIteration, static_cast<complex<dex>>(fzgAnPartition));
+                resetPartitionAn();
+                if (refIteration == 0 && rowStarted)
+                    fzgAnPartition = (z0 * Num(2)).try_normalized_value();
+            }
+            fnRefCalc(segmentStartIteration + stepPeriod() * dex(static_cast<double>(refIteration)));
+            stepOnceOptimal();
+            processor->put(z0);
+            ++refIteration;
+            countStep();
+        }
+        closeSegment();
+        return RFFResults::SUCCESS;
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::initRow() {
+        const size_t row = hnreRows.size();
         resetAnBn();
-        checkpoints = {};
-        checkpoints.reserve(generalSettings.threads + 1);
         fzgAnArb.one();
         z.zero();
         z.try_realloc_inc(-z.real.exp2div64 * 2 + 2);
@@ -289,74 +410,214 @@ namespace merutilm::rff2 {
         z0 = complex<Num>::ZERO;
         c0 = static_cast<complex<Num>>(c);
         w4 = complex<dex>::ZERO;
+        prevExp2div64 = 0;
+        specialCenterType = resolveSpecialCenterType();
 
-        auto bailoutSqr = Num(generalSettings.bailout * generalSettings.bailout);
+        level = row;
+        levelUpRadius2 = Num(0);
+        rowStarted = false;
+        rowPeriod.assign(row + 1, 0);
+        fpgSkipTarget.clear();
+        segmentStartIteration = dex::ZERO;
+        dcScale = complex<dex>::ONE;
 
+        fzgAnDerivative = complex<dex>::ZERO;
+        maxAnDivZ = dex::ZERO;
+        maxFpgRatio = dex::ZERO;
+    }
 
-        Num minZRadius = Num(1);
-        auto [minCompressSize, compressionThresholdPower] = refSettings.compression;
-
-        const double compressionThreshold = compressionThresholdPower <= 0 ? 0 : pow(10, -compressionThresholdPower);
-
-        SRPC::Processor<itt::ref, complex<Num>, ComplexApproximator<Num>> processor(
-                minCompressSize, initialCapacity, ComplexApproximator<Num>(compressionThreshold));
-        processor.put(complex<Num>::ZERO);
-
-
-        int32_t prevExp2div64 = 0;
-
-        const SpecialCenterType specialCenterType = resolveSpecialCenterType();
-
-
-        for (refIteration = 0; tryUpdateDerivatives(periodLimit) && z0.norm_sqr() < bailoutSqr; ++refIteration) {
-            if (refIteration % Constants::Fractal::HOTPATH_INTERRUPT_CHECK_INTERVAL == 0 &&
-                state.interruptRequested()) {
-                return RFFResults::CANCELLED;
-            }
-
-            tryAppendPeriodCandidate(minZRadius, radius2);
-
-            if (refIteration % refSettings.partitionSize == 0) {
-                checkpoints.emplace_back(z, refIteration, static_cast<complex<dex>>(fzgAnPartition));
-                resetPartitionAn();
-            }
-            fnRefCalc(periodMultiplier * refIteration);
-            stepOnceOptimal(prevExp2div64, specialCenterType);
-            processor.put(z0);
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::finishRow() {
+        const size_t row = hnreRows.size();
+        while (level < row) {
+            levelUp();
         }
-
-
-        periodArray.push_back(refIteration);
-        checkpoints.emplace_back(z, refIteration, static_cast<complex<dex>>(fzgAnPartition));
         tryOverwriteApproximatedDerivatives();
 
-        dex prevMergedPeriod = mergedPeriod;
-        mergedPeriod *= dex(refIteration);
+        size_t firstSegment = hnreList.size();
+        while (firstSegment > 0 && hnreList[firstSegment - 1].row == row) {
+            --firstSegment;
+        }
+
         const complex<dex> fzgAnDex = complex<Num>::safe_wrap(fzgAn);
         w4 = (w4 / (dex(2) * fzgAnDex * fzgAnDex)).try_normalized_value();
-        auto logW4Norm = rff_math::log10(w4.norm());
-        hnreList.emplace_back(std::move(processor).finish(), z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn), logW4Norm,
-                              exp10, temps, std::move(periodArray), prevMergedPeriod, mergedPeriod, static_cast<Num>(dcMaxAdjusted), std::move(checkpoints));
+        hnreRows.emplace_back(z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn), fzgAnDerivative,
+                              rff_math::log10(w4.norm()), dcMaxAdjusted, segmentStartIteration, maxAnDivZ, maxFpgRatio,
+                              firstSegment, hnreList.size() - firstSegment, exp10, temps);
+        periodMat.append(rowPeriod);
 
-        dcMaxAdjusted *= hnreList.back().dcTransform.norm();
+        dcMaxAdjusted *= hnreRows.back().dcTransform.norm();
         dcMaxAdjusted.try_normalize();
 
-        cTrans = hnreList.back().nextCInput;
+        cTrans = hnreRows.back().nextCInput;
+    }
 
-        return RFFResults::SUCCESS;
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::openSegment(const size_t initialCapacity) {
+        const auto [minCompressSize, compressionThresholdPower] = refSettings.compression;
+        const double compressionThreshold = compressionThresholdPower <= 0 ? 0 : pow(10, -compressionThresholdPower);
+
+        processor.emplace(minCompressSize, rowStarted ? 0 : initialCapacity,
+                          ComplexApproximator<Num>(compressionThreshold));
+        processor->put(z0);
+        refIteration = 0;
+        minZRadius = Num(1);
+        periodArray = {};
+        checkpoints = {};
+        checkpoints.reserve(generalSettings.threads + 1);
+        resetPartitionAn();
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::closeSegment() {
+        if (!processor)
+            return;
+        periodArray.push_back(refIteration);
+        checkpoints.emplace_back(z, refIteration, static_cast<complex<dex>>(fzgAnPartition));
+        hnreList.emplace_back(std::move(*processor).finish(), hnreRows.size(), level, std::move(periodArray),
+                              static_cast<Num>(levelDcMax()), std::move(checkpoints));
+        processor.reset();
+        segmentStartIteration += stepPeriod() * dex(static_cast<double>(refIteration));
+        segmentStartIteration.try_normalize();
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    bool MB2ReferenceGenerator<Num, FnRefCalc>::prepareStep(const std::span<const itt::ref> request,
+                                                            const bool detectFpgSkip) {
+        radius2 = z0.norm_sqr();
+        if (std::ranges::equal(rowPeriod, request))
+            return false;
+
+        if (levelCanGoDown && !hnreRows.empty())
+            resolveLevel(request, detectFpgSkip);
+
+        return tryUpdateDerivatives(detectFpgSkip) && !isEscaped();
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::resolveLevel(const std::span<const itt::ref> request,
+                                                             const bool detectFpgSkip) {
+        while (level < hnreRows.size() && radius2 < levelUpRadius2 && canStep(level + 1, request, detectFpgSkip)) {
+            levelUp();
+        }
+        while (level > 0 && !canStep(level, request, detectFpgSkip)) {
+            levelDown();
+        }
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    bool MB2ReferenceGenerator<Num, FnRefCalc>::canStep(const size_t targetLevel,
+                                                        const std::span<const itt::ref> request,
+                                                        const bool detectFpgSkip) {
+        assert(targetLevel > 0 && targetLevel <= hnreRows.size() && targetLevel <= level + 1);
+
+        if (!request.empty()) {
+            // must not step over the requested period
+            std::vector<itt::ref> target = rowPeriod;
+            periodMat.addStep(target, targetLevel);
+            if (HNREPeriodMat::isSmaller(request, target))
+                return false;
+        }
+        if (interferenceTolerance.is_zero())
+            return true;
+
+        auto zTarget = complex<Num>::safe_wrap(z0);
+        auto bnTarget = complex<Num>::safe_wrap(fpgBn);
+        if (targetLevel > level) {
+            zTarget = (zTarget * hnreRows[level].dzTransform).try_normalized_value();
+            bnTarget = (bnTarget / hnreRows[level].fpgBn()).try_normalized_value();
+        }
+        const HNRERowData &lowerRow = hnreRows[targetLevel - 1];
+        const dex dcMaxTarget = targetLevel == hnreRows.size() ? dcMaxAdjusted : hnreRows[targetLevel].dcMaxAdjusted;
+        const dex zRadius2 = zTarget.norm_sqr_dex();
+
+        // a periodic point exists in this step
+        if (zRadius2 * lowerRow.interferenceRatio >= interferenceTolerance)
+            return false;
+
+        if (!detectFpgSkip || !rowStarted)
+            return true;
+
+        const complex<dex> bnNext = bnTarget * zTarget * dex(2) + dex::ONE;
+        if (bnNext.max() * dcMaxTarget > zRadius2 ||
+            lowerRow.fpgSkipRatio(zTarget, bnTarget, dcMaxTarget) >= dex::ONE) {
+            recordFpgSkip(targetLevel);
+            return false;
+        }
+        return true;
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::recordFpgSkip(const size_t targetLevel) {
+        std::vector<itt::ref> target = rowPeriod;
+        periodMat.addStep(target, targetLevel);
+        if (fpgSkipTarget.empty() || HNREPeriodMat::isSmaller(target, fpgSkipTarget))
+            fpgSkipTarget = std::move(target);
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::levelDown() {
+        closeSegment();
+        const HNRERowData &lowerRow = hnreRows[level - 1];
+        fzgAn = (fzgAn / static_cast<complex<Num>>(lowerRow.dzTransform)).try_normalized_value();
+        fpgBn = (fpgBn * static_cast<complex<Num>>(lowerRow.fpgBn())).try_normalized_value();
+
+        // z of the lower level is smaller, more digits are required
+        const int32_t currentExp10 = calcCurrentExp10();
+        setPrecision(currentExp10);
+        const fixed_point_complex transform = lowerRow.fzgAn.create_variant(currentExp10);
+        fixed_point_complex::div(z, z, transform, temps);
+        fixed_point_complex::div(fzgAnArb, fzgAnArb, transform, temps);
+        --level;
+        loadLevel();
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::levelUp() {
+        closeSegment();
+        const HNRERowData &lowerRow = hnreRows[level];
+        const int32_t currentExp10 = calcCurrentExp10();
+        setPrecision(currentExp10);
+        const fixed_point_complex transform = lowerRow.fzgAn.create_variant(currentExp10);
+        fixed_point_complex::mul(z, z, transform, temps);
+        fixed_point_complex::mul(fzgAnArb, fzgAnArb, transform, temps);
+
+        fzgAn = (fzgAn * static_cast<complex<Num>>(lowerRow.dzTransform)).try_normalized_value();
+        fpgBn = (fpgBn / static_cast<complex<Num>>(lowerRow.fpgBn())).try_normalized_value();
+        ++level;
+        loadLevel();
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::loadLevel() {
+        z0 = static_cast<complex<Num>>(z);
+        c0 = static_cast<complex<Num>>(levelCenter());
+        radius2 = z0.norm_sqr();
+        prevExp2div64 = 0; // c must be reloaded
+        specialCenterType = SpecialCenterType::NONE;
+        dcScale = complex<dex>::ONE;
+        for (size_t i = level; i < hnreRows.size(); ++i) {
+            dcScale = (dcScale * hnreRows[i].dcTransform).try_normalized_value();
+        }
+        if (level < hnreRows.size() && !hnreRows[level].interferenceRatio.is_zero()) {
+            const HNRERowData &row = hnreRows[level];
+            levelUpRadius2 = static_cast<Num>(interferenceTolerance /
+                                              (row.interferenceRatio * row.dzTransform.norm_sqr_dex()));
+        } else {
+            levelUpRadius2 = Num(0);
+        }
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::countStep() {
+        periodMat.addStep(rowPeriod, level);
+        rowStarted = true;
     }
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     std::unique_ptr<ReferenceData<Num>> MB2ReferenceGenerator<Num, FnRefCalc>::extract() && {
-        //TODO reference stack tracing
-        for (const auto &hnre : hnreList) {
-            const size_t level = periodMat.appendNew();
-            std::span v = periodMat.getLevelPeriod(level);
-            v.back() = hnre.longestPeriod();
-        }
-
         result = std::make_unique<ReferenceData<Num>>(generalSettings, refSettings, std::move(cOrig), dcMax,
-                                                      std::move(hnreList), std::move(periodMat));
+                                                      std::move(hnreList), std::move(periodMat), std::move(hnreRows));
 
         return std::move(result);
     }
@@ -368,26 +629,41 @@ namespace merutilm::rff2 {
     }
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
-    bool MB2ReferenceGenerator<Num, FnRefCalc>::tryUpdateDerivatives(const itt::ref periodLimit) {
-        radius2 = z0.norm_sqr();
+    bool MB2ReferenceGenerator<Num, FnRefCalc>::tryUpdateDerivatives(const bool detectFpg) {
         complex<Num> fpgBnTemp = fpgBn * z0 * Num(2) + Num(1);
 
-        Num fpgRadius = fpgBnTemp.max() * Num(dcMaxAdjusted);
+        Num fpgRadius = fpgBnTemp.max() * Num(levelDcMax());
 
-        if (refIteration > 0 && fpgRadius > radius2 || (periodLimit != 0 && refIteration == periodLimit)) {
+        if (detectFpg && rowStarted && fpgRadius > radius2) {
             return false;
         }
-        if (refIteration > 0) {
-            if (!hnrePeriodRequests.empty()) {
+        if (rowStarted) {
+            if (hnrePeriodRequests.levels() > 0) {
                 fixed_point_complex::mul(fzgAnArb, fzgAnArb, z, temps);
                 fixed_point_complex::dbl(fzgAnArb, fzgAnArb);
             }
-            w4 += complex<Num>::safe_wrap(fzgAn) / complex<Num>::safe_wrap(z0);
+            const complex<dex> fzgAnDivZ = complex<Num>::safe_wrap(fzgAn) / complex<Num>::safe_wrap(z0);
+            w4 += fzgAnDivZ;
+            if (levelCanGoDown && hnreRows.size() < hnrePeriodRequests.levels())
+                updateRowProperties(fzgAnDivZ, rff_math::safe_wrap(fpgRadius));
             fzgAn = (fzgAn * z0 * Num(2)).try_normalized_value();
             fzgAnPartition = (fzgAnPartition * z0 * Num(2)).try_normalized_value();
         }
 
         fpgBn = fpgBnTemp.try_normalized_value();
         return true;
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    void MB2ReferenceGenerator<Num, FnRefCalc>::updateRowProperties(const complex<dex> &fzgAnDivZ,
+                                                                    const dex fpgRadius) {
+        const auto zDex = complex<Num>::safe_wrap(z0);
+        const auto bnDex = complex<Num>::safe_wrap(fpgBn);
+
+        maxAnDivZ = std::max(maxAnDivZ, rff_math::try_normalized_value(fzgAnDivZ.norm()));
+        maxFpgRatio = std::max(maxFpgRatio, level == 0
+                                                    ? rff_math::try_normalized_value(fpgRadius / zDex.norm_sqr_dex())
+                                                    : hnreRows[level - 1].fpgSkipRatio(zDex, bnDex, levelDcMax()));
+        fzgAnDerivative = (fzgAnDerivative + bnDex / (dcScale * zDex)).try_normalized_value();
     }
 } // namespace merutilm::rff2

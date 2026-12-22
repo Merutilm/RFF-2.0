@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-08-08.
-// Modified by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -12,7 +12,6 @@
 
 #include "ComputeShaderRenderManager.hpp"
 #include "CursorManager.hpp"
-#include "MultithreadedRenderManager.hpp"
 #include "RFF2Renderer.hpp"
 #include "StatusBarInfo.hpp"
 #include "UpdateRequests.hpp"
@@ -20,6 +19,7 @@
 #include "VideoProgressInfo.hpp"
 #include "ZoomAnimationInfo.hpp"
 
+#include "../algorithm/MB2Locator.hpp"
 #include "../algorithm/MB2Perturbator.h"
 #include "../algorithm/PixelIterationBuffer.hpp"
 #include "../data/MB2RenderData.hpp"
@@ -49,7 +49,6 @@ namespace merutilm::rff2 {
         std::unique_ptr<MB2RenderDataBase> renderData = nullptr;
         std::unique_ptr<CachedMemoryPool> memoryPool = nullptr;
         std::unique_ptr<CursorManager> cursorManager = nullptr;
-        std::unique_ptr<MultithreadedRenderManager> multithreadedManager = nullptr;
         std::unique_ptr<ComputeShaderRenderManager> computeShaderManager = nullptr;
 
         ZoomAnimationInfo zoomAnimationInfo;
@@ -151,7 +150,6 @@ namespace merutilm::rff2 {
 
         RFFResult prepareRenderData(double startTime, const Settings &s);
 
-        void loadSnapshot() const;
 
 
         template<Number Num>
@@ -192,15 +190,18 @@ namespace merutilm::rff2 {
         [[nodiscard]] RFFDynamicMapBinary generateMap() const {
             const auto &buf = *renderer->pixelIterationBuffer;
             const bool raw = buf.isRawIterationValid();
+            // the pixels not computed yet are saved as empty
+            std::vector<double> logIterations = buf.logBuf().getData();
+            std::ranges::replace(logIterations, LOG_ITERATION_NOT_COMPUTED, 0.0);
             return RFFDynamicMapBinary{renderData->fractalSettings.general.logZoom,
                                        renderData->getReference()->hnreMergedPeriod(),
                                        renderData->fractalSettings.perturbation.logMaxIteration,
-                                       buf.visibleLogIterationBuf->getData(),
-                                       buf.width,
-                                       buf.height,
-                                       raw ? buf.periodMat : HNREPeriodMat(),
-                                       raw ? buf.iterationBuf : std::vector<itt::ptb>(),
-                                       raw ? buf.visibleDecIterationBuf : std::vector<double>()};
+                                       std::move(logIterations),
+                                       buf.getWidth(),
+                                       buf.getHeight(),
+                                       raw ? buf.getPeriodMat() : HNREPeriodMat(),
+                                       raw ? buf.getIterations() : std::vector<itt::ptb>(),
+                                       raw ? buf.getDecIterations() : std::vector<double>()};
         }
 
 
@@ -224,6 +225,9 @@ namespace merutilm::rff2 {
         [[nodiscard]] RFFResult createAppropriateRenderData(bool computeShader, double logZoomTest, double startTime,
                                                             const FractalSettings &frt, dex dcMax, int64_t exp10,
                                                             uint64_t refInitialCapacity);
+
+        /** Locates the minibrot using the current reference, it can be regenerated to verify the result. */
+        [[nodiscard]] RFFResult locateMinibrot(const Settings &s, double startTime, MB2LocateResult &result);
 
         [[nodiscard]] VideoKeyframeProgressInfo &getKeyframeProgressInfo() { return videoKeyframeProgressInfo; }
 
@@ -273,17 +277,7 @@ namespace merutilm::rff2 {
                 RFF_ASSERT(i < len);
             }
 
-            std::vector<HNREReferenceView<Num>> referenceViews;
-            std::vector<std::optional<HNREMPAView<Num>>> mpaViews;
-
-            referenceViews.reserve(hnreCount);
-            mpaViews.reserve(hnreCount);
-
-            for (size_t i = 0; i < hnreCount; ++i) {
-                referenceViews.push_back(ptb.reference.hnreList[i].makeReferenceView());
-                auto &hnreMPA = ptb.mpa.hnreList[i];
-                mpaViews.emplace_back(hnreMPA.pool ? std::optional(hnreMPA.makeMPAView()) : std::nullopt);
-            }
+            HNREViews<Num> views(ptb.reference, ptb.mpa);
 
             for (size_t i = 0; i < chunk.validLen; ++i) {
                 // log-iteration must be visible after the modular values are generated
@@ -293,7 +287,7 @@ namespace merutilm::rff2 {
                     view.iterationsArray = tempIterations;
                     view.decIteration = &tempDecIteration;
                 }
-                ptb.compute(view, dcs[i], referenceViews, mpaViews);
+                ptb.compute(view, dcs[i], views);
             }
             renderer->pixelIterationBuffer->publish(std::span(itViews).first(chunk.validLen),
                                                     std::span(logIterations).first(chunk.validLen));

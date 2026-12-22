@@ -23,9 +23,11 @@ vec3 get_normal(
     double mods[8];
     bool escaped[8];
     for (int i = 0; i < 8; ++i) {
-        double log_iteration = get_log_iteration(iter_coord, SOBEL_OFFSETS[i]);
+        // the pixels not computed yet are considered as flat
+        ivec2 offset = is_computed(get_log_iteration(iter_coord, SOBEL_OFFSETS[i])) ? SOBEL_OFFSETS[i] : ivec2(0);
+        double log_iteration = get_log_iteration(iter_coord, offset);
         its[i] = log_to_iteration(log_iteration);
-        mods[i] = get_modular_iteration(IMC_SLOPE, iter_coord, SOBEL_OFFSETS[i]);
+        mods[i] = get_modular_iteration(IMC_SLOPE, iter_coord, offset);
         escaped[i] = is_escaped(log_iteration);
     }
 
@@ -62,12 +64,11 @@ vec3 get_normal(
     return normalize(vec3(-dzDx + waveX, -dzDy + waveY, 1.0));
 }
 
-float slope_get_shade(ivec2 iter_coord) {
+float slope_get_shade(vec3 normal) {
     if (surface_settings.shadow_brightness >= 1 || surface_settings.depth == 0) {
         return 1;
     }
 
-    vec3 normal = get_normal(iter_coord, surface_settings.depth);
     float slope = acos(normal.z);
     float aspect = atan(normal.y, normal.x);
 
@@ -78,8 +79,7 @@ float slope_get_shade(ivec2 iter_coord) {
 }
 
 
-vec3 specular(ivec2 iter_coord){
-    vec3 normal = get_normal(iter_coord, surface_settings.depth);
+vec3 specular(vec3 normal){
     vec3 perspective = vec3(0.0, 0.0, -1.0);
     vec3 reflection_direction = reflect(perspective, normal);
     vec3 light = normalize(
@@ -125,8 +125,14 @@ vec3 surface_get_shade(sampler2D canvas, ivec2 iter_coord)
 
     reflection_refraction_coord(normal, iter_coord, reflection_coord, refraction_coord);
 
-    vec3 reflection = texelFetch(canvas, reflection_coord, 0).rgb * slope_get_shade(reflection_coord) + specular(reflection_coord);
-    vec3 refraction = texelFetch(canvas, refraction_coord, 0).rgb * slope_get_shade(refraction_coord) + specular(refraction_coord);
+    // the normal is expensive, so it must be reused if the image is not distorted
+    vec3 reflection_normal = normal;
+    vec3 refraction_normal = normal;
+    if (reflection_coord != iter_coord) reflection_normal = get_normal(reflection_coord, surface_settings.depth);
+    if (refraction_coord != iter_coord) refraction_normal = get_normal(refraction_coord, surface_settings.depth);
+
+    vec3 reflection = texelFetch(canvas, reflection_coord, 0).rgb * slope_get_shade(reflection_normal) + specular(reflection_normal);
+    vec3 refraction = texelFetch(canvas, refraction_coord, 0).rgb * slope_get_shade(refraction_normal) + specular(refraction_normal);
     float cosTheta = max(dot(-get_perspective(), normal), 0.0);
     float reflection_ratio = surface_settings.reflection_ratio;
     float fresnel = reflection_ratio + (1.0 - reflection_ratio) * pow(1.0 - cosTheta, 5.0);

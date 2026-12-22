@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-09-08.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -9,10 +10,11 @@
 
 namespace merutilm::rff2 {
     class RenderGraphStatic2Image final : public vkh::RenderPassGraphGenerator {
+    public:
         vkh::RenderPassAttachment *resultAttachment = nullptr;
 
-    public:
         GPCStaticImage2Map *static2Image = nullptr;
+
         using RenderPassGraphGenerator::RenderPassGraphGenerator;
 
     protected:

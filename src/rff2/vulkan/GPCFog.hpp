@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-08-15.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -22,9 +23,9 @@ namespace merutilm::rff2 {
 
         GPCFog(const GPCFog &) = delete;
 
-        GPCFog(GPCFog &&) = delete;
-
         GPCFog &operator=(const GPCFog &) = delete;
+
+        GPCFog(GPCFog &&) = delete;
 
         GPCFog &operator=(GPCFog &&) = delete;
 

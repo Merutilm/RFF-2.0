@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-08-08.
-// Modified by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #include "RFF2.hpp"
@@ -56,7 +56,6 @@ namespace merutilm::rff2 {
 
     void RFF2::initialize() {
         cursorManager = std::make_unique<CursorManager>(rootWindowContext->getWindow()->getWindow());
-        multithreadedManager = std::make_unique<MultithreadedRenderManager>(*rootWindowContext);
         computeShaderManager = std::make_unique<ComputeShaderRenderManager>(*rootWindowContext);
         memoryPool = std::make_unique<CachedMemoryPool>(*rootWindowContext);
         NFD::Init();
@@ -110,15 +109,17 @@ namespace merutilm::rff2 {
                 backgroundThreads.notifyAll();
             }
         }
-        bool doRecompute;
-        RecomputeMode recomputeMode;
-        {
-            std::scoped_lock lock2(requests.recomputeMutex);
-            auto expected = ComputeState::REQUESTED;
-            doRecompute = requests.recomputeRequestedState.compare_exchange_weak(expected, ComputeState::RUNNING);
-            recomputeMode = requests.recomputeMode;
-        }
-        if (doRecompute) {
+        if (requests.recomputeRequestedState == ComputeState::REQUESTED) {
+            // the previous thread must be finished before the state is changed to RUNNING,
+            // otherwise it overwrites the state of the next one to CANCELLED.
+            state.cancel();
+
+            RecomputeMode recomputeMode;
+            {
+                std::scoped_lock lock2(requests.recomputeMutex);
+                requests.recomputeRequestedState = ComputeState::RUNNING;
+                recomputeMode = requests.recomputeMode;
+            }
             refreshModularIteration();
             recomputeThreaded(recomputeMode);
             // it is threaded, do not notify
@@ -151,6 +152,59 @@ namespace merutilm::rff2 {
     }
 
 
+    RFFResult RFF2::locateMinibrot(const Settings &s, const double startTime, MB2LocateResult &result) {
+        const auto extractSegments = [this] {
+            const ReferenceDataBase &reference = *renderData->getReference();
+            std::vector<std::array<itt::ref, 3>> segments;
+            for (size_t i = 0; i < reference.segmentCount(); ++i) {
+                const HNREDataBase &segment = reference.segmentData(i);
+                segments.push_back({segment.row, segment.level, segment.longestPeriod()});
+            }
+            return segments;
+        };
+        // the period can be different because the zoom level is changed,
+        // so the last common segment is allowed to stop earlier than the other one.
+        const auto isSameOrbit = [](const auto &lhs, const auto &rhs) {
+            const auto &[shorter, longer] = lhs.size() < rhs.size() ? std::tie(lhs, rhs) : std::tie(rhs, lhs);
+            const size_t last = shorter.size() - 1;
+            return std::equal(shorter.begin(), shorter.begin() + last, longer.begin()) &&
+                   shorter[last][0] == longer[last][0] && shorter[last][1] == longer[last][1] &&
+                   (shorter.size() == longer.size() || shorter[last][2] <= longer[last][2]);
+        };
+
+        FractalSettings frt = s.fractal;
+        for (uint32_t i = 0; i < Constants::Fractal::HNRE_MAX_LOCATE_ATTEMPTS; ++i) {
+            if (const RFFResult r = MB2Locator(state, *renderData, s.explore.locator, getFnFindingMBCenter(startTime))
+                                            .locate(result);
+                r != RFFResults::SUCCESS) {
+                if (i > 0)
+                    requests.requestRecompute(); // the current reference is not for the current location
+                return r;
+            }
+            const ReferenceDataBase &reference = *renderData->getReference();
+            if (reference.segmentCount() == reference.hnreCount())
+                return RFFResults::SUCCESS;
+
+            // the result is valid only if the reference goes through the same segments at the result
+            const auto segments = extractSegments();
+            frt.reference.center = result.center;
+            frt.general.logZoom = result.logZoom;
+            const dex dcMax = calcDcMax(frt.general.logZoom, s.render.display.clarityMultiplier);
+            const int64_t exp10 = Perturbator::getExp10WithSettings(frt.reference, frt.general.logZoom);
+            if (const RFFResult r =
+                        createAppropriateRenderData(s.render.computeShader.use, frt.general.logZoom, startTime, frt,
+                                                    dcMax, exp10, reference.calcTotalLength());
+                r != RFFResults::SUCCESS) {
+                requests.requestRecompute();
+                return r;
+            }
+            if (isSameOrbit(segments, extractSegments()))
+                return RFFResults::SUCCESS;
+        }
+        requests.requestRecompute();
+        return RFFResults::ERROR_STMS_SEGMENT_CHANGED;
+    }
+
     void RFF2::updateMouseInteraction() {
         double mdx;
         double mdy;
@@ -163,9 +217,11 @@ namespace merutilm::rff2 {
             y >= getIterationBufferHeight()) {
             return;
         }
-        const auto it = (*renderer->pixelIterationBuffer->visibleLogIterationBuf)(x, y);
+        const auto it = renderer->pixelIterationBuffer->logBuf()(x, y);
         setStatusMessage(Constants::Status::ITERATION_STATUS,
-                         std::format("Iterations : {}", Utilities::numToString(rff_math::exp10(it))));
+                         it == LOG_ITERATION_NOT_COMPUTED
+                                 ? "Iterations : -"
+                                 : std::format("Iterations : {}", Utilities::numToString(rff_math::exp10(it))));
     }
 
     void RFF2::update() {
@@ -204,7 +260,9 @@ namespace merutilm::rff2 {
                                                                  .absoluteIterationMode = false},
                                                 .hnre = {.hnrePeriodRequests = {},
                                                          .hnreRadiusThresholdPower = 0,
-                                                         .hnreMaxIterationMultiplier = 100}},
+                                                         .hnreMaxIterationMultiplier = 100,
+                                                         .hnreInterferenceTolerancePower =
+                                                                 Constants::Fractal::HNRE_INTERFERENCE_TOLERANCE_POWER}},
                         .render = {.display = RndDisplayPresets::Low().genDisplay(),
                                    .computeShader = RndComputePresets::None().genComputeShader()},
                         .shader = {.palette = ShdPalettePresets::LongRandom64().genPalette(),
@@ -247,7 +305,9 @@ namespace merutilm::rff2 {
                                                             .absoluteIterationMode = false},
                                            .hnre = {.hnrePeriodRequests = {},
                                                     .hnreRadiusThresholdPower = 0,
-                                                    .hnreMaxIterationMultiplier = 100}},
+                                                    .hnreMaxIterationMultiplier = 100,
+                                                    .hnreInterferenceTolerancePower =
+                                                            Constants::Fractal::HNRE_INTERFERENCE_TOLERANCE_POWER}},
                 .render = {.display = RndDisplayPresets::High().genDisplay(),
                            .computeShader = RndComputePresets::None().genComputeShader()},
                 .shader = {.palette = ShdPalettePresets::LongRandom64().genPalette(),
@@ -307,9 +367,9 @@ namespace merutilm::rff2 {
                                      multiplier);
     }
 
-    uint16_t RFF2::getIterationBufferWidth() const { return renderer->pixelIterationBuffer->width; }
+    uint16_t RFF2::getIterationBufferWidth() const { return renderer->pixelIterationBuffer->getWidth(); }
 
-    uint16_t RFF2::getIterationBufferHeight() const { return renderer->pixelIterationBuffer->height; }
+    uint16_t RFF2::getIterationBufferHeight() const { return renderer->pixelIterationBuffer->getHeight(); }
 
 
     void RFF2::addListeners() {
@@ -464,14 +524,12 @@ namespace merutilm::rff2 {
         time = t;
 
         if (updateFractalFrame && !zoomAnimationInfo.animationReserved && !zoomAnimationInfo.dragging) {
-            renderer->updateStagingBuffer |= renderer->pixelIterationBuffer->fill();
-
             if (recomputeFirstRefresh) {
                 recomputeFirstRefresh = false;
-                loadSnapshot();
-                renderer->updateStagingBuffer |= renderer->pixelIterationBuffer->fill();
+                renderer->captureSnapshot = true;
             }
 
+            renderer->updateStagingBuffer |= renderer->pixelIterationBuffer->fill();
             renderer->displayModular();
 
             renderer->descriptorStorage->iteration->applyLogMaxIteration();
@@ -517,10 +575,7 @@ namespace merutilm::rff2 {
         // shared
         renderer->descriptorStorage->batchResult->resizeBatchResultBuffer(rootWindowContext->getCommandPool(), iw, ih);
         renderer->descriptorStorage->iteration->resetIterationBuffer(rootWindowContext->getCommandPool(), iw, ih);
-        renderer->descriptorStorage->iterationSnapshot->resetIterationBuffer(rootWindowContext->getCommandPool(), iw,
-                                                                             ih);
         renderer->descriptorStorage->iteration->resetModularBuffer(iw, ih, useModular);
-        renderer->descriptorStorage->iterationSnapshot->resetModularBuffer(iw, ih, useModular);
 
         // unique
         renderer->rccDownsample->downsample->setRescaledResolution(GPCDownsampleForBlur::DESC_INDEX_RESAMPLE_IMAGE_FOG,
@@ -539,7 +594,7 @@ namespace merutilm::rff2 {
         //visible buffer
         renderer->pixelIterationBuffer->resize(iw, ih, useModular);
         renderer->displayModular();
-        renderer->snapshotModularKey = {};
+        renderer->lastFrameIndex.reset();
         renderer->updateStagingBuffer = true;
     }
 
@@ -553,18 +608,16 @@ namespace merutilm::rff2 {
         state.cancel();
         rootWindowContext->core.getLogicalDevice().waitDeviceIdle();
 
-        const uint32_t w = buffer->width;
-        const uint32_t h = buffer->height;
+        const uint32_t w = buffer->getWidth();
+        const uint32_t h = buffer->getHeight();
         const bool filled = !buffer->isDefaultRemained();
         buffer->setUseModular(useModular);
         renderer->descriptorStorage->iteration->resetModularBuffer(w, h, useModular);
-        renderer->descriptorStorage->iterationSnapshot->resetModularBuffer(w, h, useModular);
         if (filled)
             buffer->fill();
 
         // the previous image must be kept until the first refresh
         renderer->displayModular(filled);
-        renderer->snapshotModularKey = {};
         renderer->updateStagingBuffer = true;
     }
 
@@ -769,7 +822,11 @@ namespace merutilm::rff2 {
                                                iiiGetter(internalImageExtent, VK_FORMAT_R16G16B16A16_UNORM,
                                                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                                                                  VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
+                                                                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                                                                  VK_IMAGE_USAGE_SAMPLED_BIT));
+        sharedImg.appendImageContext(MAIN_RENDER_IMAGE_SNAPSHOT,
+                                     iiiGetter(internalImageExtent, VK_FORMAT_R16G16B16A16_UNORM,
+                                               VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT));
         sharedImg.appendMultiframeImageContext(
                 MF_MAIN_RENDER_IMAGE_SECONDARY,
                 iiiGetter(internalImageExtent, VK_FORMAT_R16G16B16A16_UNORM,
@@ -827,7 +884,8 @@ namespace merutilm::rff2 {
         const auto &center = frt.reference.center;
 
         RFFBinary::exportFile(RFFLocationBinary(frt.general.logZoom, center.real.to_string(), center.imag.to_string(),
-                                                frt.perturbation.logMaxIteration, frt.hnre.hnrePeriodRequests),
+                                                frt.perturbation.logMaxIteration, frt.hnre.hnrePeriodRequests,
+                                                frt.hnre.hnreInterferenceTolerancePower),
                               path);
     }
 
@@ -846,6 +904,8 @@ namespace merutilm::rff2 {
 
     void RFF2::loadLocation(const std::filesystem::path &path) {
         auto locationBinary = RFFBinary::importFile<RFFLocationBinary>(path);
+        if (locationBinary.real.empty() || locationBinary.imag.empty())
+            return; // failed to load
 
         settings.fractal.reference.center = fixed_point_complex(
                 locationBinary.real, locationBinary.imag,
@@ -853,6 +913,7 @@ namespace merutilm::rff2 {
         settings.fractal.general.logZoom = locationBinary.logZoom;
         settings.fractal.perturbation.logMaxIteration = locationBinary.logMaxIteration;
         std::swap(settings.fractal.hnre.hnrePeriodRequests, locationBinary.hnrePeriodRequests);
+        settings.fractal.hnre.hnreInterferenceTolerancePower = locationBinary.hnreInterferenceTolerancePower;
         requests.requestRecompute();
     }
 
@@ -945,7 +1006,10 @@ namespace merutilm::rff2 {
         if (!renderData || !renderData->getReference())
             return;
 
-        auto offDex = static_cast<complex<dex>>(renderData->getReference()->hnreHighestData().mbNucleusOff);
+        const ReferenceDataBase &reference = *renderData->getReference();
+        const int64_t exp10 =
+                Perturbator::getExp10WithSettings(settings.fractal.reference, settings.fractal.general.logZoom);
+        auto offDex = static_cast<complex<dex>>(reference.hnreApproximateNucleusOffset(exp10));
         if (renderData->getPerturbator()) {
             offDex -= renderData->getPerturbator()->off;
         }
@@ -1051,55 +1115,6 @@ namespace merutilm::rff2 {
         return std::format("Period : {}", Utilities::numToString(period));
     }
 
-    void RFF2::loadSnapshot() const {
-
-        const auto &srcCtx = renderer->descriptorStorage->iterationSnapshot->getResultIterationBuffer();
-        const auto &srcModCtx = renderer->descriptorStorage->iterationSnapshot->getModularIterationBuffer();
-        const auto &dstCtx = renderer->pixelIterationBuffer->visibleLogIterationBuf->getContext();
-
-        const ModularIterationKey snapshotKey = renderer->snapshotModularKey;
-        const ModularIterationKey &currentKey = renderer->pixelIterationBuffer->getModularKey();
-
-        multithreadedManager->fence->waitAndReset();
-        {
-            const auto executor =
-                    vkh::ScopedCommandBufferExecutor(*rootWindowContext, *multithreadedManager->commandBuffer,
-                                                     *multithreadedManager->fence, nullptr, nullptr);
-            vkh::BarrierUtils::cmdBufferMemoryBarrier(
-                    multithreadedManager->commandBuffer->getCommandBufferHandle(), VK_ACCESS_SHADER_WRITE_BIT,
-                    VK_ACCESS_TRANSFER_READ_BIT, srcCtx.buffer, 0, srcCtx.bufferSize,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-            vkh::BarrierUtils::cmdBufferMemoryBarrier(
-                    multithreadedManager->commandBuffer->getCommandBufferHandle(),
-                    VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, dstCtx.buffer,
-                    0, dstCtx.bufferSize, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-            vkh::BufferImageContextUtils::cmdCopyBuffer(*multithreadedManager->commandBuffer, srcCtx, dstCtx);
-            vkh::BarrierUtils::cmdBufferMemoryBarrier(
-                    multithreadedManager->commandBuffer->getCommandBufferHandle(), VK_ACCESS_TRANSFER_WRITE_BIT,
-                    VK_ACCESS_SHADER_READ_BIT, dstCtx.buffer, 0, dstCtx.bufferSize, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-
-            if (renderer->pixelIterationBuffer->isUsingModular()) {
-                vkh::BarrierUtils::cmdBufferMemoryBarrier(
-                        multithreadedManager->commandBuffer->getCommandBufferHandle(), VK_ACCESS_SHADER_WRITE_BIT,
-                        VK_ACCESS_TRANSFER_READ_BIT, srcModCtx.buffer, 0, srcModCtx.bufferSize,
-                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-            }
-            for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
-                if (currentKey.isActive(i) && currentKey.isCompatible(snapshotKey, i)) {
-                    renderer->descriptorStorage->iterationSnapshot->cmdLoadModular(
-                            *multithreadedManager->commandBuffer,
-                            renderer->pixelIterationBuffer->modularBuf(i).getContext(), i);
-                }
-            }
-        }
-
-        multithreadedManager->fence->wait();
-
-        renderer->pixelIterationBuffer->loadIfDefault(snapshotKey);
-    }
-
-
     bool RFF2::fillIteration(const double startTime, const Settings &s) {
 
         if (state.interruptRequested())
@@ -1143,7 +1158,7 @@ namespace merutilm::rff2 {
             return false;
         }
 
-        const auto [min, max] = std::ranges::minmax(renderer->pixelIterationBuffer->visibleLogIterationBuf->getData());
+        const auto [min, max] = std::ranges::minmax(renderer->pixelIterationBuffer->logBuf().getData());
         setTooltipMessage(Constants::Status::ITERATION_STATUS,
                           std::format("Min : {}\nMax : {}", Utilities::numToString(rff_math::exp10(min)),
                                       Utilities::numToString(rff_math::exp10(max))));

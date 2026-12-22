@@ -4,6 +4,7 @@
 // Re-Implemented by Merutilm on 2026-09-13
 // HNRE level-down chain optimization by Claude Opus 5.5 on 2026-12-05
 // Implemented by Merutilm on 2026-12-05
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #include "MB2Locator.hpp"
@@ -16,6 +17,99 @@ namespace merutilm::rff2 {
                            const ExpLocatorSettings &locSettings, FnListeners::FnLocatingMB2W &&fnLocatingMB2W) :
         state(state), reference(*data.getReference()), locSettings(locSettings),
         threads(data.fractalSettings.general.threads), fnLocatingMB2W(std::move(fnLocatingMB2W)) {}
+
+    void MB2Locator::initRows() {
+        rows.clear();
+        const double logZoom = reference.generalSettings.logZoom;
+        for (const HNRERowData &data: reference.hnreRows) {
+            LocateRow &row = rows.emplace_back(LocateRow{
+                    .c = data.inputC,
+                    .fzgAn = data.fzgAn,
+                    .fzgAnDerivative = data.fzgAnDerivative,
+                    .dcTransform = data.dcTransform,
+                    .checkpoints = {},
+                    .checkpointLevels = {},
+                    .aimLogZoom = logZoom * 2,
+                    .aimExp10 = Perturbator::logZoomToExp10(logZoom) * 2,
+            });
+            for (size_t i = 0; i < data.segmentCount; ++i) {
+                const HNREDataBase &segment = reference.segmentData(data.firstSegment + i);
+                row.checkpoints.insert(row.checkpoints.end(), segment.checkpoints.begin(), segment.checkpoints.end());
+                row.checkpointLevels.resize(row.checkpoints.size(), segment.level);
+            }
+            // the last z must be in the coordinate of the row, solveLevelTransforms() will fill the difference
+            if (row.checkpointLevels.back() != rows.size() - 1) {
+                row.checkpoints.emplace_back(fixed_point_complex(0.0, 0.0, -1), 0, complex<dex>::ONE);
+                row.checkpointLevels.push_back(rows.size() - 1);
+            }
+        }
+    }
+
+    void MB2Locator::prepareLowerLevels(const size_t rowIndex) {
+        currentRow = rowIndex;
+        lowerCenters.clear();
+        lowerFzgAns.clear();
+        lowerScales.assign(rowIndex, complex<dex>::ONE);
+        if (std::ranges::min(checkpointLevels) == rowIndex)
+            return; // the row does not depend on the lower levels
+
+        complex<dex> scale = complex<dex>::ONE;
+        for (size_t i = rowIndex; i > 0; --i) {
+            scale = (scale / rows[i - 1].dcTransform).try_normalized_value();
+            lowerScales[i - 1] = scale;
+        }
+        for (size_t i = 0; i < rowIndex; ++i) {
+            lowerCenters.push_back(rows[i].c);
+            lowerFzgAns.push_back(rows[i].fzgAn);
+        }
+    }
+
+    void MB2Locator::translateLowerLevels(const fixed_point_complex &dc, const int64_t aimExp10) {
+        auto &temps = threadTempCaches[0].temps;
+        for (size_t i = 0; i < lowerCenters.size(); ++i) {
+            const complex<dex> &scale = lowerScales[i];
+            const complex<dex> fzgAnScale = (scale * rows[i].fzgAnDerivative).try_normalized_value();
+
+            fixed_point_complex::mul(temp, dc, fixed_point_complex(scale, aimExp10), temps);
+            fixed_point_complex::add(lowerCenters[i], lowerCenters[i], temp);
+
+            fixed_point_complex::mul(temp, dc, fixed_point_complex(fzgAnScale, aimExp10), temps);
+            fixed_point_complex::mul(temp, temp, lowerFzgAns[i], temps);
+            fixed_point_complex::add(lowerFzgAns[i], lowerFzgAns[i], temp);
+        }
+    }
+
+    void MB2Locator::solveLevelTransforms(const int64_t aimExp10) {
+        if (lowerCenters.empty())
+            return;
+
+        setExp10(aimExp10);
+        auto &temps = threadTempCaches[0].temps;
+        for (uint32_t i = 0; i < blockResults.size(); ++i) {
+            if (isLevelTransform(i)) {
+                auto &[residual, an, bn] = blockResults[i];
+                const size_t start = checkpointLevels[i];
+                const size_t end = checkpointLevels[i + 1];
+                complex<dex> derivative = complex<dex>::ZERO;
+
+                fixed_point_complex transform(complex<dex>::ONE, aimExp10);
+                for (size_t j = std::min(start, end); j < std::max(start, end); ++j) {
+                    fixed_point_complex::mul(transform, transform, lowerFzgAns[j], temps);
+                    derivative = (derivative + rows[j].fzgAnDerivative * lowerScales[j]).try_normalized_value();
+                }
+                if (start > end) {
+                    fixed_point_complex::div(transform, fixed_point_complex(complex<dex>::ONE, aimExp10), transform, temps);
+                    derivative = -derivative;
+                }
+                an = transform;
+
+                // the transform is also changed by dc
+                fixed_point_complex::mul(residual, checkpoints[i].z, transform, temps);
+                fixed_point_complex::mul(bn, residual, fixed_point_complex(derivative, aimExp10), temps);
+                fixed_point_complex::sub(residual, residual, checkpoints[i + 1].z);
+            }
+        }
+    }
 
 
     PartitionStatus MB2Locator::processPartition(const uint32_t partitionIndex, const int64_t dcCurrExp10,
@@ -41,7 +135,8 @@ namespace merutilm::rff2 {
         int64_t currentExp10 = exp10;
         cache.z = currentCheckpoint.z;
         cache.zExpected = nextCheckpoint.z;
-        cache.c = hnreCurrentCenter;
+        const fixed_point_complex &center = levelCenter(checkpointLevels[partitionIndex]);
+        cache.c = center;
         fixed_point_complex &z = cache.z;
         fixed_point_complex &zExpected = cache.zExpected;
         fixed_point_complex &c = cache.c;
@@ -66,7 +161,8 @@ namespace merutilm::rff2 {
             if (iteration % Constants::Fractal::HOTPATH_INTERRUPT_CHECK_INTERVAL && state.interruptRequested())
                 return PartitionStatus::INTERRUPTED;
 
-            if (iteration > 0) {
+            // z is zero only at the start of the row
+            if (iteration > 0 || partitionIndex > 0) {
                 fixed_point_complex::mul(an, an, z, cache.temps);
                 fixed_point_complex::dbl(an, an);
             }
@@ -92,7 +188,7 @@ namespace merutilm::rff2 {
 
                 if (exp2div64 != prevExp2div64) {
                     z.set_exp10(currentExp10);
-                    c = hnreCurrentCenter;
+                    c = center;
                     c.set_exp10(currentExp10);
                     for (auto &t: cache.temps) {
                         t.set_exp10(currentExp10, false);
@@ -115,19 +211,20 @@ namespace merutilm::rff2 {
                                                   std::mutex &partitionPickerMutex, uint32_t &processedPartition,
                                                   ThreadTempCache &cache) {
         while (true) {
-            uint32_t partitionIndex = 0;
+            uint32_t blockIndex = 0;
             {
                 std::scoped_lock lock(partitionPickerMutex);
-                partitionIndex = processedPartition++;
+                const uint32_t partitionIndex = processedPartition++;
 
-                if (partitionIndex >= checkpoints.size() - 1) {
+                if (partitionIndex >= partitionBlocks.size()) {
                     return PartitionStatus::SUCCESS;
                 }
 
-                fnLocatingMB2W(dcCurrExp10, partitionIndex, static_cast<uint32_t>(checkpoints.size() - 1));
+                blockIndex = partitionBlocks[partitionIndex];
+                fnLocatingMB2W(dcCurrExp10, partitionIndex, static_cast<uint32_t>(partitionBlocks.size()));
             }
 
-            const PartitionStatus result = processPartition(partitionIndex, dcCurrExp10, aimExp10, cache);
+            const PartitionStatus result = processPartition(blockIndex, dcCurrExp10, aimExp10, cache);
 
             if (result != PartitionStatus::SUCCESS)
                 return result;
@@ -157,7 +254,8 @@ namespace merutilm::rff2 {
     }
 
     void MB2Locator::calculateAmplitudes(fixed_point_complex &fzgAn, complex<dex> &fzgAn0, complex<dex> &fpgBn,
-                                         std::vector<fixed_point_complex> &tt, std::vector<fixed_point_complex> &ut) {
+                                         std::vector<fixed_point_complex> &tt, std::vector<fixed_point_complex> &ut,
+                                         const int64_t aimExp10) {
         fzgAn.one();
         fzgAn0 = complex<dex>::ONE;
         tt[0].zero();
@@ -165,7 +263,12 @@ namespace merutilm::rff2 {
 
 
         for (uint32_t i = 0; i < blockResults.size(); ++i) {
-            const auto &blockResult = blockResults[i];
+            auto &blockResult = blockResults[i];
+            if (const size_t level = checkpointLevels[i]; level != currentRow && !isLevelTransform(i)) {
+                // dz/dc of the lower level -> dz/dc of the current row
+                fixed_point_complex::mul(blockResult.bn, blockResult.bn, fixed_point_complex(lowerScales[level], aimExp10),
+                                         threadTempCaches[0].temps);
+            }
             fzgAn0 = (fzgAn0 * static_cast<complex<dex>>(blockResult.an)).try_normalized_value();
             fixed_point_complex::mul(fzgAn, fzgAn, blockResult.an, threadTempCaches[0].temps);
 
@@ -239,6 +342,12 @@ namespace merutilm::rff2 {
 
         for (auto &checkpoint: checkpoints) {
             checkpoint.z.set_exp10(exp10);
+        }
+        for (auto &center: lowerCenters) {
+            center.set_exp10(exp10);
+        }
+        for (auto &lowerFzgAn: lowerFzgAns) {
+            lowerFzgAn.set_exp10(exp10);
         }
         for (auto &threadTempCache: threadTempCaches) {
             threadTempCache.z.set_exp10(exp10);
@@ -323,17 +432,38 @@ namespace merutilm::rff2 {
     }
 
     RFFResult MB2Locator::locate(MB2LocateResult &result) {
-        aimZEnd.zero();
+        initRows();
+        // the solution of the higher row depends on the lower rows if the level goes down
+        const bool dependsOnLowerRow =
+                std::ranges::any_of(reference.hnreRows, [](const HNRERowData &row) { return row.segmentCount > 1; });
         double logMBScaleSum = 0;
         MB2LocateStep step;
-        for (size_t i = reference.hnreCount(); i > 0; --i) {
-            const HNREDataBase &data = reference.hnreData(i - 1);
-            if (RFFResult r; (r = locate(data, logMBScaleSum, step)) != RFFResults::SUCCESS) {
-                return r;
+        bool converged = false;
+
+        for (uint32_t pass = 0; pass < MAX_ROW_PASSES && !converged; ++pass) {
+            const fixed_point_complex prevCenter = rows.front().c;
+            aimZEnd.zero();
+            logMBScaleSum = 0;
+            for (size_t i = rows.size(); i > 0; --i) {
+                if (RFFResult r; (r = locateRow(i - 1, logMBScaleSum, step)) != RFFResults::SUCCESS) {
+                    return r;
+                }
+                aimZEnd = hnreCurrentCenter;
+                logMBScaleSum += step.logMBScale;
             }
-            aimZEnd = hnreCurrentCenter;
-            logMBScaleSum += step.logMBScale;
+
+            if (dependsOnLowerRow) {
+                const int64_t exp10 = Perturbator::logZoomToExp10(logMBScaleSum);
+                fixed_point_complex shift = rows.front().c.create_variant(exp10);
+                fixed_point_complex::sub(shift, shift, prevCenter.create_variant(exp10));
+                const dex shiftMax = static_cast<complex<dex>>(shift).max();
+                converged = shiftMax.is_zero() || rff_math::log10(shiftMax) < -logMBScaleSum;
+            } else {
+                converged = true;
+            }
         }
+        if (!converged)
+            return RFFResults::ERROR_STMS_NUCLEUS_NOT_FOUND;
 
         result = {
             .center = hnreCurrentCenter,
@@ -342,13 +472,20 @@ namespace merutilm::rff2 {
         return RFFResults::SUCCESS;
     }
 
-    RFFResult MB2Locator::locate(const HNREDataBase &data, const double logMBScaleSum, MB2LocateStep &result) {
+    RFFResult MB2Locator::locateRow(const size_t rowIndex, const double logMBScaleSum, MB2LocateStep &result) {
+        LocateRow &row = rows[rowIndex];
+        checkpoints = row.checkpoints;
+        checkpointLevels = row.checkpointLevels;
+        prepareLowerLevels(rowIndex);
 
+        // the lower levels require more digits because their dc is smaller
+        const complex<dex> minScale =
+                lowerCenters.empty() ? complex<dex>::ONE : lowerScales[std::ranges::min(checkpointLevels)];
         const int64_t refExp10 = Perturbator::logZoomToExp10(reference.generalSettings.logZoom);
-        double aimLogZoom = reference.generalSettings.logZoom * 2;
-        const int64_t additionalExp10 = -static_cast<int64_t>(logMBScaleSum);
-        int64_t aimExp10 = refExp10 * 2 + additionalExp10;
-        checkpoints = data.checkpoints;
+        double aimLogZoom = row.aimLogZoom;
+        const int64_t additionalExp10 =
+                -static_cast<int64_t>(logMBScaleSum) + static_cast<int64_t>(rff_math::log10(minScale.max()));
+        int64_t aimExp10 = row.aimExp10 + additionalExp10;
         blockResults.resize(checkpoints.size() - 1, BlockResult{
                                                             .residual = fixed_point_complex(0.0, 0.0, refExp10),
                                                     });
@@ -356,6 +493,12 @@ namespace merutilm::rff2 {
         approxAmplitudes.resize(checkpoints.size() - 1);
         status.resize(threads);
         threadTempCaches.resize(threads);
+
+        partitionBlocks.clear();
+        for (uint32_t i = 0; i < blockResults.size(); ++i) {
+            if (!isLevelTransform(i))
+                partitionBlocks.push_back(i);
+        }
 
         complex<dex> fzgAn0 = complex<dex>::ONE;
         complex<dex> fpgBn0 = complex<dex>::ZERO;
@@ -368,14 +511,14 @@ namespace merutilm::rff2 {
         std::ranges::fill(exp10History, 10);
 
         fixed_point_complex dc = {};
-        dex dcd = static_cast<complex<dex>>(data.mbNucleusOff).max();
+        dex dcd = static_cast<complex<dex>>(reference.hnreRows[rowIndex].mbNucleusOff).max();
         if (dcd.is_zero()) {
             return RFFResults::ERROR_STMS_ALREADY_NUCLEUS;
         }
 
         dex mbScale;
 
-        hnreCurrentCenter = data.inputC;
+        hnreCurrentCenter = row.c;
 
         for (uint32_t i = 0; i < blockResults.size(); i++) {
             blockResults[i].an = fixed_point_complex(checkpoints[i + 1].fzgAn, aimExp10);
@@ -390,15 +533,17 @@ namespace merutilm::rff2 {
                 return RFFResults::ERROR_STMS_NUCLEUS_NOT_FOUND;
             }
 
+            solveLevelTransforms(aimExp10);
             prepareApproxAmplitudes();
             solvePartitionsParallel(aimExp10, dcCurrExp10);
             if (shouldAbort())
                 return RFFResults::CANCELLED;
             setExp10(dc, tt, ut, aimExp10);
-            calculateAmplitudes(fzgAn, fzgAn0, fpgBn0, tt, ut);
+            calculateAmplitudes(fzgAn, fzgAn0, fpgBn0, tt, ut, aimExp10);
             hnreTranslateToAim(fzgAn, dc, tt.back(), ut.back());
 
             rebaseCheckpoints(dc, tt, ut);
+            translateLowerLevels(dc, aimExp10);
 
             mbScale = (fzgAn0 * fpgBn0).norm();
             if (mbScale.is_zero()) {
@@ -411,6 +556,13 @@ namespace merutilm::rff2 {
             aimExp10 = Perturbator::logZoomToExp10(aimLogZoom + MB2_LOG_ZOOM_OFFSET) + additionalExp10;
 
         } while (rff_math::log10(dcd) > -(aimLogZoom + logMBScaleSum));
+
+        row.c = hnreCurrentCenter;
+        row.fzgAn = fzgAn;
+        row.dcTransform = (fzgAn0 * fpgBn0 + static_cast<complex<dex>>(aimZEnd) * row.fzgAnDerivative).try_normalized_value();
+        row.checkpoints = std::move(checkpoints);
+        row.aimLogZoom = aimLogZoom;
+        row.aimExp10 = aimExp10 - additionalExp10;
 
         result = MB2LocateStep{.logMBScale = rff_math::log10(mbScale)};
         return RFFResults::SUCCESS;

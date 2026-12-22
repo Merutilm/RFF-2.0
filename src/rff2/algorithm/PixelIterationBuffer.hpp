@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <mutex>
 #include <shared_mutex>
 
@@ -15,7 +16,10 @@
 #include "ModularIteration.hpp"
 
 namespace merutilm::rff2 {
-    struct PixelIterationBuffer {
+    /** The value of the log-iteration if the pixel is not computed yet. Same as GraphicsMatrixBuffer::fillDefault() */
+    constexpr static double LOG_ITERATION_NOT_COMPUTED = -1;
+
+    class PixelIterationBuffer {
         vkh::Core &core;
         HNREPeriodMat periodMat;
         uint32_t width = 0;
@@ -30,7 +34,6 @@ namespace merutilm::rff2 {
         std::unique_ptr<GraphicsMatrixBuffer<double>> stripe2IterationBuf;
         std::unique_ptr<GraphicsMatrixBuffer<double>> slopeIterationBuf;
 
-    private:
         // shared : render threads publishing their pixels
         // unique : regenerating whole pixels, or changing the modular lengths
         std::shared_mutex publishMutex;
@@ -44,8 +47,8 @@ namespace merutilm::rff2 {
         // false if only the log-iteration is allocated, to save memory
         bool useModular = false;
 
-        // true if the default values are remained, it must not be displayed
-        bool defaultRemained = false;
+        // true if the default values are not displayed yet. The previous image must be captured before displaying them
+        std::atomic<bool> defaultRemained = false;
 
     public:
         explicit PixelIterationBuffer(vkh::Core &core) : core(core) {}
@@ -226,6 +229,7 @@ namespace merutilm::rff2 {
 
         /** Uploads the updated values to the staging buffers. */
         bool fill() {
+            defaultRemained = false;
             bool filled = visibleLogIterationBuf->fill();
             for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
                 if (modularKey.isActive(i))
@@ -234,31 +238,17 @@ namespace merutilm::rff2 {
             return filled;
         }
 
-        /**
-         * Fills the pixels not computed yet with the staging buffers.
-         * @param stagingKey the key of the modular values in the staging buffers.
-         */
-        void loadIfDefault(const ModularIterationKey &stagingKey) {
-            std::unique_lock lock(publishMutex);
-            const auto &logs = visibleLogIterationBuf->getData();
-            visibleLogIterationBuf->loadIfDefault();
-            for (size_t c = 0; c < MODULAR_CHANNELS; ++c) {
-                if (!modularKey.isActive(c))
-                    continue;
-                auto &buf = modularBuf(c);
-                if (modularKey.isCompatible(stagingKey, c)) {
-                    buf.loadIfDefault();
-                    continue;
-                }
-                auto &data = buf.getData();
-                for (size_t i = 0; i < data.size(); ++i) {
-                    if (data[i] == -1)
-                        data[i] = modularIteration.compute(c, {}, 0, logs[i], logMaxIteration);
-                }
-                buf.markUpdate();
-            }
-            defaultRemained = false;
-        }
+        [[nodiscard]] const HNREPeriodMat &getPeriodMat() const { return periodMat; }
+
+        [[nodiscard]] uint32_t getWidth() const { return width; }
+
+        [[nodiscard]] uint32_t getHeight() const { return height; }
+
+        [[nodiscard]] const std::vector<itt::ptb> &getIterations() const { return iterationBuf; }
+
+        [[nodiscard]] const std::vector<double> &getDecIterations() const { return visibleDecIterationBuf; }
+
+        [[nodiscard]] const GraphicsMatrixBuffer<double> &logBuf() const { return *visibleLogIterationBuf; }
 
         [[nodiscard]] const ModularIterationKey &getModularKey() const { return modularKey; }
 

@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-05-14.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #include "FnFractal.hpp"
@@ -241,17 +242,15 @@ namespace merutilm::rff2 {
         auto &hnre = app.getSettings().fractal.hnre;
         auto &hnreRequests = hnre.hnrePeriodRequests;
         const auto *ref = app.getCurrentRenderData() ? app.getCurrentRenderData()->getReference() : nullptr;
-        itt::ref lastPeriod = ref ? ref->hnreHighestData().longestPeriod() : 1;
-
         bool addCheck = ref && ref->hnreHighestData().logW4Norm < Constants::Fractal::HNRE_MAX_W4_LOG_RADIUS &&
-                        ref->hnreHighestData().longestPeriod() >= Constants::Fractal::HNRE_MIN_PERIOD_MULTIPLIER &&
-                        ref->hnreCount() == hnreRequests.size() + 1;
+                        ref->hnreHighestPeriodMultiplier() >= dex(Constants::Fractal::HNRE_MIN_PERIOD_MULTIPLIER) &&
+                        ref->hnreCount() == hnreRequests.levels() + 1;
         if (!addCheck) {
             ImGui::BeginDisabled();
         }
 
         if (ImGui::Button("Capture Period", ImVec2(-FLT_MIN, 0))) {
-            hnreRequests.emplace_back(lastPeriod);
+            hnreRequests.append(ref->periodMat.getLevelPeriod(ref->periodMat.levels() - 1));
             app.getRequests().requestRecompute();
         }
         if (!addCheck) {
@@ -260,16 +259,16 @@ namespace merutilm::rff2 {
 
         const bool removeCheck =
                 ref && ref->hnreCount() > 1 &&
-                (ref->hnreCount() < hnreRequests.size() + 1 || ref->hnreHighestData().longestPeriod() == 1);
+                (ref->hnreCount() < hnreRequests.levels() + 1 || ref->hnreHighestPeriodMultiplier() == dex::ONE);
         if (!removeCheck) {
             ImGui::BeginDisabled();
         }
         if (ImGui::Button("Remove Unused Captures", ImVec2(-FLT_MIN, 0))) {
-            if (ref->hnreHighestData().longestPeriod() == 1) {
-                hnreRequests.pop_back();
+            if (ref->hnreHighestPeriodMultiplier() == dex::ONE) {
+                hnreRequests.removeLast();
             }
-            while (ref->hnreCount() < hnreRequests.size() + 1) {
-                hnreRequests.pop_back();
+            while (ref->hnreCount() < hnreRequests.levels() + 1) {
+                hnreRequests.removeLast();
             }
             app.getRequests().requestRecompute();
         }
@@ -287,23 +286,33 @@ namespace merutilm::rff2 {
         ImGui::InputScalar("HNRE Radius Threshold Power", ImGuiDataType_U8, &hnre.hnreRadiusThresholdPower);
         ImGuiUtils::HelpMarker(
                 "The exponent for the distance between z and the origin that is allowed for use at lower levels. \n"
-                "A smaller value results in faster processing but reduces image quality.");
+                "A smaller value results in faster processing but reduces image quality.\n"
+                "It is used only if the interference tolerance power is 0.");
 
         ImGui::InputScalar("HNRE Max Iteration Multiplier", ImGuiDataType_U16, &hnre.hnreMaxIterationMultiplier);
         ImGuiUtils::HelpMarker("Max Iteration multiplier of each level period. if HNRE radius is too small, \n"
                                "The iterations has reached its maximum before escaping, \n"
                                "so the iteration cannot be displayed correctly.");
 
+        if (ImGui::InputScalar("HNRE Interference Tolerance Power", ImGuiDataType_U8,
+                               &hnre.hnreInterferenceTolerancePower)) {
+            app.getRequests().requestRecompute();
+        }
+        ImGuiUtils::HelpMarker("The level goes down when the relative error of z can exceed 10^-n.\n"
+                               "A larger value is more accurate, but it takes more time.\n"
+                               "If the value is 0, the level never goes down while generating a reference,\n"
+                               "so all of the periods must be a multiple of the captured period.\n"
+                               "The location found with another value may be inaccurate.");
 
-        const int end = std::min(Constants::UI::LIST_ELEMENTS_PER_PAGE, static_cast<int>(hnreRequests.size()));
+
+        const int end = std::min(Constants::UI::LIST_ELEMENTS_PER_PAGE, static_cast<int>(hnreRequests.levels()));
 
 
-        dex p(1);
+        const std::vector<dex> mergedPeriods = hnreRequests.mergedPeriodArray();
         for (int i = 0; i < end; ++i) {
             if ((i & 3) != 0)
                 ImGui::SameLine();
-            std::string formatThousand = Utilities::numToString(p *= dex(hnreRequests[i]));
-            p.try_normalize();
+            std::string formatThousand = Utilities::numToString(rff_math::try_normalized_value(mergedPeriods[i]));
             ImGui::BeginDisabled();
             ImGui::Button(formatThousand.data());
             ImGui::EndDisabled();

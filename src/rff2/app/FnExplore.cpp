@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-05-16.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #include "FnExplore.hpp"
@@ -105,13 +106,11 @@ namespace merutilm::rff2 {
         if (!settings.fractal.reference.reuse && ImGui::Button("Locate Centered Reference", ImVec2(-FLT_MIN, 0))) {
             ParallelRenderState &state = app.getState();
 
-            state.createThread([&app, data, &settings] {
+            state.createThread([&app, &settings] {
                 const double startTime = app.rootWindowContext->getWindow()->getTime();
 
-                MB2Locator locator(app.getState(), *data, settings.explore.locator,
-                                   app.getFnFindingMBCenter(startTime));
                 MB2LocateResult locateResult;
-                if (const RFFResult result = locator.locate(locateResult); result != RFFResults::SUCCESS) {
+                if (const RFFResult result = app.locateMinibrot(settings, startTime, locateResult); result != RFFResults::SUCCESS) {
                     if (result != RFFResults::CANCELLED) {
                         vkh::logger::log_err("Failed to locate Minibrot! reason: {}", result.message);
                     }
@@ -126,7 +125,7 @@ namespace merutilm::rff2 {
                 if (app.createAppropriateRenderData(settings.render.computeShader.use, frt.general.logZoom, startTime,
                                                     frt, dcMax,
                                                     refExp10, // TODO change calcTotalLength to matching period
-                                                    data->getReference()->calcTotalLength()) == RFFResults::SUCCESS) {
+                                                    app.getCurrentRenderData()->getReference()->calcTotalLength()) == RFFResults::SUCCESS) {
 
                     settings.fractal.reference.reuse = true;
                     app.getRequests().requestRecompute();
@@ -164,11 +163,9 @@ namespace merutilm::rff2 {
 
                     const double startTime = app.rootWindowContext->getWindow()->getTime();
 
-                    MB2Locator locator(app.getState(), *data, settings.explore.locator,
-                                       app.getFnFindingMBCenter(startTime));
                     MB2LocateResult locateResult;
 
-                    if (RFFResult result = locator.locate(locateResult);
+                    if (RFFResult result = app.locateMinibrot(settings, startTime, locateResult);
                         result != RFFResults::SUCCESS) {
                         if (result != RFFResults::CANCELLED) {
                             vkh::logger::log_err("Failed to locate Minibrot! reason: {}", result.message);

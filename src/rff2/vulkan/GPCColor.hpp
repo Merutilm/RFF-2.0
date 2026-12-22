@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-08-15.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -21,9 +22,9 @@ namespace merutilm::rff2 {
 
         GPCColor(const GPCColor &) = delete;
 
-        GPCColor(GPCColor &&) = delete;
-
         GPCColor &operator=(const GPCColor &) = delete;
+
+        GPCColor(GPCColor &&) = delete;
 
         GPCColor &operator=(GPCColor &&) = delete;
 

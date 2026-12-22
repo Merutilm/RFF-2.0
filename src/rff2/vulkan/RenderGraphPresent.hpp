@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-08-28.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -8,10 +9,9 @@
 
 namespace merutilm::rff2 {
     class RenderGraphPresent final : public vkh::RenderPassGraphGenerator {
-
+    public:
         vkh::RenderPassAttachment *swapchainAttachment = nullptr;
 
-    public:
         GPCPresent *present = nullptr;
 
         using RenderPassGraphGenerator::RenderPassGraphGenerator;

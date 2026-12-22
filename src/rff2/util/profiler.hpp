@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2026-04-14.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -10,11 +11,11 @@
 
 namespace merutilm::rff2 {
     struct profiler {
-        profiler() = delete;
-
         static constexpr float CLOCK_GHZ_TEST = 3.8f;
 
         inline static std::unordered_map<std::string, uint64_t> timers;
+
+        profiler() = delete;
 
         template<typename F>
         static void profile(const std::string &id, F &&func) {

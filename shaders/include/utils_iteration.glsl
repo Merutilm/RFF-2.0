@@ -55,6 +55,11 @@ double get_modular_iteration(uint channel, ivec2 iter_coord) {
     return get_modular_iteration(channel, iter_coord, ivec2(0));
 }
 
+// false if the pixel has the default value
+bool is_computed(double log_iteration) {
+    return log_iteration != -1;
+}
+
 bool is_escaped(double log_iteration) {
     return log_iteration > 0 && log_iteration < iteration_info_settings.log_max_value;
 }
@@ -62,6 +67,16 @@ bool is_escaped(double log_iteration) {
 // exp10 without overflow
 double log_to_iteration(double log_iteration) {
     return exp10(min(log_iteration, 300.0lf));
+}
+
+// error of the iterations restored from the logarithm
+double get_iteration_error(double it_a, double it_b) {
+    return max(it_a, it_b) * 1e-12lf;
+}
+
+// true if it is possible to determine how many times the difference is wrapped.
+bool is_difference_exact(double it_a, double it_b, double len) {
+    return get_iteration_error(it_a, it_b) < len * 0.25lf;
 }
 
 // a - b, where it_a and it_b are the iterations restored from the logarithm, and mod_a and mod_b are the exact remainder.
@@ -73,12 +88,10 @@ double get_iteration_difference(double it_a, double it_b, double mod_a, double m
     double wrapped = mod_a - mod_b;
     wrapped -= len * floor(wrapped / len + 0.5lf);
 
-    double error = max(it_a, it_b) * 1e-12lf;
-    if (error < len * 0.25lf) {
-        // it is possible to determine how many times it is wrapped.
+    if (is_difference_exact(it_a, it_b, len)) {
         return wrapped + len * floor((coarse - wrapped) / len + 0.5lf);
     }
-    return abs(coarse) > error ? coarse : wrapped;
+    return abs(coarse) > get_iteration_error(it_a, it_b) ? coarse : wrapped;
 }
 
 // weights of (0, 0), (1, 0), (0, 1), (1, 1)
@@ -88,61 +101,28 @@ double[4] get_interpolation_weights(vec2 rat) {
     );
 }
 
-// interpolates the remainders. All arrays must be the same order.
+// interpolates the remainders, based on the nearest pixel. All arrays must be the same order.
 double interpolate_modular(double logs[4], double mods[4], double weights[4], double len) {
     if (len <= 0) return 0;
     int base = -1;
-    double base_iteration = 0;
-    double result = 0;
     for (int i = 0; i < 4; ++i) {
-        if (!is_escaped(logs[i])) continue;
+        if (is_escaped(logs[i]) && (base == -1 || weights[i] > weights[base])) base = i;
+    }
+    if (base == -1) return 0;
+
+    double base_iteration = log_to_iteration(logs[base]);
+    double result = mods[base];
+    for (int i = 0; i < 4; ++i) {
+        if (i == base || !is_escaped(logs[i])) continue;
         double iteration = log_to_iteration(logs[i]);
-        if (base == -1) {
-            base = i;
-            base_iteration = iteration;
-            result = mods[i];
-            continue;
+        double difference = get_iteration_difference(iteration, base_iteration, mods[i], mods[base], len);
+        // The remainder of a large difference restored from the logarithm has no meaning, and it destroys the exact remainder.
+        if (is_difference_exact(iteration, base_iteration, len) || abs(difference) <= len * 0.5lf) {
+            result += weights[i] * difference;
         }
-        result += weights[i] * get_iteration_difference(iteration, base_iteration, mods[i], mods[base], len);
     }
-    result = mod(result, len);
-    return result < len ? result : 0;
-}
-
-double get_modular_iteration_interpolated(uint channel, vec2 iter_coord) {
-    double len = get_modular_length(channel);
-    if (len <= 0) return 0;
-
-    // the weights must be the same as get_iteration_interpolated()
-    ivec2 it = ivec2(iter_coord);
-    vec2 itd = fract(iter_coord);
-    const ivec2 offsets[4] = ivec2[4](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
-    double logs[4];
-    double mods[4];
-    for (int i = 0; i < 4; ++i) {
-        logs[i] = get_log_iteration(it, offsets[i]);
-        mods[i] = get_modular_iteration(channel, it, offsets[i]);
-    }
-    return interpolate_modular(logs, mods, get_interpolation_weights(itd), len);
-}
-
-double get_iteration_interpolated(vec2 iter_coord) {
-    ivec2 it = ivec2(iter_coord);
-    vec2 itd = fract(iter_coord);
-    double it_max = iteration_info_settings.log_max_value;
-    double it00 = get_log_iteration(it, ivec2(0, 0));
-    double it01 = get_log_iteration(it, ivec2(0, 1));
-    double it10 = get_log_iteration(it, ivec2(1, 0));
-    double it11 = get_log_iteration(it, ivec2(1, 1));
-
-    it00 = it_max <= it00 ? it_max * 2 : it00;
-    it01 = it_max <= it01 ? it_max * 2 : it01;
-    it10 = it_max <= it10 ? it_max * 2 : it10;
-    it11 = it_max <= it11 ? it_max * 2 : it11;
-
-    double it0 = it00 * (1 - itd.x) + it10 * itd.x;
-    double it1 = it01 * (1 - itd.x) + it11 * itd.x;
-    return min(it_max, it0 * itd.y + it1 * (1 - itd.y));
+    result -= len * floor(result / len);
+    return result >= 0 && result < len ? result : 0;
 }
 
 double get_log_iteration(ivec2 iter_coord) {

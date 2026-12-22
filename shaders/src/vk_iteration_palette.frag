@@ -22,9 +22,7 @@
 #include <utils_iteration.glsl>
 #include <utils_palette.glsl>
 
-layout (set = 5, binding = 1) writeonly buffer SnapshotSSBO {
-    double iterations[];
-} snapshot_settings;
+layout (set = 5, binding = 0) uniform sampler2D snapshot;
 
 layout (location = 0) in vec3 fragColor;
 layout (location = 1) in vec2 fragTexcoord;
@@ -36,6 +34,12 @@ void main() {
 
     ivec2 iter_coord = ivec2(gl_FragCoord.xy);
     double iteration = get_log_iteration(iter_coord);
+
+    if (!is_computed(iteration)) {
+        // It is replaced again after the post-processing. This prevents the empty pixels from being blurred.
+        color = texelFetch(snapshot, iter_coord, 0);
+        return;
+    }
 
     if (iteration == 0) {;
         color = vec4(0, 0, 0, 1);

@@ -63,7 +63,11 @@ namespace merutilm::rff2::SharedDescriptorManager {
         void setToCurrentTime(const uint32_t frameIndex) const { setTimeManually(wc.getWindow()->getTime(), frameIndex); }
     };
     struct DescManagerIteration : vkh::DescriptorTemplateManager {
+    private:
+        const vkh::BufferContext dummyBuffer;
+        vkh::BufferContext modularBuffer = {};
 
+    public:
         explicit DescManagerIteration(vkh::WindowContext &wc, vkh::Descriptor &desc) :
             DescriptorTemplateManager(wc, desc), dummyBuffer(getModularStorage().context) {}
 
@@ -81,15 +85,10 @@ namespace merutilm::rff2::SharedDescriptorManager {
         /** Copies the single channel to the modular iteration buffer. */
         void cmdRefreshModular(const vkh::CommandBuffer &commandBuffer, const vkh::BufferContext &src,
                                const size_t channel) const {
-            cmdCopyRange(commandBuffer, src, getModularIterationBuffer(),
-                         {.srcOffset = 0, .dstOffset = channel * src.bufferSize, .size = src.bufferSize});
-        }
-
-        /** Copies the single channel from the modular iteration buffer. */
-        void cmdLoadModular(const vkh::CommandBuffer &commandBuffer, const vkh::BufferContext &dst,
-                            const size_t channel) const {
-            cmdCopyRange(commandBuffer, getModularIterationBuffer(), dst,
-                         {.srcOffset = channel * dst.bufferSize, .dstOffset = 0, .size = dst.bufferSize});
+            const VkBufferCopy region = {
+                    .srcOffset = 0, .dstOffset = channel * src.bufferSize, .size = src.bufferSize};
+            vkCmdCopyBuffer(commandBuffer.getCommandBufferHandle(), src.buffer, getModularIterationBuffer().buffer, 1,
+                            &region);
         }
 
         [[nodiscard]] const vkh::BufferContext &getModularIterationBuffer() const {
@@ -181,17 +180,9 @@ namespace merutilm::rff2::SharedDescriptorManager {
         }
 
     private:
-        const vkh::BufferContext dummyBuffer;
-        vkh::BufferContext modularBuffer = {};
-
         [[nodiscard]] vkh::ExternShaderStorage &getModularStorage() const {
             using namespace SharedDescriptorTemplate;
             return desc.get<vkh::ExternShaderStorage>(0, DescIteration::BINDING_SSBO_MODULAR_ITERATION);
-        }
-
-        static void cmdCopyRange(const vkh::CommandBuffer &commandBuffer, const vkh::BufferContext &src,
-                                 const vkh::BufferContext &dst, const VkBufferCopy &region) {
-            vkCmdCopyBuffer(commandBuffer.getCommandBufferHandle(), src.buffer, dst.buffer, 1, &region);
         }
 
         void destroyModularBuffer() {

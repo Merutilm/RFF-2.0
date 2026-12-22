@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-08-30.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -15,10 +16,10 @@ namespace merutilm::rff2 {
         vkh::RenderPassAttachment *tempAttachment = nullptr;
         vkh::RenderPassAttachment *resultAttachment = nullptr;
 
-    public:
         GPCBloom *bloom = nullptr;
         GPCNoiseReduction *noiseReduction = nullptr;
 
+    public:
         using RenderPassGraphGenerator::RenderPassGraphGenerator;
 
     protected:

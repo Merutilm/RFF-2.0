@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 8/29/26.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -25,7 +26,6 @@ namespace merutilm::rff2 {
 
         std::unique_ptr<SharedDescriptorManager::DescManagerTime> time;
         std::unique_ptr<SharedDescriptorManager::DescManagerIteration> iteration;
-        std::unique_ptr<SharedDescriptorManager::DescManagerIteration> iterationSnapshot;
         std::unique_ptr<SharedDescriptorManager::DescManagerIteration> renderMetaIteration;
         std::unique_ptr<SharedDescriptorManager::DescManagerPalette> palette;
         std::unique_ptr<SharedDescriptorManager::DescManagerStripe> stripe;
@@ -64,7 +64,6 @@ namespace merutilm::rff2 {
 #endif
             time = pickAndQueue<DescTime, DescManagerTime>(queue);
             iteration = pickAndQueue<DescIteration, DescManagerIteration>(queue);
-            iterationSnapshot = pickAndQueue<DescIterationSnapshotVariant, DescManagerIteration>(queue);
             renderMetaIteration = pickAndQueue<DescRenderMetaIterationVariant, DescManagerIteration>(queue);
             palette = pickAndQueue<DescPalette, DescManagerPalette>(queue);
             stripe = pickAndQueue<DescStripe, DescManagerStripe>(queue);

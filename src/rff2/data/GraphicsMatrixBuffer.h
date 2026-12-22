@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-05-08.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -85,13 +86,6 @@ namespace merutilm::rff2 {
         void fillDefault() {
             updated = true;
             std::fill_n(data.data(), data.size(), T(-1));
-        }
-
-        void loadIfDefault() {
-            updated = true;
-            for (uint64_t i = 0; i < data.size(); ++i) {
-                if (data[i] == T(-1)) data[i] = *reinterpret_cast<T*>(&context.mappedMemory[i * sizeof(T)]);
-            }
         }
 
         [[nodiscard]] uint32_t getIndex(uint32_t x, uint32_t y) const {

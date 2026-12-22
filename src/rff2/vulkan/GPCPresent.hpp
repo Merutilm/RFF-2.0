@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-09-05.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -23,9 +24,9 @@ namespace merutilm::rff2 {
 
         GPCPresent(const GPCPresent &) = delete;
 
-        GPCPresent(GPCPresent &&) = delete;
-
         GPCPresent &operator=(const GPCPresent &) = delete;
+
+        GPCPresent(GPCPresent &&) = delete;
 
         GPCPresent &operator=(GPCPresent &&) = delete;
 

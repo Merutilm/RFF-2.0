@@ -1,15 +1,17 @@
 //
 // Created by Merutilm on 12/4/26.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
-#include <vector>
-#include "../calc/iteration_types.hpp"
+#include "../algorithm/HNREPeriodMat.hpp"
 namespace merutilm::rff2 {
     struct FrtHNRESettings {
-        std::vector<itt::ref> hnrePeriodRequests;
+        HNREPeriodMat hnrePeriodRequests;
         uint8_t hnreRadiusThresholdPower;
         uint16_t hnreMaxIterationMultiplier;
+        /** The tolerance is 10^-n. 0 : disabled, the level never goes down. (HNRE-Special) */
+        uint8_t hnreInterferenceTolerancePower;
     };
 
 }

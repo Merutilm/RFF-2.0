@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 7/28/26.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -10,11 +11,11 @@ namespace merutilm::rff2 {
 
         static constexpr uint32_t SET_SAMPLE = 0;
         static constexpr uint32_t BINDING_SAMPLE_SAMPLER = 0;
+        static constexpr uint32_t BINDING_SAMPLE_SNAPSHOT_SAMPLER = 1;
 
 
         static constexpr uint32_t SET_SMOOTH_ZOOM = 1;
         static constexpr uint32_t SET_ITERATION = 2;
-        static constexpr uint32_t SET_ITERATION_SNAPSHOT = 3;
 
     public:
         GPCSmoothZoom(vkh::Engine &engine, vkh::WindowContext &wc) :

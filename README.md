@@ -194,7 +194,7 @@ the extension of `info` file is `.rfsm`.
 
 ## Uses of AI
 - The installer and some shaders have been rewritten based on `AI-generated code`. 
-This accounts for approximately `0.5%` of the total source code.
+This accounts for approximately `11.2%` of the total source code.
 
 - `GPT-6 Luna` was used to generate `math.glsl` to calculating log and exp.
 

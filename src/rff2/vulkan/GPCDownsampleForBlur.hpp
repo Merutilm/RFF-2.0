@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-08-27.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -25,9 +26,9 @@ namespace merutilm::rff2 {
 
         GPCDownsampleForBlur(const GPCDownsampleForBlur &) = delete;
 
-        GPCDownsampleForBlur(GPCDownsampleForBlur &&) = delete;
-
         GPCDownsampleForBlur &operator=(const GPCDownsampleForBlur &) = delete;
+
+        GPCDownsampleForBlur(GPCDownsampleForBlur &&) = delete;
 
         GPCDownsampleForBlur &operator=(GPCDownsampleForBlur &&) = delete;
 

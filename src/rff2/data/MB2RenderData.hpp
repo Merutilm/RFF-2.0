@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2026-05-13.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -75,7 +76,7 @@ namespace merutilm::rff2 {
         result = std::make_unique<MB2RenderData>(state, frt, computeShaderUsed, buffer, dcMax);
         MB2RenderData &instance = dynamic_cast<MB2RenderData &>(*result);
         MB2ReferenceGenerator<Num, FnRefCalc> generator(state, frt.general, frt.reference, exp10, refInitialCapacity,
-                                                               dcMax, frt.hnre.hnrePeriodRequests, std::move(fnRefCalc));
+                                                               dcMax, frt.hnre, std::move(fnRefCalc));
 
         if (const RFFResult r = generator.generate(); r != RFFResults::SUCCESS) return r;
 

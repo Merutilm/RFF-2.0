@@ -13,10 +13,10 @@
 
 namespace merutilm::rff2 {
     struct IOUtilities {
-        IOUtilities() = delete;
-
         static constexpr char OPEN_FILE = 0;
         static constexpr char SAVE_FILE = 1;
+
+        IOUtilities() = delete;
 
         static std::unique_ptr<std::filesystem::path> ioFileDialog(std::string_view desc, char type,
                                                                    std::string_view extension);

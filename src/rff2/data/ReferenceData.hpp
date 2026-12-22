@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 11/9/26.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -8,6 +9,7 @@
 #include "../settings/FrtGeneralSettings.hpp"
 #include "../settings/FrtReferenceSettings.hpp"
 #include "HNREReferenceData.hpp"
+#include "HNRERowData.hpp"
 namespace merutilm::rff2 {
 
     template<Number Num>
@@ -19,36 +21,60 @@ namespace merutilm::rff2 {
         fixed_point_complex c;
         dex dcMax;
         HNREPeriodMat periodMat;
+        std::vector<HNRERowData> hnreRows;
 
         ReferenceDataBase() = default;
 
         explicit ReferenceDataBase(FrtGeneralSettings generalSettings, FrtReferenceSettings refSettings,
-                                   fixed_point_complex &&c, dex dcMax, HNREPeriodMat &&periodMat) :
+                                   fixed_point_complex &&c, dex dcMax, HNREPeriodMat &&periodMat,
+                                   std::vector<HNRERowData> &&hnreRows) :
             generalSettings(std::move(generalSettings)), refSettings(std::move(refSettings)), c(std::move(c)),
-        dcMax(dcMax), periodMat(std::move(periodMat)) {}
+        dcMax(dcMax), periodMat(std::move(periodMat)), hnreRows(std::move(hnreRows)) {}
 
         virtual ~ReferenceDataBase() = default;
 
-        [[nodiscard]] virtual dex hnreMergedPeriod() const = 0;
+        [[nodiscard]] virtual const HNREDataBase &segmentData(size_t index) const = 0;
 
-        [[nodiscard]] virtual const HNREDataBase &hnreData(size_t index) const = 0;
-
-        [[nodiscard]] virtual const HNREDataBase &hnreHighestData() const = 0;
-
-        [[nodiscard]] virtual fixed_point_complex hnreApproximateNucleusOffset(int64_t exp10) const = 0;
+        /** The number of segments. It is same as the number of rows if the level never goes down. */
+        [[nodiscard]] virtual size_t segmentCount() const = 0;
 
         [[nodiscard]] virtual size_t calcTotalLength() const = 0;
 
-        [[nodiscard]] virtual size_t hnreCount() const = 0;
+        [[nodiscard]] dex hnreMergedPeriod() const { return hnreRows.back().mergedPeriod; }
+
+        [[nodiscard]] const HNRERowData &hnreHighestData() const { return hnreRows.back(); }
+
+        /** The ratio between the periods of the last two rows. */
+        [[nodiscard]] dex hnreHighestPeriodMultiplier() const {
+            const dex prevPeriod = hnreRows.size() == 1 ? dex::ONE : hnreRows[hnreRows.size() - 2].mergedPeriod;
+            return rff_math::try_normalized_value(hnreRows.back().mergedPeriod / prevPeriod);
+        }
+
+        /** The number of rows. */
+        [[nodiscard]] size_t hnreCount() const { return hnreRows.size(); }
+
+        [[nodiscard]] fixed_point_complex hnreApproximateNucleusOffset(const int64_t exp10) const {
+            fixed_point_complex off = hnreRows.back().mbNucleusOff.create_variant(exp10);
+            auto temps = fixed_point_util::create_temps(exp10);
+            for (size_t i = 0; i < hnreRows.size() - 1; ++i) {
+                const complex<dex> transform0 = hnreRows[i].dcTransform;
+                fixed_point_complex transform(transform0.re, transform0.im, exp10);
+                fixed_point_complex::div(off, off, transform, temps);
+            }
+            return off;
+        }
     };
 
     template<Number Num>
     struct ReferenceData : ReferenceDataBase {
+        /** Every segment in the processing order. */
         std::vector<HNREReferenceData<Num>> hnreList;
 
         explicit ReferenceData(FrtGeneralSettings generalSettings, FrtReferenceSettings refSettings,
-                               fixed_point_complex &&c, dex dcMax, std::vector<HNREReferenceData<Num>> &&hnreList, HNREPeriodMat &&periodMat) :
-            ReferenceDataBase(std::move(generalSettings), std::move(refSettings), std::move(c), dcMax, std::move(periodMat)),
+                               fixed_point_complex &&c, dex dcMax, std::vector<HNREReferenceData<Num>> &&hnreList, HNREPeriodMat &&periodMat,
+                               std::vector<HNRERowData> &&hnreRows) :
+            ReferenceDataBase(std::move(generalSettings), std::move(refSettings), std::move(c), dcMax, std::move(periodMat),
+                              std::move(hnreRows)),
             hnreList(std::move(hnreList)) {}
 
         [[nodiscard]] size_t calcTotalLength() const override {
@@ -59,27 +85,9 @@ namespace merutilm::rff2 {
             return length;
         }
 
-        [[nodiscard]] dex hnreMergedPeriod() const override {
-            return hnreList.back().mergedPeriod;
-        }
+        [[nodiscard]] const HNREDataBase &segmentData(const size_t index) const override { return hnreList[index]; }
 
-        [[nodiscard]] const HNREDataBase &hnreData(size_t index) const override { return hnreList[index]; }
-
-        [[nodiscard]] const HNREDataBase &hnreHighestData() const override { return hnreList.back(); }
-
-        [[nodiscard]] fixed_point_complex hnreApproximateNucleusOffset(const int64_t exp10) const override {
-            fixed_point_complex off = hnreList.back().mbNucleusOff.create_variant(exp10);
-            auto temps = fixed_point_util::create_temps(exp10);
-            for (size_t i = 0; i < hnreList.size() - 1; ++i) {
-                const complex<dex> transform0 = hnreList[i].dcTransform;
-                fixed_point_complex transform(transform0.re, transform0.im, exp10);
-                fixed_point_complex::div(off, off, transform, temps);
-            }
-            return off;
-        }
-
-
-        [[nodiscard]] size_t hnreCount() const override { return hnreList.size(); }
+        [[nodiscard]] size_t segmentCount() const override { return hnreList.size(); }
     };
 
 } // namespace merutilm::rff2

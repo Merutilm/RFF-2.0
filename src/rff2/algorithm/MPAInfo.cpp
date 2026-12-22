@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-05-11.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #include "MPAInfo.hpp"
@@ -23,6 +24,7 @@ namespace merutilm::rff2 {
 
 
     void MPAInfo::generateCountInfos() {
+        // Example (by Merutilm)
         // index compression : [3, 11, 26, 77] // index compression : [3, 11, 26, 77]
         // startIteration : 1  4  7 12 15 18 23 27
         // index :          0  1  2  3  4  5  6  7
@@ -70,7 +72,7 @@ namespace merutilm::rff2 {
     }
 
     void MPAInfo::generateTablePeriod(const std::vector<itt::ref> &referencePeriod, const FrtMPASettings &mpaSettings) {
-        // example
+        // Example (by Merutilm)
         // period : [3, 11, 26]
         //
         // -- : The space of MPA
@@ -109,24 +111,27 @@ namespace merutilm::rff2 {
 
         for (itt::ref p: referencePeriod) {
             // Generate Period Array
-            if (p < minSkip) continue;
+            // currentRefPeriod is always the last element of the table here
+            const bool tooClose = currentRefPeriod * maxMultiplier > p;
+            const bool onlyFirst = tablePeriods.size() == 1;
 
-            if (tablePeriods.size() == 1) {
-                if (currentRefPeriod * maxMultiplier > p) continue;
-            } else if (tablePeriods.back() * maxMultiplier > p) {
-                tablePeriods.pop_back();
-                isArtificial.pop_back();
+            // the first period must not be replaced
+            if (p >= minSkip && !(tooClose && onlyFirst)) {
+                if (tooClose) {
+                    tablePeriods.pop_back();
+                    isArtificial.pop_back();
+                    currentRefPeriod = tablePeriods.back();
+                }
+                while (currentRefPeriod * maxMultiplier * maxMultiplier < p) {
+                    currentRefPeriod *= maxMultiplier;
+                    tablePeriods.push_back(currentRefPeriod);
+                    isArtificial.push_back(true);
+                }
+
+                tablePeriods.push_back(p);
+                isArtificial.push_back(false);
                 currentRefPeriod = tablePeriods.back();
             }
-            while (currentRefPeriod * maxMultiplier * maxMultiplier < p) {
-                currentRefPeriod *= maxMultiplier;
-                tablePeriods.push_back(currentRefPeriod);
-                isArtificial.push_back(true);
-            }
-
-            tablePeriods.push_back(p);
-            isArtificial.push_back(false);
-            currentRefPeriod = tablePeriods.back();
         }
 
         if (tablePeriods.back() != referencePeriod.back()) {

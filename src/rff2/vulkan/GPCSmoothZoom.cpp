@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 7/28/26.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #include "GPCSmoothZoom.hpp"
@@ -25,10 +26,12 @@ namespace merutilm::rff2 {
         auto &resampleDesc = getDescriptor(SET_SAMPLE);
         resampleDesc.get<vkh::CombinedImageSampler>(0, BINDING_SAMPLE_SAMPLER)
                 .setImageContextMF(sic.getImageContextMF(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_SECONDARY));
+        resampleDesc.get<vkh::CombinedImageSampler>(0, BINDING_SAMPLE_SNAPSHOT_SAMPLER)
+                .setImageContext(sic.getImageContext(SharedImageContextIndices::MAIN_RENDER_IMAGE_SNAPSHOT));
 
 
         writeDescriptorMF([&resampleDesc](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
-            resampleDesc.queue(queue, frameIndex, {}, {BINDING_SAMPLE_SAMPLER});
+            resampleDesc.queue(queue, frameIndex, {}, {BINDING_SAMPLE_SAMPLER, BINDING_SAMPLE_SNAPSHOT_SAMPLER});
         });
     }
 
@@ -63,10 +66,11 @@ namespace merutilm::rff2 {
         auto combinedSampler = std::make_unique<vkh::CombinedImageSampler>(wc.core, sampler, true);
         descManager.appendCombinedImgSampler(BINDING_SAMPLE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT,
                                              std::move(combinedSampler));
+        descManager.appendCombinedImgSampler(BINDING_SAMPLE_SNAPSHOT_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                             std::make_unique<vkh::CombinedImageSampler>(wc.core, sampler, false));
 
         appendUniqueDescriptor(SET_SAMPLE, descriptors, std::move(descManager));
         appendDescriptor<DescSmoothZoom>(SET_SMOOTH_ZOOM, descriptors);
         appendDescriptor<DescIteration>(SET_ITERATION, descriptors);
-        appendDescriptor<DescIterationSnapshotVariant>(SET_ITERATION_SNAPSHOT, descriptors);
     }
 } // namespace merutilm::rff2

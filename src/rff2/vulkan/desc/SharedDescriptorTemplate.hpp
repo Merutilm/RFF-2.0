@@ -377,7 +377,7 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
     };
 
 #endif
-    struct DescIterationSnapshotVariant : public vkh::DescriptorTemplate {
+    struct DescRenderMetaIterationVariant : public vkh::DescriptorTemplate {
 
         static constexpr uint32_t ID = 12;
 
@@ -387,19 +387,9 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         };
     };
 
-    struct DescRenderMetaIterationVariant : public vkh::DescriptorTemplate {
-
-        static constexpr uint32_t ID = 13;
-
-        void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
-                       std::vector<vkh::DescriptorManager> &managers) override {
-            DescIteration().configure(core, sharedResource, managers);
-        };
-    };
-
 
     struct DescBatchResult : public vkh::DescriptorTemplate {
-        static constexpr uint32_t ID = 14;
+        static constexpr uint32_t ID = 13;
         static constexpr VkShaderStageFlags STAGE = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
         static constexpr uint32_t BINDING_BATCH_RESULT_SSBO = 0;
@@ -420,7 +410,7 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
     };
 
     struct DescSmoothZoom : public vkh::DescriptorTemplate {
-        static constexpr uint32_t ID = 15;
+        static constexpr uint32_t ID = 14;
         static constexpr VkShaderStageFlags STAGE = VK_SHADER_STAGE_FRAGMENT_BIT;
         static constexpr uint32_t BINDING_SMOOTH_ZOOM_UBO = 0;
         static constexpr uint32_t TARGET_SMOOTH_ZOOM_POSITION_DELTA = 0;

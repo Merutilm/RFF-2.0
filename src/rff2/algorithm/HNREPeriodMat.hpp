@@ -1,9 +1,11 @@
 //
 // Created by Merutilm on 12/9/26.
-// Modified by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
+#include <algorithm>
+#include <functional>
 #include <span>
 #include <vector>
 #include "../calc/iteration_types.hpp"
@@ -35,6 +37,65 @@ namespace merutilm::rff2 {
             return generatedLevels++;
         }
 
+        /** Appends a level which has the same coefficients as the given row. */
+        void append(const std::span<const itt::ref> row) {
+            assert(row.size() == generatedLevels + 1);
+            periodMat.insert(periodMat.end(), row.begin(), row.end());
+            ++generatedLevels;
+        }
+
+        void removeLast() {
+            assert(generatedLevels > 0);
+            --generatedLevels;
+            periodMat.resize(offset(generatedLevels));
+        }
+
+        /**
+         * Compares two period polynomials from the highest coefficient.
+         * If both of them are normalized, the result is same as the comparison of the actual periods.
+         */
+        [[nodiscard]] static bool isSmaller(const std::span<const itt::ref> lhs, const std::span<const itt::ref> rhs) {
+            return std::ranges::lexicographical_compare(lhs.rbegin(), lhs.rend(), rhs.rbegin(), rhs.rend());
+        }
+
+        /**
+         * Adds a step of the given level and carries it. The length of a step is 1 if the level is 0, or the period of
+         * the row (level - 1). The result is unique for the total period, regardless of the order of steps.
+         */
+        void addStep(const std::span<itt::ref> period, const size_t level) const {
+            ++period[level];
+            for (size_t i = level; i + 1 < period.size(); ++i) {
+                if (!isSmaller(period.first(i + 1), getLevelPeriod(i)))
+                    normalize(period, i);
+            }
+        }
+
+        /**
+         * Every row must be reachable by counting from zero:
+         * if the lower part of a row reaches the period of a lower level, it must be carried to the next coefficient.
+         */
+        [[nodiscard]] bool isNormalized() const {
+            for (size_t i = 0; i < generatedLevels; ++i) {
+                const std::span row = getLevelPeriod(i);
+                if (row.back() == 0)
+                    return false;
+                for (size_t j = 0; j < i; ++j) {
+                    if (!isSmaller(row.first(j + 1), getLevelPeriod(j)))
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        /** true if the period of each level is a multiple of the lower level. */
+        [[nodiscard]] bool isDiagonal() const {
+            for (size_t i = 0; i < generatedLevels; ++i) {
+                if (std::ranges::any_of(getLevelPeriod(i).first(i), [](const itt::ref v) { return v != 0; }))
+                    return false;
+            }
+            return true;
+        }
+
         [[nodiscard]] static size_t offset(const size_t level) {
             return level * (level + 1) / 2;
         }
@@ -58,6 +119,31 @@ namespace merutilm::rff2 {
                 periodArray[i] = sum;
             }
             return periodArray;
+        }
+
+    private:
+        /**
+         * Moves the overflowed or negative part to the next coefficient,
+         * so that 0 <= (the value of the first row+1 coefficients) < (the period of the row).
+         * The coefficients can be negative temporarily, so they are treated as signed integers.
+         */
+        void normalize(const std::span<itt::ref> period, const size_t row) const {
+            const std::span lower = period.first(row + 1);
+            const std::span target = getLevelPeriod(row);
+            if (row > 0)
+                normalize(period, row - 1);
+            while (static_cast<int64_t>(lower.back()) < 0) {
+                std::ranges::transform(lower, target, lower.begin(), std::plus());
+                --period[row + 1];
+                if (row > 0)
+                    normalize(period, row - 1);
+            }
+            while (!isSmaller(lower, target)) {
+                std::ranges::transform(lower, target, lower.begin(), std::minus());
+                ++period[row + 1];
+                if (row > 0)
+                    normalize(period, row - 1);
+            }
         }
     };
 } // namespace merutilm::rff2

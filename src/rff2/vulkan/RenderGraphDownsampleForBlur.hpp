@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-08-29.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -9,12 +10,10 @@
 
 namespace merutilm::rff2 {
     class RenderGraphDownsampleForBlur final : public vkh::RenderPassGraphGenerator {
-
-        vkh::RenderPassAttachment *resultAttachment = nullptr;
-
     public:
         enum class DescIndexer : uint8_t { FOG, BLOOM };
 
+        vkh::RenderPassAttachment *resultAttachment = nullptr;
         GPCDownsampleForBlur *downsample = nullptr;
         DescIndexer descIndexer;
 

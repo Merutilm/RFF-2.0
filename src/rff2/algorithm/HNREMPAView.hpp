@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 11/9/26.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -34,16 +35,26 @@ namespace merutilm::rff2 {
             }
         }
 
+        /** @param maxSkip the longer approximations are not used */
         [[nodiscard]] const PA<Num> *lookup(HNREReferenceView<Num> &referenceView, itt::ref refIteration,
-                                            const complex<Num> &dz) noexcept;
+                                            const complex<Num> &dz, itt::ref maxSkip) noexcept;
 
         [[nodiscard]] bool hasNthNext(size_t level) const;
 
     private:
         [[nodiscard]] const PA<Num> *uLookup(HNREReferenceView<Num> &referenceView, itt::ref refIteration,
-                                             complex<Num> dz) noexcept;
+                                             complex<Num> dz, itt::ref maxSkip) noexcept;
         [[nodiscard]] const PA<Num> *cLookup(HNREReferenceView<Num> &referenceView, itt::ref refIteration,
-                                             complex<Num> dz) noexcept;
+                                             complex<Num> dz, itt::ref maxSkip) noexcept;
+
+        /** the number of the levels which are not longer than maxSkip, at least 1. */
+        [[nodiscard]] static size_t countUsableLevels(const auto &table, const itt::ref maxSkip) {
+            size_t levels = table.size();
+            while (levels > 1 && table[levels - 1].skip > maxSkip) {
+                --levels;
+            }
+            return levels;
+        }
 
         void nextPulledTableIndex();
 
@@ -68,11 +79,11 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     const PA<Num> *HNREMPAView<Num>::lookup(HNREReferenceView<Num> &referenceView, const itt::ref refIteration,
-                                            const complex<Num> &dz) noexcept {
+                                            const complex<Num> &dz, const itt::ref maxSkip) noexcept {
         if (compressor.empty()) {
-            return uLookup(referenceView, refIteration, dz);
+            return uLookup(referenceView, refIteration, dz, maxSkip);
         } else {
-            return cLookup(referenceView, refIteration, dz);
+            return cLookup(referenceView, refIteration, dz, maxSkip);
         }
     }
 
@@ -84,7 +95,7 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     const PA<Num> *HNREMPAView<Num>::uLookup(HNREReferenceView<Num> &referenceView, const itt::ref refIteration,
-                                             const complex<Num> dz) noexcept {
+                                             const complex<Num> dz, const itt::ref maxSkip) noexcept {
         if (refIteration == 0 || !data.pool) {
             return nullptr;
         }
@@ -105,8 +116,8 @@ namespace merutilm::rff2 {
         // This table cannot be empty because the pre-processing is done.
         pa = &table.front();
 
-        if (pa->isValid(r)) {
-            for (size_t j = table.size(); j > 1; --j) {
+        if (pa->skip <= maxSkip && pa->isValid(r)) {
+            for (size_t j = countUsableLevels(table, maxSkip); j > 1; --j) {
                 if (const PA<Num> *test = &table[j - 1]; test->isValid(r)) {
                     pa = test;
                     break;
@@ -120,7 +131,7 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     const PA<Num> *HNREMPAView<Num>::cLookup(HNREReferenceView<Num> &referenceView, const itt::ref refIteration,
-                                             const complex<Num> dz) noexcept {
+                                             const complex<Num> dz, const itt::ref maxSkip) noexcept {
         if (refIteration == 0) {
             reset();
             return nullptr;
@@ -157,8 +168,8 @@ namespace merutilm::rff2 {
         // This table cannot be empty because the pre-processing is done.
         pa = &table.front();
 
-        if (pa->isValid(r)) {
-            for (size_t j = table.size(); j > 1; --j) {
+        if (pa->skip <= maxSkip && pa->isValid(r)) {
+            for (size_t j = countUsableLevels(table, maxSkip); j > 1; --j) {
                 const size_t level = j - 1;
                 const PA<Num> *test = &table[level];
                 if (test->isValid(r)) {

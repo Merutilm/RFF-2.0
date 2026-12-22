@@ -65,10 +65,10 @@ namespace merutilm::rff2 {
         std::unique_ptr<PixelIterationBuffer> pixelIterationBuffer = nullptr;
 
         bool updateStagingBuffer = false;
-        // key of the modular values which the shader is using
-        ModularIterationKey displayedModularKey;
-        // key of the modular values in the snapshot buffer, which is written at every frame
-        ModularIterationKey snapshotModularKey;
+        // true if the image of the last frame must be captured, to show it until the pixels are computed
+        bool captureSnapshot = false;
+        // empty if the images are recreated and nothing is rendered yet
+        std::optional<uint32_t> lastFrameIndex;
 
         template<typename F>
             requires std::is_invocable_v<F>
@@ -92,8 +92,8 @@ namespace merutilm::rff2 {
 
         /** Uploads the modular lengths. The staging buffers must be filled with the same key. */
         void displayModular(const bool filled = true) {
-            displayedModularKey = filled ? pixelIterationBuffer->getModularKey() : ModularIterationKey{};
-            descriptorStorage->iteration->setModularLengths(displayedModularKey.lengths);
+            const ModularIterationKey key = filled ? pixelIterationBuffer->getModularKey() : ModularIterationKey{};
+            descriptorStorage->iteration->setModularLengths(key.lengths);
         }
 
     protected:
@@ -189,12 +189,13 @@ namespace merutilm::rff2 {
                 return wc.getSharedImageContext().getImageContextMF(index)[frameIndex].image;
             };
 
+            cmdCaptureSnapshot(commandBuffer.getCommandBufferHandle());
 
             if (updateStagingBuffer) {
                 updateStagingBuffer = false;
 
                 descriptorStorage->iteration->cmdRefreshIterations(
-                        commandBuffer, pixelIterationBuffer->visibleLogIterationBuf->getContext());
+                        commandBuffer, pixelIterationBuffer->logBuf().getContext());
                 auto &ctx = descriptorStorage->iteration->getResultIterationBuffer();
                 vkh::BarrierUtils::cmdBufferMemoryBarrier(commandBuffer.getCommandBufferHandle(),
                                                           VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
@@ -216,7 +217,6 @@ namespace merutilm::rff2 {
                                                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
                 }
             }
-            snapshotModularKey = displayedModularKey;
 
 
             // [BARRIER] Safe-copy iteration buffer
@@ -360,8 +360,59 @@ namespace merutilm::rff2 {
                     wc.getSwapchain().getSwapchainImages()[swapchainImageIndex]);
 
             RendererImGui::cmdRender(swapchainImageIndex);
+            lastFrameIndex = frameIndex;
         }
 
         void cleanup() override { pixelIterationBuffer = nullptr; }
+
+    private:
+        /** The result of the last frame is already zoomed and moved, so it is only required to copy. */
+        void cmdCaptureSnapshot(const VkCommandBuffer cbh) {
+            if (lastFrameIndex && !captureSnapshot)
+                return;
+
+            captureSnapshot = false;
+            using namespace SharedImageContextIndices;
+            auto &sic = wc.getSharedImageContext();
+            const vkh::ImageContext &snapshot = sic.getImageContext(MAIN_RENDER_IMAGE_SNAPSHOT);
+
+            // the frames in flight can be reading the snapshot
+            vkh::BarrierUtils::cmdImageMemoryBarrier(
+                    cbh, snapshot.image, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+
+            if (lastFrameIndex) {
+                const vkh::ImageContext &result =
+                        sic.getImageContextMF(MF_MAIN_RENDER_IMAGE_PRIMARY)[*lastFrameIndex];
+                vkh::BarrierUtils::cmdImageMemoryBarrier(
+                        cbh, result.image, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                        VK_PIPELINE_STAGE_TRANSFER_BIT);
+                vkh::BufferImageContextUtils::cmdCopyEqualSizeImage(cbh, 0, result, snapshot);
+                vkh::BarrierUtils::cmdImageMemoryBarrier(
+                        cbh, result.image, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT,
+                        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            } else {
+                constexpr VkClearColorValue BLACK = {.float32 = {0, 0, 0, 1}};
+                constexpr VkImageSubresourceRange RANGE = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                                           .baseMipLevel = 0,
+                                                           .levelCount = 1,
+                                                           .baseArrayLayer = 0,
+                                                           .layerCount = 1};
+                vkCmdClearColorImage(cbh, snapshot.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &BLACK, 1, &RANGE);
+            }
+
+            vkh::BarrierUtils::cmdImageMemoryBarrier(
+                    cbh, snapshot.image, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        }
+
     };
 } // namespace merutilm::rff2
