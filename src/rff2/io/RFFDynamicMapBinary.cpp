@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-05-08.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #include "RFFDynamicMapBinary.hpp"
@@ -12,15 +13,24 @@
 
 namespace merutilm::rff2 {
 
+    constexpr static uint32_t MAX_LEVELS = 4096;
+
     inline const RFFDynamicMapBinary RFFDynamicMapBinary::DEFAULT =
             RFFDynamicMapBinary(0, dex(0), 0, std::vector<double>(), 0, 0);
 
     RFFDynamicMapBinary::RFFDynamicMapBinary(const double logZoom, const dex period, const double logMaxIteration,
                                              std::vector<double> logIterations, const uint32_t width,
-                                             const uint32_t height) :
+                                             const uint32_t height, HNREPeriodMat periodMat,
+                                             std::vector<itt::ptb> iterations, std::vector<double> decIterations) :
         RFFMapBinary(logZoom), period(period), logMaxIteration(logMaxIteration),
-        logIterations(std::move(logIterations)), width(width), height(height) {
+        logIterations(std::move(logIterations)), width(width), height(height),
+        periodMat(std::move(periodMat)), iterations(std::move(iterations)), decIterations(std::move(decIterations)) {
         static_assert(RFFBinaryRequirements<RFFDynamicMapBinary>);
+    }
+
+    bool RFFDynamicMapBinary::hasRawIterations() const {
+        const size_t len = static_cast<size_t>(width) * height;
+        return periodMat.levels() > 0 && iterations.size() == len * periodMat.levels() && decIterations.size() == len;
     }
 
 
@@ -86,6 +96,31 @@ namespace merutilm::rff2 {
                 i[j] = std::log10(i[j]);
             }
         }
+
+        if (version >= 10) {
+            uint32_t levels = 0;
+            IOUtilities::readAndDecode(in, &levels);
+            // a level at least doubles the period, so the larger one is a corrupted file
+            if (in.good() && levels > 0 && levels <= MAX_LEVELS) {
+                std::vector<itt::ref> rawMat(HNREPeriodMat::offset(levels));
+                std::vector<itt::ptb> iterations(i.size() * levels);
+                std::vector<double> decIterations(i.size());
+                IOUtilities::readAndDecode(in, &rawMat);
+                IOUtilities::readAndDecode(in, &iterations);
+                IOUtilities::readAndDecode(in, &decIterations);
+                if (in.good()) {
+                    return RFFDynamicMapBinary{lz,
+                                               p,
+                                               lm,
+                                               std::move(i),
+                                               w,
+                                               h,
+                                               HNREPeriodMat(std::move(rawMat), levels),
+                                               std::move(iterations),
+                                               std::move(decIterations)};
+                }
+            }
+        }
         return RFFDynamicMapBinary{lz, p, lm, std::move(i), w, h};
     }
 
@@ -105,6 +140,14 @@ namespace merutilm::rff2 {
         IOUtilities::encodeAndWrite(out, period);
         IOUtilities::encodeAndWrite(out, logMaxIteration);
         IOUtilities::encodeAndWrite(out, logIterations);
+
+        const uint32_t levels = hasRawIterations() ? static_cast<uint32_t>(periodMat.levels()) : 0;
+        IOUtilities::encodeAndWrite(out, levels);
+        if (levels > 0) {
+            IOUtilities::encodeAndWrite(out, periodMat.getRaw());
+            IOUtilities::encodeAndWrite(out, iterations);
+            IOUtilities::encodeAndWrite(out, decIterations);
+        }
     }
 
 } // namespace merutilm::rff2

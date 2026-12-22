@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-06-08.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #pragma once
@@ -88,7 +89,7 @@ namespace merutilm::rff2 {
         auto it = std::vector<char>(t->size() * sizeof(T));
         in.read(it.data(), static_cast<std::streamsize>(it.size()));
 
-        for (uint32_t i = 0; i < it.size(); i += sizeof(T)) {
+        for (size_t i = 0; i < it.size(); i += sizeof(T)) {
             auto iSubArr = std::array<char, sizeof(T)>();
             memcpy(&iSubArr, &it[i], sizeof(T));
             fromBinaryArray(iSubArr, &(*t)[i / sizeof(T)]);

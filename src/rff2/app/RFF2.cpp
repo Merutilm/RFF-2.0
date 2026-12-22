@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-08-08.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #include "RFF2.hpp"
@@ -118,6 +119,7 @@ namespace merutilm::rff2 {
             recomputeMode = requests.recomputeMode;
         }
         if (doRecompute) {
+            refreshModularIteration();
             recomputeThreaded(recomputeMode);
             // it is threaded, do not notify
         }
@@ -195,6 +197,7 @@ namespace merutilm::rff2 {
                                                 .mpa = ClcApproxPresets::UltraFast().genMPA(),
                                                 .perturbation = {.logMaxIteration = 3,
                                                                  .smoothIteration = true,
+                                                                 .modularIteration = true,
                                                                  .autoMaxIteration = true,
                                                                  .interiorDetectRadiusPower = 9,
                                                                  .autoIterationMultiplier = 100,
@@ -237,6 +240,7 @@ namespace merutilm::rff2 {
                                            .mpa = ClcApproxPresets::UltraFast().genMPA(),
                                            .perturbation = {.logMaxIteration = 3,
                                                             .smoothIteration = true,
+                                                            .modularIteration = true,
                                                             .autoMaxIteration = true,
                                                             .interiorDetectRadiusPower = 9,
                                                             .autoIterationMultiplier = 100,
@@ -460,13 +464,15 @@ namespace merutilm::rff2 {
         time = t;
 
         if (updateFractalFrame && !zoomAnimationInfo.animationReserved && !zoomAnimationInfo.dragging) {
-            renderer->updateStagingBuffer |= renderer->pixelIterationBuffer->visibleLogIterationBuf->fill();
-            //TODO fill() => to palette
+            renderer->updateStagingBuffer |= renderer->pixelIterationBuffer->fill();
 
             if (recomputeFirstRefresh) {
                 recomputeFirstRefresh = false;
                 loadSnapshot();
+                renderer->updateStagingBuffer |= renderer->pixelIterationBuffer->fill();
             }
+
+            renderer->displayModular();
 
             renderer->descriptorStorage->iteration->applyLogMaxIteration();
             zoomAnimationInfo.reset();
@@ -490,6 +496,10 @@ namespace merutilm::rff2 {
         renderer->descriptorStorage->fog->set(s.shader.fog);
         renderer->descriptorStorage->bloom->set(s.shader.bloom);
         renderer->descriptorStorage->noiseReduction->set(s.shader.noiseReduction);
+        if (renderer->pixelIterationBuffer->applyShader(s.shader)) {
+            renderer->updateStagingBuffer |= renderer->pixelIterationBuffer->fill();
+            renderer->displayModular();
+        }
 #ifdef USE_EXPERIMENTAL_3D
         renderer->descriptorStorage->camera3d->set(s.shader.fractal3D);
         renderer->descriptorStorage->fractal3d->set(s.shader.fractal3D);
@@ -502,12 +512,15 @@ namespace merutilm::rff2 {
         const auto &[dWidth, dHeight] =
                 RendererUtils::getBlurredImageExtent(swapchainExtent, settings.render.display.clarityMultiplier);
         const auto &[sWidth, sHeight] = rootWindowContext->getSwapchain().getSwapchainExtent();
+        const bool useModular = useModularIteration(settings);
 
         // shared
         renderer->descriptorStorage->batchResult->resizeBatchResultBuffer(rootWindowContext->getCommandPool(), iw, ih);
         renderer->descriptorStorage->iteration->resetIterationBuffer(rootWindowContext->getCommandPool(), iw, ih);
         renderer->descriptorStorage->iterationSnapshot->resetIterationBuffer(rootWindowContext->getCommandPool(), iw,
                                                                              ih);
+        renderer->descriptorStorage->iteration->resetModularBuffer(iw, ih, useModular);
+        renderer->descriptorStorage->iterationSnapshot->resetModularBuffer(iw, ih, useModular);
 
         // unique
         renderer->rccDownsample->downsample->setRescaledResolution(GPCDownsampleForBlur::DESC_INDEX_RESAMPLE_IMAGE_FOG,
@@ -524,7 +537,34 @@ namespace merutilm::rff2 {
         renderer->computeIgnoreIsolated->setExtent({.width = iw, .height = ih});
 
         //visible buffer
-        renderer->pixelIterationBuffer->resize(iw, ih);
+        renderer->pixelIterationBuffer->resize(iw, ih, useModular);
+        renderer->displayModular();
+        renderer->snapshotModularKey = {};
+        renderer->updateStagingBuffer = true;
+    }
+
+    void RFF2::refreshModularIteration() {
+        const bool useModular = useModularIteration(settings);
+        const auto &buffer = renderer->pixelIterationBuffer;
+        if (buffer->isUsingModular() == useModular)
+            return;
+
+        // the render threads are writing to the buffers
+        state.cancel();
+        rootWindowContext->core.getLogicalDevice().waitDeviceIdle();
+
+        const uint32_t w = buffer->width;
+        const uint32_t h = buffer->height;
+        const bool filled = !buffer->isDefaultRemained();
+        buffer->setUseModular(useModular);
+        renderer->descriptorStorage->iteration->resetModularBuffer(w, h, useModular);
+        renderer->descriptorStorage->iterationSnapshot->resetModularBuffer(w, h, useModular);
+        if (filled)
+            buffer->fill();
+
+        // the previous image must be kept until the first refresh
+        renderer->displayModular(filled);
+        renderer->snapshotModularKey = {};
         renderer->updateStagingBuffer = true;
     }
 
@@ -762,8 +802,10 @@ namespace merutilm::rff2 {
         renderer->descriptorStorage->iteration->setLogMaxIteration(map.logMaxIteration);
         renderer->descriptorStorage->iteration->applyLogMaxIteration();
 
-        //TODO fill logIteration
-        renderer->pixelIterationBuffer->visibleLogIterationBuf->fill(map.logIterations);
+        renderer->pixelIterationBuffer->overwriteAll(map.logIterations, map.periodMat, map.iterations,
+                                                     map.decIterations, map.logMaxIteration);
+        renderer->pixelIterationBuffer->fill();
+        renderer->displayModular();
         renderer->updateStagingBuffer = true;
     }
 
@@ -930,7 +972,9 @@ namespace merutilm::rff2 {
             saveBackup();
 
         assert(renderData->getReference());
-        renderer->pixelIterationBuffer->reloadIterationBuf(renderData->getReference()->periodMat);
+        renderer->pixelIterationBuffer->reloadIterationBuf(renderData->getReference()->periodMat,
+                                                           s.fractal.perturbation.logMaxIteration,
+                                                           !s.render.computeShader.use);
         renderer->pixelIterationBuffer->fillDefault();
     }
 
@@ -1010,9 +1054,11 @@ namespace merutilm::rff2 {
     void RFF2::loadSnapshot() const {
 
         const auto &srcCtx = renderer->descriptorStorage->iterationSnapshot->getResultIterationBuffer();
-
-        //TODO additional buffer(palette, slope, ...) required
+        const auto &srcModCtx = renderer->descriptorStorage->iterationSnapshot->getModularIterationBuffer();
         const auto &dstCtx = renderer->pixelIterationBuffer->visibleLogIterationBuf->getContext();
+
+        const ModularIterationKey snapshotKey = renderer->snapshotModularKey;
+        const ModularIterationKey &currentKey = renderer->pixelIterationBuffer->getModularKey();
 
         multithreadedManager->fence->waitAndReset();
         {
@@ -1032,12 +1078,25 @@ namespace merutilm::rff2 {
                     multithreadedManager->commandBuffer->getCommandBufferHandle(), VK_ACCESS_TRANSFER_WRITE_BIT,
                     VK_ACCESS_SHADER_READ_BIT, dstCtx.buffer, 0, dstCtx.bufferSize, VK_PIPELINE_STAGE_TRANSFER_BIT,
                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+
+            if (renderer->pixelIterationBuffer->isUsingModular()) {
+                vkh::BarrierUtils::cmdBufferMemoryBarrier(
+                        multithreadedManager->commandBuffer->getCommandBufferHandle(), VK_ACCESS_SHADER_WRITE_BIT,
+                        VK_ACCESS_TRANSFER_READ_BIT, srcModCtx.buffer, 0, srcModCtx.bufferSize,
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+            }
+            for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
+                if (currentKey.isActive(i) && currentKey.isCompatible(snapshotKey, i)) {
+                    renderer->descriptorStorage->iterationSnapshot->cmdLoadModular(
+                            *multithreadedManager->commandBuffer,
+                            renderer->pixelIterationBuffer->modularBuf(i).getContext(), i);
+                }
+            }
         }
 
         multithreadedManager->fence->wait();
 
-        //TODO additional buffer(palette, slope, ...) required
-        renderer->pixelIterationBuffer->visibleLogIterationBuf->loadIfDefault();
+        renderer->pixelIterationBuffer->loadIfDefault(snapshotKey);
     }
 
 

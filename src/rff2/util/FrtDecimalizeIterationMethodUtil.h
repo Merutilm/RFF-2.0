@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-05-04.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #pragma once
@@ -23,11 +24,15 @@ namespace merutilm::rff2::FrtDecimalizeIterationMethodUtil {
         }
     }
 
+    /**
+     * iteration[0] is the remainder of the lowest level, and iteration[i + 1] is multiplied by the period of level i.
+     * The period of the highest level is not used, unless iteration contains the multiplier of it.
+     */
     [[nodiscard]] inline double getPaletteOffsetFromIteration(const std::vector<double> &pmod, const std::span<const itt::ptb> iteration, const double iterationD, const double paletteLength) {
-        assert(pmod.size() + 1 == iteration.size());
-        double a = iteration[0];
-        for (size_t i = 0; i < pmod.size(); ++i) {
-            a += iteration[i + 1] * pmod[i];
+        assert(!iteration.empty() && iteration.size() <= pmod.size() + 1);
+        double a = std::fmod(static_cast<double>(iteration[0]), paletteLength);
+        for (size_t i = 0; i + 1 < iteration.size(); ++i) {
+            a += std::fmod(static_cast<double>(iteration[i + 1]) * pmod[i], paletteLength);
         }
         return std::fmod(a + iterationD, paletteLength);
     }

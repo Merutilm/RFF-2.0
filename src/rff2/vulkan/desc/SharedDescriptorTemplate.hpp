@@ -1,9 +1,11 @@
 //
 // Created by Merutilm on 2025-07-19.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #pragma once
 #include <memory>
+#include "../../algorithm/ModularIteration.hpp"
 #include "vulkan-helper/engine/manage/DescriptorManager.hpp"
 #include "vulkan-helper/engine/wrapped/DescriptorTemplate.hpp"
 
@@ -62,9 +64,11 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
 
         static constexpr uint32_t BINDING_UBO_ITERATION_INFO = 0;
         static constexpr uint32_t BINDING_SSBO_ITERATION_MATRIX = 1;
+        static constexpr uint32_t BINDING_SSBO_MODULAR_ITERATION = 2;
 
         static constexpr uint32_t TARGET_UBO_ITERATION_EXTENT = 0;
         static constexpr uint32_t TARGET_UBO_ITERATION_LOG_MAX = 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_MODULAR_LENGTHS = 2; // ~ 2 + MODULAR_CHANNELS
 
         static constexpr uint32_t TARGET_SSBO_LOG_ITERATION_BUFFER = 0;
 
@@ -75,6 +79,9 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             auto infoManager = vkh::HostDataObjectManager();
             infoManager.reserve<glm::uvec2>(TARGET_UBO_ITERATION_EXTENT);
             infoManager.reserve<double>(TARGET_UBO_ITERATION_LOG_MAX);
+            for (uint32_t i = 0; i < MODULAR_CHANNELS; ++i) {
+                infoManager.reserve<double>(TARGET_UBO_ITERATION_MODULAR_LENGTHS + i);
+            }
 
             auto bufferManager = vkh::HostDataObjectManager();
             bufferManager.reserveArray<double>(TARGET_SSBO_LOG_ITERATION_BUFFER, 1);
@@ -83,8 +90,13 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
                                                       vkh::BufferLocalization::BIDIRECTIONAL, false);
             auto ssbo = std::make_unique<vkh::ShaderStorage>(core, std::move(bufferManager),
                                                              vkh::BufferLocalization::BIDIRECTIONAL, false);
+
+            // all channels are placed consecutively, [channel * width * height + index]
+            // dummyBuffer is bound while the modular iteration is not used
+            auto modularSSBO = std::make_unique<vkh::ExternShaderStorage>(sharedResource.dummyBuffer);
             descManager.appendUBO(BINDING_UBO_ITERATION_INFO, STAGE, std::move(ubo));
             descManager.appendSSBO(BINDING_SSBO_ITERATION_MATRIX, STAGE, std::move(ssbo));
+            descManager.appendExternSSBO(BINDING_SSBO_MODULAR_ITERATION, STAGE, std::move(modularSSBO));
 
             managers.emplace_back(std::move(descManager));
         }

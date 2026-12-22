@@ -1,3 +1,6 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-22.
+//
 #version 450
 #include <common.glsl>
 
@@ -18,6 +21,10 @@ layout(set = 0, binding = 0) uniform sampler2D canvas;
 layout (set = 3, binding = 1) writeonly buffer SnapshotSSBO {
     double iterations[];
 } snapshot_settings;
+
+layout (set = 3, binding = 2) writeonly buffer SnapshotModularSSBO {
+    double iterations[];
+} snapshot_modular_settings;
 
 
 
@@ -40,9 +47,17 @@ void main() {
 
     vec2 iter_coord = vec2(coord * iteration_info_settings.extent);
 
+    uint index = get_iteration_index(curr_iter_coord);
+
     if(iter_coord.x < 0 || iter_coord.y < 0 || iter_coord.x >= iteration_info_settings.extent.x || iter_coord.y >= iteration_info_settings.extent.y) {
-        snapshot_settings.iterations[get_iteration_index(curr_iter_coord)] = 0;
+        snapshot_settings.iterations[index] = 0;
+        for (uint c = 0; c < IMC_COUNT; ++c) {
+            if (is_modular_available(c)) snapshot_modular_settings.iterations[get_modular_index(c, index)] = 0;
+        }
         return;
     }
-    snapshot_settings.iterations[get_iteration_index(curr_iter_coord)] = get_iteration_interpolated(iter_coord);
+    snapshot_settings.iterations[index] = get_iteration_interpolated(iter_coord);
+    for (uint c = 0; c < IMC_COUNT; ++c) {
+        if (is_modular_available(c)) snapshot_modular_settings.iterations[get_modular_index(c, index)] = get_modular_iteration_interpolated(c, iter_coord);
+    }
 }

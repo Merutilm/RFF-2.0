@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-05-18.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #pragma once
@@ -62,6 +63,12 @@ namespace merutilm::rff2 {
                      std::vector<std::optional<HNREMPAView<Num>>> &mpaViews) const noexcept;
 
     private:
+        [[nodiscard]] itt::ptb remainedIteration(const dex iteration) const {
+            const dex remained = maxIteration - iteration;
+            return remained >= dex(static_cast<double>(itt::PTB_MAX >> 1)) ? itt::PTB_MAX >> 1
+                                                                          : static_cast<itt::ptb>(remained);
+        }
+
         [[nodiscard]] bool checkInteriorBasic(const complex<Num> &c) const;
 
         bool checkInteriorAndApply(const complex<Num> &dz, std::array<complex<Num>, 8> &pdz,
@@ -96,6 +103,7 @@ namespace merutilm::rff2 {
     void MB2Perturbator<Num>::compute(IterationView &itView, const complex<Num> &dc,
                                       std::vector<HNREReferenceView<Num>> &referenceViews,
                                       std::vector<std::optional<HNREMPAView<Num>>> &mpaViews) const noexcept {
+        // the modular values are generated at PixelIterationBuffer::publish()
         if (mpa.hnreList.size() == 1) {
             computeIterationInternal(itView, dc, referenceViews[0], mpaViews[0].has_value() ? &*mpaViews[0] : nullptr);
         } else {
@@ -206,20 +214,17 @@ namespace merutilm::rff2 {
 
         double logIt;
         if (ptbSettings.absoluteIterationMode) {
-            logIt = rff_math::log10(static_cast<double>(std::max(intIter, static_cast<itt::ptb>(1))));
+            const itt::ptb absIter = std::max(absIteration, static_cast<itt::ptb>(1));
+            logIt = rff_math::log10(static_cast<double>(absIter));
+            itView.iterationsArray[0] = absIter;
+            *itView.decIteration = 0;
         } else {
             logIt = maxReached ? ptbSettings.logMaxIteration : rff_math::log10(intIter + decIter);
+            itView.iterationsArray[0] = maxReached ? itt::PTB_MAX : intIter;
+            *itView.decIteration = decIter;
         }
 
         *itView.logIteration = logIt;
-        itView.iterationsArray[0] = maxReached ? itt::PTB_MAX : intIter;
-
-        const double mod = maxReached ? 0 : intIter + decIter;
-        *itView.paletteMod = mod;
-        *itView.stripe1Mod = mod;
-        *itView.stripe2Mod = mod;
-        *itView.slopeMod = mod;
-        // no modular operation, giving huge period over the 1e14 is undefined behaviour
     }
 
 
@@ -239,24 +244,15 @@ namespace merutilm::rff2 {
 
         bool maxReached = false;
 
-        *itView.logIteration = 0;
-        *itView.paletteMod = 0;
-        *itView.stripe1Mod = 0;
-        *itView.stripe2Mod = 0;
-        *itView.slopeMod = 0;
-
-
         for (size_t i = mpa.hnreList.size(); i > 0; --i) {
             const HNREMPAData<Num> &data = mpa.hnreList[i - 1];
             auto &referenceView = referenceViews[i - 1];
             auto &mpaView = mpaViews[i - 1];
             auto *const mpaViewPtr = mpaView.has_value() ? &*mpaView : nullptr;
 
-            if (maxReached) {
-                *itView.logIteration = ptbSettings.absoluteIterationMode
-                                               ? rff_math::log10(static_cast<double>(absIteration))
-                                               : ptbSettings.logMaxIteration;
-                return;
+            if (maxReached || iteration >= maxIteration) {
+                maxReached = true;
+                break;
             }
 
             const itt::ptb hnreMaxIteration =
@@ -266,7 +262,7 @@ namespace merutilm::rff2 {
                             mpaViewPtr, &candidate);
             } else {
                 hnreIterate(dz, data, dcAdjusted, itView.iterationsArray[0], *itView.decIteration, maxReached, absIteration,
-                            static_cast<itt::ptb>(maxIteration - rff_math::exp10(*itView.logIteration)), referenceView,
+                            remainedIteration(iteration), referenceView,
                             mpaViewPtr, nullptr);
             }
             iteration += dex(itView.iterationsArray[i - 1]) * data.hnreTarget->prevMergedPeriod;
@@ -278,11 +274,17 @@ namespace merutilm::rff2 {
             }
         }
         if (ptbSettings.absoluteIterationMode) {
-            *itView.logIteration = rff_math::log10(static_cast<double>(std::max(absIteration, static_cast<itt::ptb>(1))));
+            // the actual loop count has no relation to the period of each level
+            const itt::ptb absIter = std::max(absIteration, static_cast<itt::ptb>(1));
+            std::ranges::fill(itView.iterationsArray, 0);
+            itView.iterationsArray[0] = absIter;
+            *itView.decIteration = 0;
+            *itView.logIteration = rff_math::log10(static_cast<double>(absIter));
         } else {
+            if (maxReached)
+                itView.iterationsArray[0] = itt::PTB_MAX;
             *itView.logIteration = maxReached ? ptbSettings.logMaxIteration : rff_math::log10(iteration + *itView.decIteration);
         }
-        //TODO set modular iteration
     }
 
 

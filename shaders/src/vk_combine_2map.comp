@@ -1,3 +1,6 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-22.
+//
 #version 450
 #include <common.glsl>
 
@@ -28,6 +31,14 @@ layout (set = 0, binding = 1) buffer Iteration2MapZoomedSSBO {
     double log_iterations[];
 } it2map_zoomed_settings;
 
+layout (set = 0, binding = 2) buffer Iteration2MapNormalModularSSBO {
+    double iterations[];
+} it2map_normal_modular_settings;
+
+layout (set = 0, binding = 3) buffer Iteration2MapZoomedModularSSBO {
+    double iterations[];
+} it2map_zoomed_modular_settings;
+
 
 layout (set = 1, binding = 0) uniform VideoUBO {
     double default_zoom_increment;
@@ -48,9 +59,33 @@ double get_log_iteration_zoomed(ivec2 iter_coord, ivec2 offset) {
     return it2map_zoomed_settings.log_iterations[get_iteration_index(iter_coord, offset)];
 }
 
-void set_iteration_output(ivec2 iter_coord, double value) {
-    iteration_settings.log_iterations[get_iteration_index(iter_coord)] = value;
+double get_modular_normal(uint channel, ivec2 iter_coord, ivec2 offset) {
+    if (!is_modular_available(channel)) return 0;
+    return it2map_normal_modular_settings.iterations[get_modular_index(channel, get_iteration_index(iter_coord, offset))];
 }
+
+double get_modular_zoomed(uint channel, ivec2 iter_coord, ivec2 offset) {
+    if (!is_modular_available(channel)) return 0;
+    return it2map_zoomed_modular_settings.iterations[get_modular_index(channel, get_iteration_index(iter_coord, offset))];
+}
+
+vec3 get_color_normal(double log_iteration, ivec2 iter_coord, ivec2 offset) {
+    return palette_get_color(log_iteration, get_modular_normal(IMC_PALETTE, iter_coord, offset)).rgb
+    * stripe_get_multiplier(log_iteration, get_modular_normal(IMC_STRIPE1, iter_coord, offset), get_modular_normal(IMC_STRIPE2, iter_coord, offset));
+}
+
+vec3 get_color_zoomed(double log_iteration, ivec2 iter_coord, ivec2 offset) {
+    return palette_get_color(log_iteration, get_modular_zoomed(IMC_PALETTE, iter_coord, offset)).rgb
+    * stripe_get_multiplier(log_iteration, get_modular_zoomed(IMC_STRIPE1, iter_coord, offset), get_modular_zoomed(IMC_STRIPE2, iter_coord, offset));
+}
+
+// only the slope is required after this stage, because the palette and the stripe are already applied.
+void set_iteration_output(ivec2 iter_coord, double value, double slope_modular) {
+    uint index = get_iteration_index(iter_coord);
+    iteration_settings.log_iterations[index] = value;
+    if (is_modular_available(IMC_SLOPE)) iteration_modular_settings.iterations[get_modular_index(IMC_SLOPE, index)] = slope_modular;
+}
+
 
 void main() {
 
@@ -79,15 +114,15 @@ void main() {
     double z01 = get_log_iteration_zoomed(ztx_i, ivec2(0, 1));
     double z11 = get_log_iteration_zoomed(ztx_i, ivec2(1, 1));
 
-    vec3 nc00 = palette_get_color(n00).rgb * stripe_get_multiplier(n00);
-    vec3 nc10 = palette_get_color(n10).rgb * stripe_get_multiplier(n10);
-    vec3 nc01 = palette_get_color(n01).rgb * stripe_get_multiplier(n01);
-    vec3 nc11 = palette_get_color(n11).rgb * stripe_get_multiplier(n11);
+    vec3 nc00 = get_color_normal(n00, ntx_i, ivec2(0, 0));
+    vec3 nc10 = get_color_normal(n10, ntx_i, ivec2(1, 0));
+    vec3 nc01 = get_color_normal(n01, ntx_i, ivec2(0, 1));
+    vec3 nc11 = get_color_normal(n11, ntx_i, ivec2(1, 1));
 
-    vec3 zc00 = palette_get_color(z00).rgb * stripe_get_multiplier(z00);
-    vec3 zc10 = palette_get_color(z10).rgb * stripe_get_multiplier(z10);
-    vec3 zc01 = palette_get_color(z01).rgb * stripe_get_multiplier(z01);
-    vec3 zc11 = palette_get_color(z11).rgb * stripe_get_multiplier(z11);
+    vec3 zc00 = get_color_zoomed(z00, ztx_i, ivec2(0, 0));
+    vec3 zc10 = get_color_zoomed(z10, ztx_i, ivec2(1, 0));
+    vec3 zc01 = get_color_zoomed(z01, ztx_i, ivec2(0, 1));
+    vec3 zc11 = get_color_zoomed(z11, ztx_i, ivec2(1, 1));
 
     vec3 nc0 = nc00 - (nc00 - nc10) * nrt.x;
     vec3 nc1 = nc01 - (nc01 - nc11) * nrt.x;
@@ -106,11 +141,19 @@ void main() {
     double z = z1 - (z1 - z0) * zrt.y;
 
     if (ztx.x >= iteration_info_settings.extent.x - 1 || ztx.y >= iteration_info_settings.extent.y - 1 || ztx.x < 0 || ztx.y < 0 || z00 == 0) {
-        set_iteration_output(ivec2(gl_GlobalInvocationID.xy), n);
+        set_iteration_output(ivec2(gl_GlobalInvocationID.xy), n, interpolate_modular(
+        double[4](n00, n10, n01, n11),
+        double[4](get_modular_normal(IMC_SLOPE, ntx_i, ivec2(0, 0)), get_modular_normal(IMC_SLOPE, ntx_i, ivec2(1, 0)), get_modular_normal(IMC_SLOPE, ntx_i, ivec2(0, 1)), get_modular_normal(IMC_SLOPE, ntx_i, ivec2(1, 1))),
+        get_interpolation_weights(nrt), iteration_info_settings.slope_length
+        ));
         imageStore(merged_image_output, ivec2(gl_GlobalInvocationID.xy), vec4(nc, 1));
 
     } else {
-        set_iteration_output(ivec2(gl_GlobalInvocationID.xy), z);
+        set_iteration_output(ivec2(gl_GlobalInvocationID.xy), z, interpolate_modular(
+        double[4](z00, z10, z01, z11),
+        double[4](get_modular_zoomed(IMC_SLOPE, ztx_i, ivec2(0, 0)), get_modular_zoomed(IMC_SLOPE, ztx_i, ivec2(1, 0)), get_modular_zoomed(IMC_SLOPE, ztx_i, ivec2(0, 1)), get_modular_zoomed(IMC_SLOPE, ztx_i, ivec2(1, 1))),
+        get_interpolation_weights(zrt), iteration_info_settings.slope_length
+        ));
         imageStore(merged_image_output, ivec2(gl_GlobalInvocationID.xy), vec4(nc * (-r) + zc * (r + 1), 1));
     }
 }

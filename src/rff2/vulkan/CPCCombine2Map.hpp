@@ -1,8 +1,10 @@
 //
 // Created by Merutilm on 2025-09-06.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #pragma once
+#include <array>
 #include <vector>
 #include <vulkan-helper/engine/configurator/ComputePipelineConfigurator.hpp>
 #include "../calc/exponent.hpp"
@@ -14,6 +16,8 @@ namespace merutilm::rff2 {
         static constexpr uint32_t TARGET_I2MAP_SSBO_NORMAL_LOG_ITERATION = 0;
         static constexpr uint32_t BINDING_I2MAP_SSBO_ZOOMED = 1;
         static constexpr uint32_t TARGET_I2MAP_SSBO_ZOOMED_LOG_ITERATION = 0;
+        static constexpr uint32_t BINDING_I2MAP_SSBO_NORMAL_MODULAR = 2;
+        static constexpr uint32_t BINDING_I2MAP_SSBO_ZOOMED_MODULAR = 3;
         static constexpr uint32_t SET_VIDEO = 1;
         static constexpr uint32_t SET_PALETTE = 2;
         static constexpr uint32_t SET_TIME = 3;
@@ -26,7 +30,7 @@ namespace merutilm::rff2 {
             : ComputePipelineConfigurator(engine, wc, "vk_combine_2map.comp") {
         }
 
-        ~CPCCombine2Map() override = default;
+        ~CPCCombine2Map() override { destroyModularBuffers(); }
 
         CPCCombine2Map(const CPCCombine2Map &) = delete;
 
@@ -48,7 +52,16 @@ namespace merutilm::rff2 {
 
         void setAllLogIterations(const std::vector<double> &normal, const std::vector<double> &zoomed) const;
 
-        void set2MapSize(const VkExtent2D &extent);
+        /** The channels are placed consecutively. */
+        void setAllModularIterations(const std::vector<double> &normal, const std::vector<double> &zoomed) const;
+
+        void set2MapSize(const VkExtent2D &extent, bool useModular);
+
+    private:
+        // host-visible, empty if the modular iteration is not used
+        std::array<vkh::BufferContext, 2> modularBuffers = {};
+
+        void destroyModularBuffers();
 
     protected:
         void configurePushConstant(vkh::PipelineLayoutManager &pipelineLayoutManager) override;

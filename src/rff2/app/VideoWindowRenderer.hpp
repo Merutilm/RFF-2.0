@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-09-06.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #pragma once
@@ -147,6 +148,14 @@ namespace merutilm::rff2 {
                                                           outputBuffer.buffer, 0, outputBuffer.bufferSize,
                                                           VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                                                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+
+                if (settings.fractal.perturbation.modularIteration) {
+                    const auto &outputModularBuffer = descriptorStorage->iteration->getModularIterationBuffer();
+                    vkh::BarrierUtils::cmdBufferMemoryBarrier(
+                            cbh, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, outputModularBuffer.buffer, 0,
+                            outputModularBuffer.bufferSize, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                }
                 vkh::BarrierUtils::cmdImageMemoryBarrier(
                         cbh, mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_PRIMARY), VK_ACCESS_SHADER_WRITE_BIT,
                         VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0,

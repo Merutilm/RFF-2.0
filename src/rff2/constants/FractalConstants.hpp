@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-08-09.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #pragma once
@@ -17,6 +18,7 @@ namespace merutilm::rff2::Constants::Fractal {
     constexpr int64_t EXP10_ADDITION = 15;
     constexpr float BAILOUT_THRESHOLD_ITERATION_SMOOTHING_METHOD = 64;
     constexpr size_t MAX_PALETTE_LEN = 1000000;
+    constexpr double SLOPE_MODULAR_LEN = 1048576; // must be greater than the actual iteration difference of adjacent pixels
     constexpr double HNRE_MIN_PERIOD_MULTIPLIER = 8;
     constexpr double HNRE_MAX_W4_LOG_RADIUS = -4;
 } // namespace merutilm::rff2::Constants::Fractal

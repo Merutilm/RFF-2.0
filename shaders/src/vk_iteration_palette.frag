@@ -1,3 +1,6 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-22.
+//
 #version 450
 #include <common.glsl>
 
@@ -39,7 +42,7 @@ void main() {
         return;
     }
 
-    color = palette_get_color(iteration);
+    color = palette_get_color(iteration, get_modular_iteration(IMC_PALETTE, iter_coord));
 
     uint index = (iteration_info_settings.extent.y - iter_coord.y - 1) * iteration_info_settings.extent.x + iter_coord.x;
     if(smooth_zoom_settings.pos_delta == vec2(0) && smooth_zoom_settings.log_zoom_delta == 0 && perturbation_main_iterator == PMI_GPU && batch_result_data.completed[index] != 1){

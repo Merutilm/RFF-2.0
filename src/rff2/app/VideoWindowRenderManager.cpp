@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-09-06.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #include "VideoWindowRenderManager.hpp"
@@ -30,6 +31,33 @@ namespace merutilm::rff2 {
             auto &zoomedI = zoomed.logIterations;
             renderer->computeCombine2Map->setAllLogIterations(normalI, zoomedI);
         }
+
+        if (!targetSettings.fractal.perturbation.modularIteration) {
+            renderer->descriptorStorage->iteration->setModularLengths({});
+            return;
+        }
+
+        renderer->computeCombine2Map->setAllModularIterations(generateModular(normal, normalI.size()),
+                                                              generateModular(zoomed, normalI.size()));
+        renderer->descriptorStorage->iteration->setModularLengths(
+                ModularIterationKey::from(targetSettings.shader).lengths);
+    }
+
+    std::vector<double> VideoWindowRenderManager::generateModular(const RFFDynamicMapBinary &map,
+                                                                  const size_t len) const {
+        std::vector<double> result(len * MODULAR_CHANNELS);
+        if (map.logIterations.size() != len)
+            return result; // no zoomed map
+
+        std::array<std::span<double>, MODULAR_CHANNELS> out;
+        for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
+            out[i] = std::span(result).subspan(i * len, len);
+        }
+        ModularIteration(ModularIterationKey::from(targetSettings.shader), map.periodMat)
+                .computeAll(out, map.width, map.height, map.logIterations, map.iterations,
+                            map.hasRawIterations() ? map.periodMat.levels() : 0, map.decIterations,
+                            map.logMaxIteration);
+        return result;
     }
 
     void VideoWindowRenderManager::setMaxIterationDynamic(const double logMaxIteration) const {
@@ -49,7 +77,9 @@ namespace merutilm::rff2 {
         renderer->descriptorStorage->video->setDefaultZoomIncrement(targetSettings.video.data.defaultZoomIncrement);
 
         //unique
-        renderer->computeCombine2Map->set2MapSize(videoExtent);
+        const bool useModular = targetSettings.fractal.perturbation.modularIteration;
+        renderer->computeCombine2Map->set2MapSize(videoExtent, useModular);
+        renderer->descriptorStorage->iteration->resetModularBuffer(videoExtent.width, videoExtent.height, useModular);
     }
 
     void VideoWindowRenderManager::setTime(const double currentSec) const { renderer->currentSec = currentSec; }

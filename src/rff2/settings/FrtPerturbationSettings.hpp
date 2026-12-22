@@ -10,6 +10,7 @@ namespace merutilm::rff2 {
     struct FrtPerturbationSettings {
         double logMaxIteration;
         bool smoothIteration;
+        bool modularIteration;
         bool autoMaxIteration;
         uint8_t interiorDetectRadiusPower;
         uint16_t autoIterationMultiplier;

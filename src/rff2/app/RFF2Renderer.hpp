@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-09-05.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #pragma once
@@ -63,7 +64,11 @@ namespace merutilm::rff2 {
         std::unique_ptr<SharedDescriptorStorage> descriptorStorage = nullptr;
         std::unique_ptr<PixelIterationBuffer> pixelIterationBuffer = nullptr;
 
-        bool updateStagingBuffer;
+        bool updateStagingBuffer = false;
+        // key of the modular values which the shader is using
+        ModularIterationKey displayedModularKey;
+        // key of the modular values in the snapshot buffer, which is written at every frame
+        ModularIterationKey snapshotModularKey;
 
         template<typename F>
             requires std::is_invocable_v<F>
@@ -84,6 +89,12 @@ namespace merutilm::rff2 {
 
         RFF2Renderer &operator=(RFF2Renderer &&) = delete;
 
+
+        /** Uploads the modular lengths. The staging buffers must be filled with the same key. */
+        void displayModular(const bool filled = true) {
+            displayedModularKey = filled ? pixelIterationBuffer->getModularKey() : ModularIterationKey{};
+            descriptorStorage->iteration->setModularLengths(displayedModularKey.lengths);
+        }
 
     protected:
         void init() override {
@@ -189,7 +200,23 @@ namespace merutilm::rff2 {
                                                           VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                                                           ctx.buffer, 0, ctx.bufferSize, VK_PIPELINE_STAGE_TRANSFER_BIT,
                                                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+
+                for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
+                    if (pixelIterationBuffer->getModularKey().isActive(i)) {
+                        descriptorStorage->iteration->cmdRefreshModular(
+                                commandBuffer, pixelIterationBuffer->modularBuf(i).getContext(), i);
+                    }
+                }
+                if (pixelIterationBuffer->isUsingModular()) {
+                    auto &modCtx = descriptorStorage->iteration->getModularIterationBuffer();
+                    vkh::BarrierUtils::cmdBufferMemoryBarrier(commandBuffer.getCommandBufferHandle(),
+                                                              VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                                                              modCtx.buffer, 0, modCtx.bufferSize,
+                                                              VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                                              VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                }
             }
+            snapshotModularKey = displayedModularKey;
 
 
             // [BARRIER] Safe-copy iteration buffer

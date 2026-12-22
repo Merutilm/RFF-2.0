@@ -1,3 +1,6 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-22.
+//
 #include <desc_fractal_surface.glsl>
 #include <desc_iteration.glsl>
 #include <desc_time.glsl>
@@ -8,21 +11,36 @@
 #define UTILS_FRACTAL_SURFACE_INCLUDE
 
 
+// clockwise, from left-down
+const ivec2 SOBEL_OFFSETS[8] = ivec2[8](
+ivec2(-1, -1), ivec2(-1, 0), ivec2(-1, 1), ivec2(0, 1), ivec2(1, 1), ivec2(1, 0), ivec2(1, -1), ivec2(0, -1)
+);
+
 vec3 get_normal(
     ivec2 iter_coord, float m
 ) {
-    double ld = get_log_iteration(iter_coord, ivec2(-1, -1));
-    double d = get_log_iteration(iter_coord, ivec2(0, -1));
-    double rd = get_log_iteration(iter_coord, ivec2(1, -1));
-    double l = get_log_iteration(iter_coord, ivec2(-1, 0));
-    double r = get_log_iteration(iter_coord, ivec2(1, 0));
-    double lu = get_log_iteration(iter_coord, ivec2(-1, 1));
-    double u = get_log_iteration(iter_coord, ivec2(0, 1));
-    double ru = get_log_iteration(iter_coord, ivec2(1, 1));
+    double its[8];
+    double mods[8];
+    bool escaped[8];
+    for (int i = 0; i < 8; ++i) {
+        double log_iteration = get_log_iteration(iter_coord, SOBEL_OFFSETS[i]);
+        its[i] = log_to_iteration(log_iteration);
+        mods[i] = get_modular_iteration(IMC_SLOPE, iter_coord, SOBEL_OFFSETS[i]);
+        escaped[i] = is_escaped(log_iteration);
+    }
+
+#define SLOPE_DIFF(a, b) get_iteration_difference(its[a], its[b], mods[a], mods[b], escaped[a] && escaped[b] ? iteration_info_settings.slope_length : 0.0lf)
+    // (rd + 2r + ru) - (ld + 2l + lu)
+    double dx = SLOPE_DIFF(6, 0) + 2.0lf * SLOPE_DIFF(5, 1) + SLOPE_DIFF(4, 2);
+    // (lu + 2u + ru) - (ld + 2d + rd)
+    double dy = SLOPE_DIFF(2, 0) + 2.0lf * SLOPE_DIFF(3, 7) + SLOPE_DIFF(4, 6);
+#undef SLOPE_DIFF
+
     float multiplier = float(iteration_info_settings.extent.x) / 1280.0 * m;
 
-    float dzDx = clamp(float(exp10(rd + 2.0 * r + ru) - exp10(ld + 2.0 * l + lu)) * multiplier, -1e20, 1e20);
-    float dzDy = clamp(float(exp10(lu + 2.0 * u + ru) - exp10(ld + 2.0 * d + rd)) * multiplier, -1e20, 1e20);
+    // clamped before the conversion, to avoid the overflow of float
+    float dzDx = clamp(float(clamp(dx, -1e30lf, 1e30lf)) * multiplier, -1e18, 1e18);
+    float dzDy = clamp(float(clamp(dy, -1e30lf, 1e30lf)) * multiplier, -1e18, 1e18);
 
     vec2 uv = vec2(iter_coord) / vec2(iteration_info_settings.extent) + surface_settings.wave_offset;
     float t = float(time_settings.time);

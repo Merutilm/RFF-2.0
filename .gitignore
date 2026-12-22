@@ -49,3 +49,6 @@ publish.sh
 /update.sh
 /shaders/cache
 *.zip
+
+# Design documents
+/MODULAR_ITERATION.md

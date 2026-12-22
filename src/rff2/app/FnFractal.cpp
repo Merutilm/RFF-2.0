@@ -192,6 +192,9 @@ namespace merutilm::rff2 {
 
         ImGui::Checkbox("Smooth Iteration", &calc.perturbation.smoothIteration);
         ImGuiUtils::HelpMarker("Sets smooth iterations.");
+        ImGui::Checkbox("Use Modular Iteration", &calc.perturbation.modularIteration);
+        ImGuiUtils::HelpMarker("Sets modular iterations.");
+
         ImGuiUtils::EndSettings();
     }
 

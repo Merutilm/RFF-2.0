@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-08-08.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #pragma once
@@ -108,6 +109,13 @@ namespace merutilm::rff2 {
 
         void refreshResizeParams(VkExtent2D swapchainExtent) const;
 
+        /** The compute shader has only log-iterations, so there is no advantage to use the modular iteration. */
+        [[nodiscard]] static bool useModularIteration(const Settings &s) {
+            return s.fractal.perturbation.modularIteration && !s.render.computeShader.use;
+        }
+
+        void refreshModularIteration();
+
         void registerRenderers() override;
 
         void refreshSharedImgContexts(VkExtent2D extent) override;
@@ -182,12 +190,17 @@ namespace merutilm::rff2 {
         [[nodiscard]] BackgroundThreads &getBackgroundThreads() { return backgroundThreads; }
 
         [[nodiscard]] RFFDynamicMapBinary generateMap() const {
+            const auto &buf = *renderer->pixelIterationBuffer;
+            const bool raw = buf.isRawIterationValid();
             return RFFDynamicMapBinary{renderData->fractalSettings.general.logZoom,
                                        renderData->getReference()->hnreMergedPeriod(),
                                        renderData->fractalSettings.perturbation.logMaxIteration,
-                                       renderer->pixelIterationBuffer->visibleLogIterationBuf->getData(), //TODO additional data requried
-                                       renderer->pixelIterationBuffer->width,
-                                       renderer->pixelIterationBuffer->height};
+                                       buf.visibleLogIterationBuf->getData(),
+                                       buf.width,
+                                       buf.height,
+                                       raw ? buf.periodMat : HNREPeriodMat(),
+                                       raw ? buf.iterationBuf : std::vector<itt::ptb>(),
+                                       raw ? buf.visibleDecIterationBuf : std::vector<double>()};
         }
 
 
@@ -247,6 +260,10 @@ namespace merutilm::rff2 {
         auto func = [this,&s, &ptb, len, hnreCount, &renderPixelsCount](SIMDChunk &chunk) {
             std::array<complex<Num>, RFF_SIMD_CHUNK_SIZE> dcs;
             std::array<IterationView, RFF_SIMD_CHUNK_SIZE> itViews;
+            std::array<double, RFF_SIMD_CHUNK_SIZE> logIterations{};
+            const bool useModular = renderer->pixelIterationBuffer->isUsingModular();
+            std::vector<itt::ptb> tempIterations(useModular ? 0 : hnreCount); // reused by all pixels in the chunk
+            double tempDecIteration = 0;
 
             for (uint32_t i = 0; i < chunk.validLen; ++i) {
                 const uint32_t x = chunk.data[i].x;
@@ -269,10 +286,17 @@ namespace merutilm::rff2 {
             }
 
             for (size_t i = 0; i < chunk.validLen; ++i) {
-                ptb.compute(itViews[i], dcs[i], referenceViews, mpaViews);
+                // log-iteration must be visible after the modular values are generated
+                IterationView view = itViews[i];
+                view.logIteration = &logIterations[i];
+                if (!useModular) {
+                    view.iterationsArray = tempIterations;
+                    view.decIteration = &tempDecIteration;
+                }
+                ptb.compute(view, dcs[i], referenceViews, mpaViews);
             }
-            renderer->pixelIterationBuffer->visibleLogIterationBuf->markUpdate();
-            //TODO update marking
+            renderer->pixelIterationBuffer->publish(std::span(itViews).first(chunk.validLen),
+                                                    std::span(logIterations).first(chunk.validLen));
             renderPixelsCount += chunk.validLen;
         };
 
@@ -450,14 +474,10 @@ namespace merutilm::rff2 {
 
 
             memcpy(stagingData.data(), dstBatchBuffer.mappedMemory, dstBatchBuffer.bufferSize);
-            memcpy(renderer->pixelIterationBuffer->visibleLogIterationBuf->getData().data(), dstIterBuffer.mappedMemory,
-                   dstIterBuffer.bufferSize);
-            //TODO additional buffer required
+            renderer->pixelIterationBuffer->overwriteLogIterations(dstIterBuffer.mappedMemory,
+                                                                   dstIterBuffer.bufferSize);
 
             glitches = std::ranges::count_if(stagingData, [](const uint32_t data) { return data != 1; });
-
-            renderer->pixelIterationBuffer->visibleLogIterationBuf->markUpdate();
-            //TODO additional buffer required
 
             updateFractalFrame = true;
         } // batching and checking scope

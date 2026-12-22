@@ -1,3 +1,6 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-22.
+//
 #version 450
 #include <common.glsl>
 
@@ -27,7 +30,9 @@ void main() {
 
     ivec2 iter_coord = ivec2(gl_FragCoord.xy);
     double iteration = get_log_iteration(iter_coord);
-    float multiplier = stripe_get_multiplier(iteration);
+    float multiplier = stripe_get_multiplier(
+    iteration, get_modular_iteration(IMC_STRIPE1, iter_coord), get_modular_iteration(IMC_STRIPE2, iter_coord)
+    );
 
     color = vec4(texelFetch(canvas, ivec2(gl_FragCoord.xy), 0).rgb * multiplier, 1);
 }

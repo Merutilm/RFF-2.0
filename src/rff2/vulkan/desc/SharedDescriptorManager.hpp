@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 8/29/26.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #pragma once
@@ -63,9 +64,36 @@ namespace merutilm::rff2::SharedDescriptorManager {
     };
     struct DescManagerIteration : vkh::DescriptorTemplateManager {
 
-        using DescriptorTemplateManager::DescriptorTemplateManager;
+        explicit DescManagerIteration(vkh::WindowContext &wc, vkh::Descriptor &desc) :
+            DescriptorTemplateManager(wc, desc), dummyBuffer(getModularStorage().context) {}
+
+        ~DescManagerIteration() { destroyModularBuffer(); }
+
+        DescManagerIteration(const DescManagerIteration &) = delete;
+        DescManagerIteration &operator=(const DescManagerIteration &) = delete;
+        DescManagerIteration(DescManagerIteration &&) = delete;
+        DescManagerIteration &operator=(DescManagerIteration &&) = delete;
+
         void cmdRefreshIterations(const vkh::CommandBuffer &commandBuffer, const vkh::BufferContext &src) const {
             vkh::BufferImageContextUtils::cmdCopyBuffer(commandBuffer, src, getResultIterationBuffer());
+        }
+
+        /** Copies the single channel to the modular iteration buffer. */
+        void cmdRefreshModular(const vkh::CommandBuffer &commandBuffer, const vkh::BufferContext &src,
+                               const size_t channel) const {
+            cmdCopyRange(commandBuffer, src, getModularIterationBuffer(),
+                         {.srcOffset = 0, .dstOffset = channel * src.bufferSize, .size = src.bufferSize});
+        }
+
+        /** Copies the single channel from the modular iteration buffer. */
+        void cmdLoadModular(const vkh::CommandBuffer &commandBuffer, const vkh::BufferContext &dst,
+                            const size_t channel) const {
+            cmdCopyRange(commandBuffer, getModularIterationBuffer(), dst,
+                         {.srcOffset = channel * dst.bufferSize, .dstOffset = 0, .size = dst.bufferSize});
+        }
+
+        [[nodiscard]] const vkh::BufferContext &getModularIterationBuffer() const {
+            return getModularStorage().context;
         }
 
 
@@ -105,12 +133,37 @@ namespace merutilm::rff2::SharedDescriptorManager {
             iterSSBOHost.resizeArray<double>(DescIteration::TARGET_SSBO_LOG_ITERATION_BUFFER, width * height);
             iterSSBO.reloadBuffer();
             iterSSBO.localize(commandPool);
+            writeBinding(DescIteration::BINDING_SSBO_ITERATION_MATRIX);
+        }
 
-            vkh::DescriptorUpdateQueue queue = vkh::DescriptorUpdater::createQueue();
-            for (uint32_t i = 0; i < vkh::Constants::MAX_FRAMES_IN_FLIGHT; ++i) {
-                desc.queue(queue, i, {}, {DescIteration::BINDING_SSBO_ITERATION_MATRIX});
+        /** The log-iterations are kept. The dummy buffer is bound if useModular is false. */
+        void resetModularBuffer(const uint32_t width, const uint32_t height, const bool useModular) {
+            using namespace SharedDescriptorTemplate;
+            const VkDeviceSize size =
+                    useModular ? static_cast<VkDeviceSize>(width) * height * MODULAR_CHANNELS * sizeof(double) : 0;
+            if (modularBuffer.bufferSize == size) return;
+
+            destroyModularBuffer();
+            if (useModular) {
+                modularBuffer = vkh::BufferContext::createContext(
+                        wc.core, {.size = size,
+                                  .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                                           VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                  .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
+                getModularStorage().context = modularBuffer;
             }
-            vkh::DescriptorUpdater::write(wc.core.getLogicalDevice().getLogicalDeviceHandle(), queue);
+            writeBinding(DescIteration::BINDING_SSBO_MODULAR_ITERATION);
+        }
+
+        /** The shader uses the modular iterations only if the length is the same as its own setting. */
+        void setModularLengths(const ModularLengths &lengths) const {
+            using namespace SharedDescriptorTemplate;
+            auto &iterUBO = desc.get<vkh::Uniform>(0, DescIteration::BINDING_UBO_ITERATION_INFO);
+            for (uint32_t i = 0; i < MODULAR_CHANNELS; ++i) {
+                const uint32_t target = DescIteration::TARGET_UBO_ITERATION_MODULAR_LENGTHS + i;
+                iterUBO.getHostObject().set<double>(target, lengths[i]);
+                iterUBO.update(target);
+            }
         }
 
         void applyLogMaxIteration() const {
@@ -125,6 +178,36 @@ namespace merutilm::rff2::SharedDescriptorManager {
             auto &iterUBO = desc.get<vkh::Uniform>(0, DescIteration::BINDING_UBO_ITERATION_INFO);
 
             iterUBO.getHostObject().set<double>(DescIteration::TARGET_UBO_ITERATION_LOG_MAX, maxIteration);
+        }
+
+    private:
+        const vkh::BufferContext dummyBuffer;
+        vkh::BufferContext modularBuffer = {};
+
+        [[nodiscard]] vkh::ExternShaderStorage &getModularStorage() const {
+            using namespace SharedDescriptorTemplate;
+            return desc.get<vkh::ExternShaderStorage>(0, DescIteration::BINDING_SSBO_MODULAR_ITERATION);
+        }
+
+        static void cmdCopyRange(const vkh::CommandBuffer &commandBuffer, const vkh::BufferContext &src,
+                                 const vkh::BufferContext &dst, const VkBufferCopy &region) {
+            vkCmdCopyBuffer(commandBuffer.getCommandBufferHandle(), src.buffer, dst.buffer, 1, &region);
+        }
+
+        void destroyModularBuffer() {
+            if (modularBuffer.buffer == VK_NULL_HANDLE) return;
+            wc.core.getLogicalDevice().waitDeviceIdle();
+            getModularStorage().context = dummyBuffer;
+            vkh::BufferContext::destroyContext(wc.core, modularBuffer);
+            modularBuffer = {};
+        }
+
+        void writeBinding(const uint32_t binding) const {
+            vkh::DescriptorUpdateQueue queue = vkh::DescriptorUpdater::createQueue();
+            for (uint32_t i = 0; i < vkh::Constants::MAX_FRAMES_IN_FLIGHT; ++i) {
+                desc.queue(queue, i, {}, {binding});
+            }
+            vkh::DescriptorUpdater::write(wc.core.getLogicalDevice().getLogicalDeviceHandle(), queue);
         }
     };
     struct DescManagerPalette : vkh::DescriptorTemplateManager {

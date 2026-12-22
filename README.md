@@ -204,6 +204,9 @@ This accounts for approximately `0.5%` of the total source code.
 
 - `GPT-6 Astra` proposed new optimized algorithm: `STMS` for `Locate Minibrot`. 
 
+- `Claude Opus 5.6` was used to implement the `Modular Iteration` pipeline, based on my `HNRE` period matrix. 
+It connects the renderer, shaders, map files and video, to get accurate colors at extremely high iterations.
+
 ## Known Issues & Problems
 - The program was compiled with -ffast-math, so sometimes results incorrect image at some location.
 

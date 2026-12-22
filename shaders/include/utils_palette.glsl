@@ -1,3 +1,6 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-22.
+//
 #include <desc_time.glsl>
 #include <desc_iteration.glsl>
 #include <desc_palette.glsl>
@@ -6,16 +9,20 @@
 #ifndef UTILS_PALETTE_INCLUDE
 #define UTILS_PALETTE_INCLUDE
 
-vec4 palette_get_color(double log_iteration) {
+// modular_iteration : the remainder of the iteration divided by palette_length. Single coloring method is already applied.
+vec4 palette_get_color(double log_iteration, double modular_iteration) {
 
     if (log_iteration == 0 || log_iteration >= iteration_info_settings.log_max_value) {
         return palette_settings.interior;
     }
 
+    bool use_modular = palette_settings.coloring == ICM_LINEAR && iteration_info_settings.palette_length > 0
+    && iteration_info_settings.palette_length == double(palette_settings.interval);
+
     double iteration;
     switch (palette_settings.coloring) {
         case ICM_LINEAR:
-            iteration = exp10(log_iteration);
+            iteration = use_modular ? modular_iteration : exp10(log_iteration);
             break;
         case ICM_SQUARE_ROOT:
             iteration = sqrt(exp10(log_iteration));
@@ -25,7 +32,7 @@ vec4 palette_get_color(double log_iteration) {
             break;
     }
 
-    switch (palette_settings.single_coloring) {
+    switch (use_modular ? SICM_NORMAL : palette_settings.single_coloring) {
         case SICM_NONE:
             iteration = iteration - mod(iteration, 1);
             break;

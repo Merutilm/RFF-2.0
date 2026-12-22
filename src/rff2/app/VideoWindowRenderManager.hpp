@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-09-06.
+// Modified by Claude Opus 5.6 on 2026-12-22.
 //
 
 #pragma once
@@ -35,6 +36,8 @@ namespace merutilm::rff2 {
         VideoWindowRenderManager &operator=(VideoWindowRenderManager &&) = delete;
 
         void applyCurrentDynamicMap(const RFFDynamicMapBinary &normal, const RFFDynamicMapBinary &zoomed, double currentFrame) const;
+
+        [[nodiscard]] std::vector<double> generateModular(const RFFDynamicMapBinary &map, size_t len) const;
 
         void setMaxIterationDynamic(double logMaxIteration) const;
 
