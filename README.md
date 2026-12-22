@@ -232,7 +232,7 @@ the extension of `info` file is `.rfsm`.
 
 ## Uses of AI
 - The code and some shaders have been rewritten based on `AI-generated code`. 
-This accounts for approximately `11.2%` of the total source code.
+This accounts for approximately `12.0%` of the total source code.
 
 - `GPT-6 Luna` was used to generate `math.glsl` to calculating log and exp.
 

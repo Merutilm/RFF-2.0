@@ -153,56 +153,52 @@ namespace merutilm::rff2 {
 
 
     RFFResult RFF2::locateMinibrot(const Settings &s, const double startTime, MB2LocateResult &result) {
-        const auto extractSegments = [this] {
-            const ReferenceDataBase &reference = *renderData->getReference();
-            std::vector<std::array<itt::ref, 3>> segments;
-            for (size_t i = 0; i < reference.segmentCount(); ++i) {
-                const HNREDataBase &segment = reference.segmentData(i);
-                segments.push_back({segment.row, segment.level, segment.longestPeriod()});
-            }
-            return segments;
-        };
-        // the period can be different because the zoom level is changed,
-        // so the last common segment is allowed to stop earlier than the other one.
-        const auto isSameOrbit = [](const auto &lhs, const auto &rhs) {
-            const auto &[shorter, longer] = lhs.size() < rhs.size() ? std::tie(lhs, rhs) : std::tie(rhs, lhs);
-            const size_t last = shorter.size() - 1;
-            return std::equal(shorter.begin(), shorter.begin() + last, longer.begin()) &&
-                   shorter[last][0] == longer[last][0] && shorter[last][1] == longer[last][1] &&
-                   (shorter.size() == longer.size() || shorter[last][2] <= longer[last][2]);
+        const auto generateReference = [this, &s, startTime](const FractalSettings &frt) {
+            const double logZoom = frt.general.logZoom;
+            return createAppropriateRenderData(s.render.computeShader.use, logZoom, startTime, frt,
+                                               calcDcMax(logZoom, s.render.display.clarityMultiplier),
+                                               Perturbator::getExp10WithSettings(frt.reference, logZoom),
+                                               renderData->getReference()->calcTotalLength());
         };
 
         FractalSettings frt = s.fractal;
         for (uint32_t i = 0; i < Constants::Fractal::HNRE_MAX_LOCATE_ATTEMPTS; ++i) {
+            if (i > 0) {
+                // The orbit was changed at the result, so its reference has no periodic point to locate.
+                // The minibrot is found again near the result, by using the original zoom level.
+                frt.general.logZoom = s.fractal.general.logZoom;
+                if (const RFFResult r = generateReference(frt); r != RFFResults::SUCCESS) {
+                    requests.requestRecompute(); // the current reference is not for the current location
+                    return r;
+                }
+            }
             if (const RFFResult r = MB2Locator(state, *renderData, s.explore.locator, getFnFindingMBCenter(startTime))
                                             .locate(result);
                 r != RFFResults::SUCCESS) {
                 if (i > 0)
-                    requests.requestRecompute(); // the current reference is not for the current location
+                    requests.requestRecompute();
                 return r;
             }
-            const ReferenceDataBase &reference = *renderData->getReference();
-            if (reference.segmentCount() == reference.hnreCount())
+            // the orbit is always the same if the level never goes down
+            if (renderData->getReference()->segmentCount() == renderData->getReference()->hnreCount())
                 return RFFResults::SUCCESS;
 
-            // the result is valid only if the reference goes through the same segments at the result
-            const auto segments = extractSegments();
             frt.reference.center = result.center;
             frt.general.logZoom = result.logZoom;
-            const dex dcMax = calcDcMax(frt.general.logZoom, s.render.display.clarityMultiplier);
-            const int64_t exp10 = Perturbator::getExp10WithSettings(frt.reference, frt.general.logZoom);
-            if (const RFFResult r =
-                        createAppropriateRenderData(s.render.computeShader.use, frt.general.logZoom, startTime, frt,
-                                                    dcMax, exp10, reference.calcTotalLength());
-                r != RFFResults::SUCCESS) {
+            if (const RFFResult r = generateReference(frt); r != RFFResults::SUCCESS) {
                 requests.requestRecompute();
                 return r;
             }
-            if (isSameOrbit(segments, extractSegments()))
+
+            // the result is valid if the minibrot is visible
+            const int64_t exp10 = Perturbator::getExp10WithSettings(frt.reference, result.logZoom);
+            const auto nucleusOff =
+                    static_cast<complex<dex>>(renderData->getReference()->hnreApproximateNucleusOffset(exp10));
+            if (nucleusOff.norm() < calcDcMax(result.logZoom, s.render.display.clarityMultiplier))
                 return RFFResults::SUCCESS;
         }
         requests.requestRecompute();
-        return RFFResults::ERROR_STMS_SEGMENT_CHANGED;
+        return RFFResults::ERROR_STMS_NUCLEUS_OUT_OF_SCREEN;
     }
 
     void RFF2::updateMouseInteraction() {

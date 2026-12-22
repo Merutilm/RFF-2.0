@@ -532,13 +532,12 @@ namespace merutilm::rff2 {
         }
     }
     inline auto RFF2::getFnFindingMBCenter(double startTime) {
-        return [this, startTime](int64_t exp10, const uint32_t partition, const uint32_t partitionCount) {
+        return [this, startTime](const float i) {
             static double time = rootWindowContext->getWindow()->getTime();
             const double elapsed = rootWindowContext->getWindow()->getTime() - time;
             if (elapsed > Constants::Status::UI_REFRESH_INTERVAL) {
                 time = rootWindowContext->getWindow()->getTime();
-                setStatusMessage(Constants::Status::RENDER_STATUS,
-                                 std::format("Locating : e{} [{}/{}]", exp10, partition, partitionCount));
+                setStatusMessage(Constants::Status::RENDER_STATUS, std::format("Locating : {:.3f}%", i * 100));
                 setStatusMessage(Constants::Status::TIME_STATUS,
                                  std::format("Time : {}", Utilities::formatTime(time - startTime)));
             }

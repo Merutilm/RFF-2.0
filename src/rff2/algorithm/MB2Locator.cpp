@@ -112,6 +112,17 @@ namespace merutilm::rff2 {
     }
 
 
+    int64_t MB2Locator::calcPartitionExp10(const int64_t dcCurrExp10, const int64_t aimExp10,
+                                           const int64_t cutDigitCount) const {
+        const int64_t srcExp10 = aimExp10 / 2;
+        const int64_t exp10Decrement = std::max(static_cast<int64_t>(1), srcExp10 - dcCurrExp10);
+
+        // magic number 3 and 64 is experimental, appropriate value is unknown.
+        // magic number 4 in latter is double-step behind newton precision.
+        return locSettings.burst ? std::max(srcExp10 - exp10Decrement * 3 + cutDigitCount - 64, aimExp10)
+                                 : std::max(srcExp10 - exp10Decrement * 4, aimExp10);
+    }
+
     PartitionStatus MB2Locator::processPartition(const uint32_t partitionIndex, const int64_t dcCurrExp10,
                                                  const int64_t aimExp10, ThreadTempCache &cache) {
 
@@ -124,13 +135,10 @@ namespace merutilm::rff2 {
 
 
         const int64_t cutDigitCount = getCutDigitCount(approxAmplitudes[partitionIndex]);
-        const int64_t srcExp10 = aimExp10 / 2;
-        const int64_t exp10Decrement = std::max(static_cast<int64_t>(1), srcExp10 - dcCurrExp10);
-
-        // magic number 3 and 64 is experimental, appropriate value is unknown.
-        // magic number 4 in latter is double-step behind newton precision.
-        const int64_t exp10 = locSettings.burst ? std::max(srcExp10 - exp10Decrement * 3 + cutDigitCount - 64, aimExp10)
-                                                : std::max(srcExp10 - exp10Decrement * 4, aimExp10);
+        const int64_t exp10 = calcPartitionExp10(dcCurrExp10, aimExp10, cutDigitCount);
+        // After the escape, the number of digits is doubled at every iteration.
+        // It must be stopped before the integer part becomes longer than the decimal part.
+        const dex escapeRadius = locSettings.burst ? dex(1e8) : rff_math::exp10(-static_cast<double>(exp10));
 
         int64_t currentExp10 = exp10;
         cache.z = currentCheckpoint.z;
@@ -174,14 +182,12 @@ namespace merutilm::rff2 {
             fixed_point_complex::sqr(z, z, cache.temps);
             fixed_point_complex::add(z, z, c);
 
+            if (static_cast<complex<dex>>(z).max() > escapeRadius) {
+                return PartitionStatus::ERROR_Z_ESCAPED;
+            }
 
             // the code below is currently not working for specific location, i dont know why
             if (locSettings.burst) {
-
-                if (static_cast<complex<dex>>(z).max() > dex(1e8)) {
-                    return PartitionStatus::ERROR_BURST_Z_ESCAPED;
-                }
-
                 const int64_t cutDigit = getCutDigitCount(static_cast<complex<dex>>(an));
                 currentExp10 = std::min(static_cast<int64_t>(-1), exp10 + cutDigit);
                 const int64_t exp2div64 = fixed_point_decimal::exp10_to_exp2div64(currentExp10);
@@ -221,7 +227,7 @@ namespace merutilm::rff2 {
                 }
 
                 blockIndex = partitionBlocks[partitionIndex];
-                fnLocatingMB2W(dcCurrExp10, partitionIndex, static_cast<uint32_t>(partitionBlocks.size()));
+                fnLocatingMB2W(progress->update(partitionIndex, static_cast<uint32_t>(partitionBlocks.size())));
             }
 
             const PartitionStatus result = processPartition(blockIndex, dcCurrExp10, aimExp10, cache);
@@ -377,13 +383,20 @@ namespace merutilm::rff2 {
         setExp10(exp10);
     }
 
-    bool MB2Locator::checkAndUpdateHistory(std::array<int64_t, EXP10_HISTORY_LENGTH> &exp10History,
-                                           const int64_t dcCurrExp10, const bool burst) {
-        for (uint32_t i = 1; i < static_cast<uint32_t>(exp10History.size()); ++i) {
-            exp10History[i - 1] = exp10History[i];
+    bool MB2Locator::checkAndUpdateHistory(LocateHistory &history, const int64_t dcCurrExp10, const dex error,
+                                           const bool burst) {
+        const int64_t prevExp10 = history.dcExp10;
+        history.dcExp10 = dcCurrExp10;
+
+        // The distance is not a proper criterion, because it is almost constant if the nucleus is too far.
+        // The error decreases by 1/e at every step in that case, but it can be increased temporarily near the nucleus.
+        if (history.minError.is_zero() || error * dex(2) < history.minError) {
+            history.minError = error;
+            history.stagnantSteps = 0;
+        } else {
+            ++history.stagnantSteps;
         }
-        exp10History.back() = dcCurrExp10;
-        if (exp10History.front() - dcCurrExp10 <= 1 || dcCurrExp10 - exp10History[exp10History.size() - 2] > 10) {
+        if (history.stagnantSteps >= MAX_STAGNANT_STEPS || dcCurrExp10 - prevExp10 > 10) {
             if (burst) {
                 vkh::logger::log_err("Failed to locate minibrot using 'Burst-locate'. Please uncheck the “Use "
                                      "Burst-locate” box and try again.");
@@ -423,12 +436,15 @@ namespace merutilm::rff2 {
         }
     }
 
-    bool MB2Locator::shouldAbort() {
-        if (state.interruptRequested()) {
-            return true;
-        }
-
-        return std::ranges::any_of(status, [](const PartitionStatus &s) { return s != PartitionStatus::SUCCESS; });
+    RFFResult MB2Locator::checkPartitionStatus() const {
+        const auto hasStatus = [this](const PartitionStatus target) {
+            return std::ranges::find(status, target) != status.end();
+        };
+        if (state.interruptRequested() || hasStatus(PartitionStatus::INTERRUPTED))
+            return RFFResults::CANCELLED;
+        if (hasStatus(PartitionStatus::ERROR_Z_ESCAPED))
+            return RFFResults::ERROR_STMS_Z_ESCAPED;
+        return RFFResults::SUCCESS;
     }
 
     RFFResult MB2Locator::locate(MB2LocateResult &result) {
@@ -436,6 +452,7 @@ namespace merutilm::rff2 {
         // the solution of the higher row depends on the lower rows if the level goes down
         const bool dependsOnLowerRow =
                 std::ranges::any_of(reference.hnreRows, [](const HNRERowData &row) { return row.segmentCount > 1; });
+        progress = std::make_unique<MB2LocateProgress>(reference, dependsOnLowerRow);
         double logMBScaleSum = 0;
         MB2LocateStep step;
         bool converged = false;
@@ -507,8 +524,8 @@ namespace merutilm::rff2 {
         std::vector ut(checkpoints.size(), fixed_point_complex{0.0, 0.0, refExp10});
 
 
-        std::array<int64_t, EXP10_HISTORY_LENGTH> exp10History{};
-        std::ranges::fill(exp10History, 10);
+        LocateHistory history;
+        dex error = dex::ZERO;
 
         fixed_point_complex dc = {};
         dex dcd = static_cast<complex<dex>>(reference.hnreRows[rowIndex].mbNucleusOff).max();
@@ -519,6 +536,7 @@ namespace merutilm::rff2 {
         dex mbScale;
 
         hnreCurrentCenter = row.c;
+        progress->startRow(rowIndex);
 
         for (uint32_t i = 0; i < blockResults.size(); i++) {
             blockResults[i].an = fixed_point_complex(checkpoints[i + 1].fzgAn, aimExp10);
@@ -529,15 +547,16 @@ namespace merutilm::rff2 {
         do {
 
             const int64_t dcCurrExp10 = rff_math::log10_approx(dcd) + additionalExp10;
-            if (!checkAndUpdateHistory(exp10History, dcCurrExp10, locSettings.burst)) {
+            if (!checkAndUpdateHistory(history, dcCurrExp10, error, locSettings.burst)) {
                 return RFFResults::ERROR_STMS_NUCLEUS_NOT_FOUND;
             }
 
             solveLevelTransforms(aimExp10);
             prepareApproxAmplitudes();
+            progress->startStep();
             solvePartitionsParallel(aimExp10, dcCurrExp10);
-            if (shouldAbort())
-                return RFFResults::CANCELLED;
+            if (const RFFResult r = checkPartitionStatus(); r != RFFResults::SUCCESS)
+                return r;
             setExp10(dc, tt, ut, aimExp10);
             calculateAmplitudes(fzgAn, fzgAn0, fpgBn0, tt, ut, aimExp10);
             hnreTranslateToAim(fzgAn, dc, tt.back(), ut.back());
@@ -553,7 +572,9 @@ namespace merutilm::rff2 {
             assert(!mbScale.is_zero());
             aimLogZoom = rff_math::log10(mbScale);
             dcd = static_cast<complex<dex>>(dc).max();
+            error = rff_math::try_normalized_value(dcd * fpgBn0.max());
             aimExp10 = Perturbator::logZoomToExp10(aimLogZoom + MB2_LOG_ZOOM_OFFSET) + additionalExp10;
+            progress->finishStep(aimLogZoom, dcd.is_zero() ? -aimLogZoom : rff_math::log10(dcd) + logMBScaleSum);
 
         } while (rff_math::log10(dcd) > -(aimLogZoom + logMBScaleSum));
 

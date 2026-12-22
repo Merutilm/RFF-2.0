@@ -8,6 +8,7 @@
 #include "../data/MB2RenderData.hpp"
 #include "../parallel/ParallelRenderState.h"
 #include "../settings/ExpLocatorSettings.hpp"
+#include "MB2LocateProgress.hpp"
 
 namespace merutilm::rff2 {
 
@@ -35,6 +36,13 @@ namespace merutilm::rff2 {
         int64_t aimExp10 = 0;
     };
 
+    /** The convergence of a row. */
+    struct LocateHistory {
+        int64_t dcExp10 = 10;
+        dex minError = dex::ZERO; // zero if there are no finished steps
+        uint32_t stagnantSteps = 0; // the number of steps after minError is updated
+    };
+
     struct BlockResult {
         fixed_point_complex residual;
         fixed_point_complex an;
@@ -48,11 +56,11 @@ namespace merutilm::rff2 {
         std::array<fixed_point_decimal, fixed_point_util::TEMPS_COUNT> temps;
     };
 
-    enum class PartitionStatus : uint8_t { SUCCESS, INTERRUPTED, ERROR_BURST_Z_ESCAPED };
+    enum class PartitionStatus : uint8_t { SUCCESS, INTERRUPTED, ERROR_Z_ESCAPED };
 
     class MB2Locator {
         static constexpr double MB2_LOG_ZOOM_OFFSET = 2.f;
-        static constexpr uint32_t EXP10_HISTORY_LENGTH = 10;
+        static constexpr uint32_t MAX_STAGNANT_STEPS = 10;
         static constexpr uint32_t MAX_ROW_PASSES = 20;
 
         const ParallelRenderState &state;
@@ -79,6 +87,7 @@ namespace merutilm::rff2 {
         std::vector<BlockResult> blockResults;
         std::vector<complex<dex>> approxAmplitudes;
         std::vector<PartitionStatus> status;
+        std::unique_ptr<MB2LocateProgress> progress;
         FnListeners::FnLocatingMB2W fnLocatingMB2W;
     public:
         explicit MB2Locator(const ParallelRenderState &state, const MB2RenderDataBase &data, const ExpLocatorSettings &locSettings,
@@ -103,6 +112,8 @@ namespace merutilm::rff2 {
         void translateLowerLevels(const fixed_point_complex &dc, int64_t aimExp10);
 
         void solveLevelTransforms(int64_t aimExp10);
+
+        [[nodiscard]] int64_t calcPartitionExp10(int64_t dcCurrExp10, int64_t aimExp10, int64_t cutDigitCount) const;
 
         PartitionStatus processPartition(uint32_t partitionIndex, int64_t dcCurrExp10, int64_t aimExp10,
                                          ThreadTempCache &cache);
@@ -129,11 +140,11 @@ namespace merutilm::rff2 {
 
         void setExp10(fixed_point_complex &dc, std::vector<fixed_point_complex> &tt,
                       std::vector<fixed_point_complex> &ut, int64_t exp10);
-        static bool checkAndUpdateHistory(std::array<int64_t, EXP10_HISTORY_LENGTH> &exp10History, int64_t dcCurrExp10, bool burst);
+        static bool checkAndUpdateHistory(LocateHistory &history, int64_t dcCurrExp10, dex error, bool burst);
 
         void solvePartitionsParallel(int64_t aimExp10, int64_t dcCurrExp10);
 
-        bool shouldAbort();
+        [[nodiscard]] RFFResult checkPartitionStatus() const;
 
         RFFResult locateRow(size_t rowIndex, double logMBScaleSum, MB2LocateStep &result);
     };
