@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 7/27/26.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #ifdef USE_EXPERIMENTAL_3D
@@ -9,6 +10,7 @@
 #include "desc/SharedDescriptorTemplate.hpp"
 #include "vulkan-helper/engine/configurator/GeneralPostProcessGraphicsPipelineConfigurator.hpp"
 #include "vulkan-helper/engine/wrapped/Vertex.hpp"
+#include "vulkan-helper/util/BufferImageContextUtils.hpp"
 
 namespace merutilm::rff2 {
 
@@ -62,8 +64,8 @@ namespace merutilm::rff2 {
             vbo.updateMF(frameIndex);
             ibo.updateMF(frameIndex);
         });
-        vbo.localize(wc.getCommandPool());
-        ibo.localize(wc.getCommandPool());
+        vkh::BufferImageContextUtils::localize(wc.getCommandPool(), vbo.getBufferContextMF());
+        vkh::BufferImageContextUtils::localize(wc.getCommandPool(), ibo.getBufferContextMF());
     }
 
     std::vector<VkGraphicsPipelineCreateInfo> GPC3DFractal::generatePipelineInfo(const vkh::PipelineManager &pipelineManager,

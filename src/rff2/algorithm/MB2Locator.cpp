@@ -20,102 +20,45 @@ namespace merutilm::rff2 {
 
     void MB2Locator::initRows() {
         rows.clear();
-        const double logZoom = reference.generalSettings.logZoom;
+        partitions.clear();
+        exp10 = Perturbator::logZoomToExp10(reference.generalSettings.logZoom);
         for (const HNRERowData &data: reference.hnreRows) {
-            LocateRow &row = rows.emplace_back(LocateRow{
-                    .c = data.inputC,
-                    .fzgAn = data.fzgAn,
-                    .fzgAnDerivative = data.fzgAnDerivative,
-                    .dcTransform = data.dcTransform,
-                    .checkpoints = {},
-                    .checkpointLevels = {},
-                    .aimLogZoom = logZoom * 2,
-                    .aimExp10 = Perturbator::logZoomToExp10(logZoom) * 2,
-            });
+            LocateRow &row = rows.emplace_back();
+            row.c = data.inputC;
             for (size_t i = 0; i < data.segmentCount; ++i) {
                 const HNREDataBase &segment = reference.segmentData(data.firstSegment + i);
                 row.checkpoints.insert(row.checkpoints.end(), segment.checkpoints.begin(), segment.checkpoints.end());
                 row.checkpointLevels.resize(row.checkpoints.size(), segment.level);
             }
-            // the last z must be in the coordinate of the row, solveLevelTransforms() will fill the difference
+            // the last z must be in the coordinate of the row, solveLevelTransform() will fill the difference
             if (row.checkpointLevels.back() != rows.size() - 1) {
                 row.checkpoints.emplace_back(fixed_point_complex(0.0, 0.0, -1), 0, complex<dex>::ONE);
                 row.checkpointLevels.push_back(rows.size() - 1);
             }
-        }
-    }
 
-    void MB2Locator::prepareLowerLevels(const size_t rowIndex) {
-        currentRow = rowIndex;
-        lowerCenters.clear();
-        lowerFzgAns.clear();
-        lowerScales.assign(rowIndex, complex<dex>::ONE);
-        if (std::ranges::min(checkpointLevels) == rowIndex)
-            return; // the row does not depend on the lower levels
-
-        complex<dex> scale = complex<dex>::ONE;
-        for (size_t i = rowIndex; i > 0; --i) {
-            scale = (scale / rows[i - 1].dcTransform).try_normalized_value();
-            lowerScales[i - 1] = scale;
-        }
-        for (size_t i = 0; i < rowIndex; ++i) {
-            lowerCenters.push_back(rows[i].c);
-            lowerFzgAns.push_back(rows[i].fzgAn);
-        }
-    }
-
-    void MB2Locator::translateLowerLevels(const fixed_point_complex &dc, const int64_t aimExp10) {
-        auto &temps = threadTempCaches[0].temps;
-        for (size_t i = 0; i < lowerCenters.size(); ++i) {
-            const complex<dex> &scale = lowerScales[i];
-            const complex<dex> fzgAnScale = (scale * rows[i].fzgAnDerivative).try_normalized_value();
-
-            fixed_point_complex::mul(temp, dc, fixed_point_complex(scale, aimExp10), temps);
-            fixed_point_complex::add(lowerCenters[i], lowerCenters[i], temp);
-
-            fixed_point_complex::mul(temp, dc, fixed_point_complex(fzgAnScale, aimExp10), temps);
-            fixed_point_complex::mul(temp, temp, lowerFzgAns[i], temps);
-            fixed_point_complex::add(lowerFzgAns[i], lowerFzgAns[i], temp);
-        }
-    }
-
-    void MB2Locator::solveLevelTransforms(const int64_t aimExp10) {
-        if (lowerCenters.empty())
-            return;
-
-        setExp10(aimExp10);
-        auto &temps = threadTempCaches[0].temps;
-        for (uint32_t i = 0; i < blockResults.size(); ++i) {
-            if (isLevelTransform(i)) {
-                auto &[residual, an, bn] = blockResults[i];
-                const size_t start = checkpointLevels[i];
-                const size_t end = checkpointLevels[i + 1];
-                complex<dex> derivative = complex<dex>::ZERO;
-
-                fixed_point_complex transform(complex<dex>::ONE, aimExp10);
-                for (size_t j = std::min(start, end); j < std::max(start, end); ++j) {
-                    fixed_point_complex::mul(transform, transform, lowerFzgAns[j], temps);
-                    derivative = (derivative + rows[j].fzgAnDerivative * lowerScales[j]).try_normalized_value();
-                }
-                if (start > end) {
-                    fixed_point_complex::div(transform, fixed_point_complex(complex<dex>::ONE, aimExp10), transform, temps);
-                    derivative = -derivative;
-                }
-                an = transform;
-
-                // the transform is also changed by dc
-                fixed_point_complex::mul(residual, checkpoints[i].z, transform, temps);
-                fixed_point_complex::mul(bn, residual, fixed_point_complex(derivative, aimExp10), temps);
-                fixed_point_complex::sub(residual, residual, checkpoints[i + 1].z);
+            row.checkpointTranslations.resize(row.checkpoints.size());
+            row.blockResults.resize(row.checkpoints.size() - 1);
+            row.approxAmplitudes.resize(row.blockResults.size());
+            for (uint32_t i = 0; i < row.blockResults.size(); ++i) {
+                row.blockResults[i].an = fixed_point_complex(row.checkpoints[i + 1].fzgAn, exp10);
+                if (!row.isLevelTransform(i))
+                    partitions.emplace_back(rows.size() - 1, i);
             }
         }
+        for (size_t i = rows.size() - 1; i > 0; --i) {
+            rows[i - 1].logScale = rows[i].logScale - rff_math::log10(reference.hnreRows[i - 1].dcTransform.norm());
+        }
     }
 
 
-    int64_t MB2Locator::calcPartitionExp10(const int64_t dcCurrExp10, const int64_t aimExp10,
-                                           const int64_t cutDigitCount) const {
+    int64_t MB2Locator::calcPartitionExp10(const int64_t aimExp10, const int64_t cutDigitCount) const {
         const int64_t srcExp10 = aimExp10 / 2;
-        const int64_t exp10Decrement = std::max(static_cast<int64_t>(1), srcExp10 - dcCurrExp10);
+        const int64_t dcCurrExp10 = history.dcExp10;
+
+        // The radius of Newton's method can be larger than the estimated value.
+        const int64_t radiusExp10 = std::max(srcExp10, history.newtonRadiusExp10);
+        const int64_t exp10Decrement = std::max(
+                {static_cast<int64_t>(1), srcExp10 - dcCurrExp10, (srcExp10 + radiusExp10 * 3) / 4 - dcCurrExp10});
 
         // magic number 3 and 64 is experimental, appropriate value is unknown.
         // magic number 4 in latter is double-step behind newton precision.
@@ -123,27 +66,46 @@ namespace merutilm::rff2 {
                                  : std::max(srcExp10 - exp10Decrement * 4, aimExp10);
     }
 
-    PartitionStatus MB2Locator::processPartition(const uint32_t partitionIndex, const int64_t dcCurrExp10,
-                                                 const int64_t aimExp10, ThreadTempCache &cache) {
+    int64_t MB2Locator::calcLowExp10(const BlockResult &blockResult, const int64_t aimExp10,
+                                     const int64_t blockExp10) const {
+        // The value is multiplied by dc, so the digits of dc are not required.
+        // If z or an is smaller than 1 in the partition, the same number of digits is lost.
+        if (!blockResult.minFactorExp10)
+            return blockExp10;
+        const int64_t lowExp10 = calcPartitionExp10(aimExp10, 0) - history.dcExp10 + *blockResult.minFactorExp10;
+        return std::clamp(lowExp10 - Constants::Fractal::EXP10_ADDITION, blockExp10,
+                          std::max(blockExp10, -Constants::Fractal::EXP10_ADDITION));
+    }
 
-        const ReferenceCheckpoint &currentCheckpoint = checkpoints[partitionIndex];
-        const ReferenceCheckpoint &nextCheckpoint = checkpoints[partitionIndex + 1];
-        auto &blockResult = blockResults[partitionIndex];
+    PartitionStatus MB2Locator::processPartition(const LocatePartition &partition, const int64_t aimExp10,
+                                                 ThreadTempCache &cache) {
+
+        const auto &[rowIndex, blockIndex] = partition;
+        LocateRow &row = rows[rowIndex];
+        const LocateRow &levelRow = rows[row.checkpointLevels[blockIndex]];
+        const ReferenceCheckpoint &currentCheckpoint = row.checkpoints[blockIndex];
+        const ReferenceCheckpoint &nextCheckpoint = row.checkpoints[blockIndex + 1];
+        auto &blockResult = row.blockResults[blockIndex];
 
         const itt::ref startIteration = currentCheckpoint.refIteration;
         const itt::ref endIteration = nextCheckpoint.refIteration;
 
 
-        const int64_t cutDigitCount = getCutDigitCount(approxAmplitudes[partitionIndex]);
-        const int64_t exp10 = calcPartitionExp10(dcCurrExp10, aimExp10, cutDigitCount);
+        const int64_t cutDigitCount = getCutDigitCount(row.approxAmplitudes[blockIndex]);
+        const int64_t partitionExp10 = calcPartitionExp10(aimExp10, cutDigitCount);
+        // the lower level requires more digits because its dc is smaller
+        const int64_t blockExp10 = partitionExp10 + static_cast<int64_t>(std::floor(levelRow.logScale));
+        const int64_t lowExp10 = calcLowExp10(blockResult, aimExp10, blockExp10);
+        // C of the next row is defined by an, but the last row requires only the slope.
+        const bool lastRow = rowIndex == rows.size() - 1;
         // After the escape, the number of digits is doubled at every iteration.
         // It must be stopped before the integer part becomes longer than the decimal part.
-        const dex escapeRadius = locSettings.burst ? dex(1e8) : rff_math::exp10(-static_cast<double>(exp10));
+        const dex escapeRadius = locSettings.burst ? dex(1e8) : rff_math::exp10(-static_cast<double>(blockExp10));
 
-        int64_t currentExp10 = exp10;
+        int64_t currentExp10 = blockExp10;
         cache.z = currentCheckpoint.z;
         cache.zExpected = nextCheckpoint.z;
-        const fixed_point_complex &center = levelCenter(checkpointLevels[partitionIndex]);
+        const fixed_point_complex &center = levelRow.c;
         cache.c = center;
         fixed_point_complex &z = cache.z;
         fixed_point_complex &zExpected = cache.zExpected;
@@ -158,8 +120,17 @@ namespace merutilm::rff2 {
         auto &bn = blockResult.bn;
         an.one();
         bn.zero();
-        an.set_exp10(currentExp10);
-        bn.set_exp10(currentExp10);
+        an.set_exp10(lastRow ? lowExp10 : currentExp10);
+        bn.set_exp10(lowExp10);
+        blockResult.anSlopeZ.zero();
+        blockResult.anSlopeC.zero();
+        for (fixed_point_complex *const v: {&blockResult.anSlopeZ, &blockResult.anSlopeC, &cache.lowTemp}) {
+            v->set_exp10(lowExp10);
+        }
+        for (auto &t: cache.lowTemps) {
+            t.set_exp10(lowExp10, false);
+        }
+        dex minFactor = dex::ONE;
 
         int64_t prevExp2div64 = 0;
 
@@ -169,13 +140,22 @@ namespace merutilm::rff2 {
             if (iteration % Constants::Fractal::HOTPATH_INTERRUPT_CHECK_INTERVAL && state.interruptRequested())
                 return PartitionStatus::INTERRUPTED;
 
+            cache.lowZ = z;
+            cache.lowZ.set_exp10(lowExp10);
+
             // z is zero only at the start of the row
-            if (iteration > 0 || partitionIndex > 0) {
-                fixed_point_complex::mul(an, an, z, cache.temps);
+            if (iteration > 0 || blockIndex > 0) {
+                if (lastRow) {
+                    fixed_point_complex::mul(an, an, cache.lowZ, cache.lowTemps);
+                } else {
+                    stepAnSlopes(blockResult, blockIndex == 0, lowExp10, cache);
+                    fixed_point_complex::mul(an, an, z, cache.temps);
+                }
                 fixed_point_complex::dbl(an, an);
+                minFactor = std::min({minFactor, static_cast<complex<dex>>(z).max(), static_cast<complex<dex>>(an).max()});
             }
 
-            fixed_point_complex::mul(bn, bn, z, cache.temps);
+            fixed_point_complex::mul(bn, bn, cache.lowZ, cache.lowTemps);
             fixed_point_complex::dbl(bn, bn);
             bn.add_one();
 
@@ -189,7 +169,7 @@ namespace merutilm::rff2 {
             // the code below is currently not working for specific location, i dont know why
             if (locSettings.burst) {
                 const int64_t cutDigit = getCutDigitCount(static_cast<complex<dex>>(an));
-                currentExp10 = std::min(static_cast<int64_t>(-1), exp10 + cutDigit);
+                currentExp10 = std::min(static_cast<int64_t>(-1), blockExp10 + cutDigit);
                 const int64_t exp2div64 = fixed_point_decimal::exp10_to_exp2div64(currentExp10);
 
                 if (exp2div64 != prevExp2div64) {
@@ -199,194 +179,280 @@ namespace merutilm::rff2 {
                     for (auto &t: cache.temps) {
                         t.set_exp10(currentExp10, false);
                     }
-                    an.set_exp10(currentExp10);
-                    bn.set_exp10(currentExp10);
+                    if (!lastRow)
+                        an.set_exp10(currentExp10);
                     prevExp2div64 = exp2div64;
                 }
             }
         }
 
 
+        blockResult.minFactorExp10 = minFactor.is_zero() ? blockExp10 : getCutDigitCount({minFactor, dex::ZERO});
         zExpected.set_exp10(currentExp10);
         blockResult.residual.set_exp10(currentExp10);
         fixed_point_complex::sub(blockResult.residual, z, zExpected);
         return PartitionStatus::SUCCESS;
     }
 
-    PartitionStatus MB2Locator::processPartitions(const int64_t dcCurrExp10, const int64_t aimExp10,
-                                                  std::mutex &partitionPickerMutex, uint32_t &processedPartition,
+    void MB2Locator::stepAnSlopes(BlockResult &blockResult, const bool zFixed, const int64_t lowExp10,
+                                  ThreadTempCache &cache) {
+        // an -> 2 * an * z
+        auto &temps = cache.lowTemps;
+        auto &anSlopeZ = blockResult.anSlopeZ;
+        auto &anSlopeC = blockResult.anSlopeC;
+        cache.lowAn = blockResult.an;
+        cache.lowAn.set_exp10(lowExp10);
+
+        if (!zFixed) {
+            fixed_point_complex::mul(anSlopeZ, anSlopeZ, cache.lowZ, temps);
+            fixed_point_complex::sqr(cache.lowTemp, cache.lowAn, temps);
+            fixed_point_complex::add(anSlopeZ, anSlopeZ, cache.lowTemp);
+            fixed_point_complex::dbl(anSlopeZ, anSlopeZ);
+        }
+        fixed_point_complex::mul(anSlopeC, anSlopeC, cache.lowZ, temps);
+        fixed_point_complex::mul(cache.lowTemp, cache.lowAn, blockResult.bn, temps);
+        fixed_point_complex::add(anSlopeC, anSlopeC, cache.lowTemp);
+        fixed_point_complex::dbl(anSlopeC, anSlopeC);
+    }
+
+    PartitionStatus MB2Locator::processPartitions(const int64_t aimExp10, std::mutex &partitionPickerMutex, uint32_t &processedPartition,
                                                   ThreadTempCache &cache) {
         while (true) {
-            uint32_t blockIndex = 0;
+            uint32_t partitionIndex = 0;
             {
                 std::scoped_lock lock(partitionPickerMutex);
-                const uint32_t partitionIndex = processedPartition++;
+                partitionIndex = processedPartition++;
 
-                if (partitionIndex >= partitionBlocks.size()) {
+                if (partitionIndex >= partitions.size()) {
                     return PartitionStatus::SUCCESS;
                 }
 
-                blockIndex = partitionBlocks[partitionIndex];
-                fnLocatingMB2W(progress->update(partitionIndex, static_cast<uint32_t>(partitionBlocks.size())));
+                fnLocatingMB2W(progress->update(partitionIndex, static_cast<uint32_t>(partitions.size())));
             }
 
-            const PartitionStatus result = processPartition(blockIndex, dcCurrExp10, aimExp10, cache);
+            const PartitionStatus result = processPartition(partitions[partitionIndex], aimExp10, cache);
 
             if (result != PartitionStatus::SUCCESS)
                 return result;
         }
     }
 
-    void MB2Locator::hnreTranslateToAim(const fixed_point_complex &fzgAn, fixed_point_complex &dc,
-                                        const fixed_point_complex &t, const fixed_point_complex &u) {
-        temp.zero();
-        if (!aimZEnd.is_zero())
-            fixed_point_complex::div(temp, aimZEnd, fzgAn, threadTempCaches[0].temps);
-        fixed_point_complex::sub(temp, temp, checkpoints.back().z);
-        fixed_point_complex::sub(temp, temp, t);
-        fixed_point_complex::div(dc, temp, u, threadTempCaches[0].temps);
-        fixed_point_complex::add(hnreCurrentCenter, hnreCurrentCenter, dc);
-    }
+    void MB2Locator::solveLevelTransform(LocateRow &row, const uint32_t blockIndex) {
+        auto &temps = threadTempCaches[0].temps;
+        BlockResult &blockResult = row.blockResults[blockIndex];
+        fixed_point_complex &an = blockResult.an;
+        const size_t start = row.checkpointLevels[blockIndex];
+        const size_t end = row.checkpointLevels[blockIndex + 1];
 
-    void MB2Locator::rebaseCheckpoints(const fixed_point_complex &dc, const std::vector<fixed_point_complex> &tt,
-                                       const std::vector<fixed_point_complex> &ut) {
-        for (uint32_t i = 1; i < checkpoints.size(); ++i) {
-            auto &checkpoint = checkpoints[i];
-
-            fixed_point_complex::mul(temp, dc, ut[i], threadTempCaches[0].temps);
-            fixed_point_complex::add(checkpoint.z, checkpoint.z, tt[i]);
-            fixed_point_complex::add(checkpoint.z, checkpoint.z, temp);
+        an.one();
+        for (size_t i = std::min(start, end); i < std::max(start, end); ++i) {
+            fixed_point_complex::mul(an, an, rows[i].fzgAn, temps);
         }
+        if (start > end) {
+            temp.one();
+            fixed_point_complex::div(an, temp, an, temps);
+        }
+        fixed_point_complex::mul(blockResult.residual, row.checkpoints[blockIndex].z, an, temps);
+        fixed_point_complex::sub(blockResult.residual, blockResult.residual, row.checkpoints[blockIndex + 1].z);
     }
 
-    void MB2Locator::calculateAmplitudes(fixed_point_complex &fzgAn, complex<dex> &fzgAn0, complex<dex> &fpgBn,
-                                         std::vector<fixed_point_complex> &tt, std::vector<fixed_point_complex> &ut,
-                                         const int64_t aimExp10) {
-        fzgAn.one();
-        fzgAn0 = complex<dex>::ONE;
-        tt[0].zero();
-        ut[0].zero();
+    void MB2Locator::translateAn(const LocateRow &row, const uint32_t blockIndex) {
+        auto &temps = threadTempCaches[0].temps;
+        const BlockResult &blockResult = row.blockResults[blockIndex];
+        auto &[offset, slope] = anTranslation;
 
-
-        for (uint32_t i = 0; i < blockResults.size(); ++i) {
-            auto &blockResult = blockResults[i];
-            if (const size_t level = checkpointLevels[i]; level != currentRow && !isLevelTransform(i)) {
-                // dz/dc of the lower level -> dz/dc of the current row
-                fixed_point_complex::mul(blockResult.bn, blockResult.bn, fixed_point_complex(lowerScales[level], aimExp10),
-                                         threadTempCaches[0].temps);
+        if (row.isLevelTransform(blockIndex)) {
+            const size_t start = row.checkpointLevels[blockIndex];
+            const size_t end = row.checkpointLevels[blockIndex + 1];
+            offset.zero();
+            slope.zero();
+            for (size_t i = std::min(start, end); i < std::max(start, end); ++i) {
+                fixed_point_complex::add(offset, offset, rows[i].lnFzgAnTranslation.offset);
+                fixed_point_complex::add(slope, slope, rows[i].lnFzgAnTranslation.slope);
             }
-            fzgAn0 = (fzgAn0 * static_cast<complex<dex>>(blockResult.an)).try_normalized_value();
-            fixed_point_complex::mul(fzgAn, fzgAn, blockResult.an, threadTempCaches[0].temps);
+            if (start > end) {
+                offset.neg();
+                slope.neg();
+            }
+            fixed_point_complex::mul(offset, offset, blockResult.an, temps);
+            fixed_point_complex::mul(slope, slope, blockResult.an, temps);
+        } else {
+            const LinearTranslation &z = row.checkpointTranslations[blockIndex];
+            const LinearTranslation &c = rows[row.checkpointLevels[blockIndex]].cTranslation;
+            fixed_point_complex::mul(offset, blockResult.anSlopeZ, z.offset, temps);
+            fixed_point_complex::mul(temp, blockResult.anSlopeC, c.offset, temps);
+            fixed_point_complex::add(offset, offset, temp);
 
-            fixed_point_complex::mul(tt[i + 1], tt[i], blockResult.an, threadTempCaches[0].temps);
-            fixed_point_complex::add(tt[i + 1], tt[i + 1], blockResult.residual);
-
-            fixed_point_complex::mul(ut[i + 1], ut[i], blockResult.an, threadTempCaches[0].temps);
-            fixed_point_complex::add(ut[i + 1], ut[i + 1], blockResult.bn);
+            fixed_point_complex::mul(slope, blockResult.anSlopeZ, z.slope, temps);
+            fixed_point_complex::mul(temp, blockResult.anSlopeC, c.slope, temps);
+            fixed_point_complex::add(slope, slope, temp);
         }
-        fpgBn = static_cast<complex<dex>>(ut.back());
+    }
+
+    void MB2Locator::translateBlock(LocateRow &row, const uint32_t blockIndex) {
+        auto &temps = threadTempCaches[0].temps;
+        const BlockResult &blockResult = row.blockResults[blockIndex];
+        const LinearTranslation &curr = row.checkpointTranslations[blockIndex];
+        LinearTranslation &next = row.checkpointTranslations[blockIndex + 1];
+
+        fixed_point_complex::mul(next.offset, curr.offset, blockResult.an, temps);
+        fixed_point_complex::add(next.offset, next.offset, blockResult.residual);
+        fixed_point_complex::mul(next.slope, curr.slope, blockResult.an, temps);
+
+        // z -> an * z, or z -> f(z, C)
+        const bool levelTransform = row.isLevelTransform(blockIndex);
+        const LinearTranslation &source =
+                levelTransform ? anTranslation : rows[row.checkpointLevels[blockIndex]].cTranslation;
+        const fixed_point_complex &scale = levelTransform ? row.checkpoints[blockIndex].z : blockResult.bn;
+
+        fixed_point_complex::mul(temp, scale, source.offset, temps);
+        fixed_point_complex::add(next.offset, next.offset, temp);
+        fixed_point_complex::mul(temp, scale, source.slope, temps);
+        fixed_point_complex::add(next.slope, next.slope, temp);
+    }
+
+    void MB2Locator::multiplyFzgAn(LocateRow &row, const fixed_point_complex &an) {
+        // (A * an)' = A' * an + A * an'
+        auto &temps = threadTempCaches[0].temps;
+        auto &[offset, slope] = row.lnFzgAnTranslation;
+        fixed_point_complex::mul(offset, offset, an, temps);
+        fixed_point_complex::mul(temp, row.fzgAn, anTranslation.offset, temps);
+        fixed_point_complex::add(offset, offset, temp);
+
+        fixed_point_complex::mul(slope, slope, an, temps);
+        fixed_point_complex::mul(temp, row.fzgAn, anTranslation.slope, temps);
+        fixed_point_complex::add(slope, slope, temp);
+
+        fixed_point_complex::mul(row.fzgAn, row.fzgAn, an, temps);
+    }
+
+    void MB2Locator::translateNextRow(const size_t rowIndex) {
+        // C of the next row = A * z
+        auto &temps = threadTempCaches[0].temps;
+        const LocateRow &row = rows[rowIndex];
+        LocateRow &next = rows[rowIndex + 1];
+        auto &[offset, slope] = next.cTranslation;
+
+        fixed_point_complex::add(temp, row.checkpoints.back().z, row.checkpointTranslations.back().offset);
+        fixed_point_complex::mul(temp, temp, row.fzgAn, temps);
+
+        fixed_point_complex::mul(offset, temp, row.lnFzgAnTranslation.offset, temps);
+        fixed_point_complex::add(offset, offset, temp);
+        fixed_point_complex::sub(offset, offset, next.c);
+
+        fixed_point_complex::mul(slope, temp, row.lnFzgAnTranslation.slope, temps);
+        fixed_point_complex::mul(temp, row.fzgAn, row.checkpointTranslations.back().slope, temps);
+        fixed_point_complex::add(slope, slope, temp);
+
+        next.logScale = rff_math::log10(static_cast<complex<dex>>(slope).norm());
+    }
+
+    void MB2Locator::linearizeRows() {
+        for (size_t i = 0; i < rows.size(); ++i) {
+            LocateRow &row = rows[i];
+            const bool lastRow = i == rows.size() - 1;
+            auto &[offset, slope] = row.lnFzgAnTranslation;
+            row.checkpointTranslations.front().offset.zero();
+            row.checkpointTranslations.front().slope.zero();
+            row.fzgAn.one();
+            offset.zero();
+            slope.zero();
+
+            for (uint32_t j = 0; j < row.blockResults.size(); ++j) {
+                if (row.isLevelTransform(j))
+                    solveLevelTransform(row, j);
+                if (!lastRow || row.isLevelTransform(j))
+                    translateAn(row, j);
+                translateBlock(row, j);
+                if (!lastRow)
+                    multiplyFzgAn(row, row.blockResults[j].an);
+            }
+            if (!lastRow) {
+                fixed_point_complex::div(offset, offset, row.fzgAn, threadTempCaches[0].temps);
+                fixed_point_complex::div(slope, slope, row.fzgAn, threadTempCaches[0].temps);
+                translateNextRow(i);
+            }
+        }
+    }
+
+    void MB2Locator::solveDc() {
+        // z of the nucleus is zero at the end of the last row
+        const LinearTranslation &last = rows.back().checkpointTranslations.back();
+        fixed_point_complex::add(temp, rows.back().checkpoints.back().z, last.offset);
+        temp.neg();
+        fixed_point_complex::div(dc, temp, last.slope, threadTempCaches[0].temps);
+    }
+
+    void MB2Locator::applyTranslation(fixed_point_complex &value, const LinearTranslation &translation) {
+        fixed_point_complex::mul(temp, dc, translation.slope, threadTempCaches[0].temps);
+        fixed_point_complex::add(value, value, translation.offset);
+        fixed_point_complex::add(value, value, temp);
+    }
+
+    void MB2Locator::applyTranslations() {
+        for (LocateRow &row: rows) {
+            applyTranslation(row.c, row.cTranslation);
+            for (size_t i = 1; i < row.checkpoints.size(); ++i) {
+                applyTranslation(row.checkpoints[i].z, row.checkpointTranslations[i]);
+            }
+        }
     }
 
     int64_t MB2Locator::getCutDigitCount(const complex<dex> &an) { return rff_math::log10_approx(an.max()); }
     void MB2Locator::prepareApproxAmplitudes() {
-
-        complex<dex> an = complex<dex>::ONE;
-        for (uint32_t i = 0; i < static_cast<uint32_t>(blockResults.size()); ++i) {
-            approxAmplitudes[i] = an;
-            an *= static_cast<complex<dex>>(blockResults[i].an);
-            an = an.try_normalized_value();
-        }
-    }
-
-    void MB2Locator::reserveExp10(fixed_point_complex &dc, std::vector<fixed_point_complex> &tt,
-                                  std::vector<fixed_point_complex> &ut, const int64_t aimExp10) {
-
-        // partition size A
-        // maximum value 2^A
-        // 2^A => (2^6)^(A/6) => 64^(A/6)
-        // can be squared. multiplying 2
-        const uint64_t alloc =
-                -fixed_point_decimal::exp10_to_exp2div64(aimExp10 - Constants::Fractal::EXP10_ADDITION) * 2 + 1;
-        const uint64_t abnAlloc =
-                -fixed_point_decimal::exp10_to_exp2div64(aimExp10 - Constants::Fractal::EXP10_ADDITION) * 2 +
-                reference.refSettings.partitionSize / 3 + 1;
-
-        hnreCurrentCenter.try_realloc_inc(alloc);
-        dc.try_realloc_inc(alloc);
-        temp.try_realloc_inc(alloc);
-
-        for (auto &tt0: tt) {
-            tt0.try_realloc_inc(alloc);
-        }
-        for (auto &ut0: ut) {
-            ut0.try_realloc_inc(alloc);
-        }
-        for (auto &checkpoint: checkpoints) {
-            checkpoint.z.try_realloc_inc(alloc);
-        }
-        for (auto &threadTempCache: threadTempCaches) {
-            threadTempCache.z.try_realloc_inc(alloc);
-            threadTempCache.zExpected.try_realloc_inc(alloc);
-            threadTempCache.c.try_realloc_inc(alloc);
-            for (auto &t: threadTempCache.temps) {
-                t.try_realloc_inc(abnAlloc);
+        for (LocateRow &row: rows) {
+            complex<dex> an = complex<dex>::ONE;
+            for (size_t i = 0; i < row.blockResults.size(); ++i) {
+                row.approxAmplitudes[i] = an;
+                an *= static_cast<complex<dex>>(row.blockResults[i].an);
+                an = an.try_normalized_value();
             }
         }
-        for (auto &blockResult: blockResults) {
-            blockResult.an.try_realloc_inc(abnAlloc);
-            blockResult.bn.try_realloc_inc(abnAlloc);
-            blockResult.residual.try_realloc_inc(abnAlloc);
-        }
     }
 
-    void MB2Locator::setExp10(const int64_t exp10) {
-        hnreCurrentCenter.set_exp10(exp10);
-        fzgAn.set_exp10(exp10);
+    void MB2Locator::setExp10(const int64_t newExp10) {
+        exp10 = newExp10;
         temp.set_exp10(exp10);
-        aimZEnd.set_exp10(exp10);
+        dc.set_exp10(exp10);
+        anTranslation.offset.set_exp10(exp10);
+        anTranslation.slope.set_exp10(exp10);
 
+        for (LocateRow &row: rows) {
+            row.c.set_exp10(exp10);
+            row.fzgAn.set_exp10(exp10);
+            row.lnFzgAnTranslation.offset.set_exp10(exp10);
+            row.lnFzgAnTranslation.slope.set_exp10(exp10);
+            row.cTranslation.offset.set_exp10(exp10);
+            row.cTranslation.slope.set_exp10(exp10);
 
-        for (auto &checkpoint: checkpoints) {
-            checkpoint.z.set_exp10(exp10);
-        }
-        for (auto &center: lowerCenters) {
-            center.set_exp10(exp10);
-        }
-        for (auto &lowerFzgAn: lowerFzgAns) {
-            lowerFzgAn.set_exp10(exp10);
-        }
-        for (auto &threadTempCache: threadTempCaches) {
-            threadTempCache.z.set_exp10(exp10);
-            threadTempCache.zExpected.set_exp10(exp10);
-            threadTempCache.c.set_exp10(exp10);
-            for (auto &t: threadTempCache.temps) {
-                t.set_exp10(exp10);
+            for (ReferenceCheckpoint &checkpoint: row.checkpoints) {
+                checkpoint.z.set_exp10(exp10);
+            }
+            for (auto &[offset, slope]: row.checkpointTranslations) {
+                offset.set_exp10(exp10);
+                slope.set_exp10(exp10);
+            }
+            for (auto &[residual, an, bn, anSlopeZ, anSlopeC, minFactorExp10]: row.blockResults) {
+                residual.set_exp10(exp10);
+                an.set_exp10(exp10);
+                bn.set_exp10(exp10);
+                anSlopeZ.set_exp10(exp10);
+                anSlopeC.set_exp10(exp10);
             }
         }
-        for (auto &blockResult: blockResults) {
-            blockResult.an.set_exp10(exp10);
-            blockResult.bn.set_exp10(exp10);
-            blockResult.residual.set_exp10(exp10);
+        for (ThreadTempCache &cache: threadTempCaches) {
+            for (auto &t: cache.temps) {
+                t.set_exp10(exp10, false);
+            }
         }
     }
 
-    void MB2Locator::setExp10(fixed_point_complex &dc, std::vector<fixed_point_complex> &tt,
-                              std::vector<fixed_point_complex> &ut, const int64_t exp10) {
-        dc.set_exp10(exp10);
-        for (auto &tt0: tt) {
-            tt0.set_exp10(exp10);
-        }
-        for (auto &ut0: ut) {
-            ut0.set_exp10(exp10);
-        }
-
-        setExp10(exp10);
-    }
-
-    bool MB2Locator::checkAndUpdateHistory(LocateHistory &history, const int64_t dcCurrExp10, const dex error,
-                                           const bool burst) {
+    bool MB2Locator::checkAndUpdateHistory(const int64_t dcCurrExp10, const dex error) {
         const int64_t prevExp10 = history.dcExp10;
         history.dcExp10 = dcCurrExp10;
+        // Newton's method : (new dc) = dc^2 / radius. The radius is underestimated if dc is limited by the precision.
+        if (!history.minError.is_zero())
+            history.newtonRadiusExp10 = std::max(history.newtonRadiusExp10, prevExp10 * 2 - dcCurrExp10);
 
         // The distance is not a proper criterion, because it is almost constant if the nucleus is too far.
         // The error decreases by 1/e at every step in that case, but it can be increased temporarily near the nucleus.
@@ -397,7 +463,7 @@ namespace merutilm::rff2 {
             ++history.stagnantSteps;
         }
         if (history.stagnantSteps >= MAX_STAGNANT_STEPS || dcCurrExp10 - prevExp10 > 10) {
-            if (burst) {
+            if (locSettings.burst) {
                 vkh::logger::log_err("Failed to locate minibrot using 'Burst-locate'. Please uncheck the “Use "
                                      "Burst-locate” box and try again.");
                 return false;
@@ -410,7 +476,7 @@ namespace merutilm::rff2 {
         return true;
     }
 
-    void MB2Locator::solvePartitionsParallel(const int64_t aimExp10, const int64_t dcCurrExp10) {
+    void MB2Locator::solvePartitionsParallel(const int64_t aimExp10) {
 
 
         std::vector<std::unique_ptr<std::jthread>> threadPool(threads);
@@ -422,8 +488,8 @@ namespace merutilm::rff2 {
 
         for (uint32_t i = 0; i < threadPool.size(); ++i) {
             threadPool[i] = std::make_unique<std::jthread>(
-                    [this, dcCurrExp10, aimExp10, &partitionPickerMutex, &processedPartition, i] {
-                        status[i] = processPartitions(dcCurrExp10, aimExp10, partitionPickerMutex, processedPartition,
+                    [this, aimExp10, &partitionPickerMutex, &processedPartition, i] {
+                        status[i] = processPartitions(aimExp10, partitionPickerMutex, processedPartition,
                                                       threadTempCaches[i]);
                     });
         }
@@ -448,144 +514,53 @@ namespace merutilm::rff2 {
     }
 
     RFFResult MB2Locator::locate(MB2LocateResult &result) {
+        dex dcd = static_cast<complex<dex>>(reference.hnreRows.back().mbNucleusOff).max();
+        if (dcd.is_zero())
+            return RFFResults::ERROR_STMS_ALREADY_NUCLEUS;
+
         initRows();
-        // the solution of the higher row depends on the lower rows if the level goes down
-        const bool dependsOnLowerRow =
-                std::ranges::any_of(reference.hnreRows, [](const HNRERowData &row) { return row.segmentCount > 1; });
-        progress = std::make_unique<MB2LocateProgress>(reference, dependsOnLowerRow);
-        double logMBScaleSum = 0;
-        MB2LocateStep step;
-        bool converged = false;
-
-        for (uint32_t pass = 0; pass < MAX_ROW_PASSES && !converged; ++pass) {
-            const fixed_point_complex prevCenter = rows.front().c;
-            aimZEnd.zero();
-            logMBScaleSum = 0;
-            for (size_t i = rows.size(); i > 0; --i) {
-                if (RFFResult r; (r = locateRow(i - 1, logMBScaleSum, step)) != RFFResults::SUCCESS) {
-                    return r;
-                }
-                aimZEnd = hnreCurrentCenter;
-                logMBScaleSum += step.logMBScale;
-            }
-
-            if (dependsOnLowerRow) {
-                const int64_t exp10 = Perturbator::logZoomToExp10(logMBScaleSum);
-                fixed_point_complex shift = rows.front().c.create_variant(exp10);
-                fixed_point_complex::sub(shift, shift, prevCenter.create_variant(exp10));
-                const dex shiftMax = static_cast<complex<dex>>(shift).max();
-                converged = shiftMax.is_zero() || rff_math::log10(shiftMax) < -logMBScaleSum;
-            } else {
-                converged = true;
-            }
-        }
-        if (!converged)
-            return RFFResults::ERROR_STMS_NUCLEUS_NOT_FOUND;
-
-        result = {
-            .center = hnreCurrentCenter,
-            .logZoom = logMBScaleSum + MB2_LOG_ZOOM_OFFSET
-        };
-        return RFFResults::SUCCESS;
-    }
-
-    RFFResult MB2Locator::locateRow(const size_t rowIndex, const double logMBScaleSum, MB2LocateStep &result) {
-        LocateRow &row = rows[rowIndex];
-        checkpoints = row.checkpoints;
-        checkpointLevels = row.checkpointLevels;
-        prepareLowerLevels(rowIndex);
-
-        // the lower levels require more digits because their dc is smaller
-        const complex<dex> minScale =
-                lowerCenters.empty() ? complex<dex>::ONE : lowerScales[std::ranges::min(checkpointLevels)];
-        const int64_t refExp10 = Perturbator::logZoomToExp10(reference.generalSettings.logZoom);
-        double aimLogZoom = row.aimLogZoom;
-        const int64_t additionalExp10 =
-                -static_cast<int64_t>(logMBScaleSum) + static_cast<int64_t>(rff_math::log10(minScale.max()));
-        int64_t aimExp10 = row.aimExp10 + additionalExp10;
-        blockResults.resize(checkpoints.size() - 1, BlockResult{
-                                                            .residual = fixed_point_complex(0.0, 0.0, refExp10),
-                                                    });
-
-        approxAmplitudes.resize(checkpoints.size() - 1);
+        progress = std::make_unique<MB2LocateProgress>(reference);
         status.resize(threads);
         threadTempCaches.resize(threads);
 
-        partitionBlocks.clear();
-        for (uint32_t i = 0; i < blockResults.size(); ++i) {
-            if (!isLevelTransform(i))
-                partitionBlocks.push_back(i);
-        }
-
-        complex<dex> fzgAn0 = complex<dex>::ONE;
-        complex<dex> fpgBn0 = complex<dex>::ZERO;
-
-        std::vector tt(checkpoints.size(), fixed_point_complex{0.0, 0.0, refExp10});
-        std::vector ut(checkpoints.size(), fixed_point_complex{0.0, 0.0, refExp10});
-
-
-        LocateHistory history;
+        history = {.dcExp10 = rff_math::log10_approx(dcd)};
         dex error = dex::ZERO;
+        const double logScale = rows.front().logScale;
+        double aimLogZoom = rff_math::log10(reference.hnreRows.back().dcTransform.norm());
 
-        fixed_point_complex dc = {};
-        dex dcd = static_cast<complex<dex>>(reference.hnreRows[rowIndex].mbNucleusOff).max();
-        if (dcd.is_zero()) {
-            return RFFResults::ERROR_STMS_ALREADY_NUCLEUS;
-        }
-
-        dex mbScale;
-
-        hnreCurrentCenter = row.c;
-        progress->startRow(rowIndex);
-
-        for (uint32_t i = 0; i < blockResults.size(); i++) {
-            blockResults[i].an = fixed_point_complex(checkpoints[i + 1].fzgAn, aimExp10);
-        }
-
-        reserveExp10(dc, tt, ut, aimExp10);
-        setExp10(dc, tt, ut, aimExp10);
         do {
-
-            const int64_t dcCurrExp10 = rff_math::log10_approx(dcd) + additionalExp10;
-            if (!checkAndUpdateHistory(history, dcCurrExp10, error, locSettings.burst)) {
+            if (!checkAndUpdateHistory(rff_math::log10_approx(dcd), error)) {
                 return RFFResults::ERROR_STMS_NUCLEUS_NOT_FOUND;
             }
 
-            solveLevelTransforms(aimExp10);
+            const int64_t aimExp10 = Perturbator::logZoomToExp10(aimLogZoom + MB2_LOG_ZOOM_OFFSET);
+
             prepareApproxAmplitudes();
             progress->startStep();
-            solvePartitionsParallel(aimExp10, dcCurrExp10);
+            solvePartitionsParallel(aimExp10);
             if (const RFFResult r = checkPartitionStatus(); r != RFFResults::SUCCESS)
                 return r;
-            setExp10(dc, tt, ut, aimExp10);
-            calculateAmplitudes(fzgAn, fzgAn0, fpgBn0, tt, ut, aimExp10);
-            hnreTranslateToAim(fzgAn, dc, tt.back(), ut.back());
 
-            rebaseCheckpoints(dc, tt, ut);
-            translateLowerLevels(dc, aimExp10);
+            setExp10(Perturbator::logZoomToExp10(aimLogZoom + MB2_LOG_ZOOM_OFFSET - logScale));
+            rows.front().cTranslation.slope = fixed_point_complex(rff_math::exp10(logScale), dex::ZERO, exp10);
+            linearizeRows();
+            solveDc();
+            applyTranslations();
 
-            mbScale = (fzgAn0 * fpgBn0).norm();
+            const auto fpgBn = static_cast<complex<dex>>(rows.back().checkpointTranslations.back().slope);
+            const dex mbScale = (rows.back().calcFzgAn() * fpgBn).norm();
             if (mbScale.is_zero()) {
                 return RFFResults::ERROR_STMS_ALREADY_NUCLEUS;
             }
 
-            assert(!mbScale.is_zero());
             aimLogZoom = rff_math::log10(mbScale);
             dcd = static_cast<complex<dex>>(dc).max();
-            error = rff_math::try_normalized_value(dcd * fpgBn0.max());
-            aimExp10 = Perturbator::logZoomToExp10(aimLogZoom + MB2_LOG_ZOOM_OFFSET) + additionalExp10;
-            progress->finishStep(aimLogZoom, dcd.is_zero() ? -aimLogZoom : rff_math::log10(dcd) + logMBScaleSum);
+            error = rff_math::try_normalized_value(dcd * fpgBn.max());
+            progress->finishStep(aimLogZoom, dcd.is_zero() ? -aimLogZoom : rff_math::log10(dcd));
 
-        } while (rff_math::log10(dcd) > -(aimLogZoom + logMBScaleSum));
+        } while (rff_math::log10(dcd) > -aimLogZoom);
 
-        row.c = hnreCurrentCenter;
-        row.fzgAn = fzgAn;
-        row.dcTransform = (fzgAn0 * fpgBn0 + static_cast<complex<dex>>(aimZEnd) * row.fzgAnDerivative).try_normalized_value();
-        row.checkpoints = std::move(checkpoints);
-        row.aimLogZoom = aimLogZoom;
-        row.aimExp10 = aimExp10 - additionalExp10;
-
-        result = MB2LocateStep{.logMBScale = rff_math::log10(mbScale)};
+        result = {.center = rows.front().c, .logZoom = aimLogZoom - logScale + MB2_LOG_ZOOM_OFFSET};
         return RFFResults::SUCCESS;
     }
 } // namespace merutilm::rff2

@@ -5,6 +5,8 @@
 
 #include "FnVideo.hpp"
 
+#include <future>
+
 #include "../constants/Constants.hpp"
 #include "../io/RFFLocationBinary.hpp"
 #include "../io/RFFStaticMapBinary.hpp"
@@ -39,7 +41,7 @@ namespace merutilm::rff2 {
     void FnVideo::animationSettings(RFF2 &app) {
 
         ImGuiUtils::BeginSettings("Animation Settings");
-        auto &[overZoom, showText, mps] = app.getSettings().video.animation;
+        auto &[overZoom, showText, mps, paletteSmoothing] = app.getSettings().video.animation;
         ImGui::InputFloat("Over Zoom", &overZoom);
         ImGuiUtils::HelpMarker("Zoom the final video data.");
 
@@ -48,16 +50,26 @@ namespace merutilm::rff2 {
 
         ImGui::InputFloat("Zoom Speed", &mps);
         ImGuiUtils::HelpMarker("Sets the zoom speed, Number of Map(.rfm) data used per second in video");
+
+        if (ImGui::InputScalar("Palette Smoothing", ImGuiDataType_U32, &paletteSmoothing)) {
+            paletteSmoothing = std::clamp(paletteSmoothing, 1u, Constants::Fractal::MAX_PALETTE_SMOOTHING);
+        }
+        ImGuiUtils::HelpMarker("Number of Map(.rfm) data to replace the color distribution, used by Equalize Colors.\n"
+                               "The colors move slowly if this is large, but they are less evenly distributed.");
         ImGuiUtils::EndSettings();
     }
     void FnVideo::exportSettings(RFF2 &app) {
 
         ImGuiUtils::BeginSettings("Export Settings");
-        auto &[fps, bitrate] = app.getSettings().video.exportation;
+        auto &[fps, quality] = app.getSettings().video.exportation;
         ImGui::InputFloat("FPS", &fps);
         ImGuiUtils::HelpMarker("Set the fps of the video to export.");
-        ImGui::InputScalar("Bitrate", ImGuiDataType_U16, &bitrate);
-        ImGuiUtils::HelpMarker("Sets the bitrate of the video to export.");
+        if (ImGui::InputScalar("Quality", ImGuiDataType_U16, &quality)) {
+            quality = std::clamp(quality, Constants::VideoConfig::MIN_QUALITY, Constants::VideoConfig::MAX_QUALITY);
+        }
+        ImGuiUtils::HelpMarker("Sets the quality of the video to export, 1 to 51.\n"
+                               "The quality is better and the file is larger if this is small.\n"
+                               "It is used only if the video is encoded by the GPU (NVENC).");
         ImGuiUtils::EndSettings();
     }
     void FnVideo::generateVidKeyframes(RFF2 &app) {
@@ -94,6 +106,23 @@ namespace merutilm::rff2 {
                     }
                     const double increment = std::log10(videoSettings.data.defaultZoomIncrement);
 
+                    const auto exportLocation = [&dir](const FractalSettings &fractal) {
+                        const auto &center = fractal.reference.center;
+                        RFFBinary::exportFile(
+                                RFFLocationBinary(fractal.general.logZoom, center.real.to_string(),
+                                                  center.imag.to_string(), fractal.perturbation.logMaxIteration,
+                                                  fractal.hnre.hnrePeriodRequests,
+                                                  fractal.hnre.hnreInterferenceTolerancePower),
+                                IOUtilities::generateFilename(dir, Constants::File::EXT_LOCATION, nullptr).string());
+                    };
+                    // Compressing the map is slow, so it is saved while the next one is calculated.
+                    // Only one map is saved at once, so the file numbers are in order and the maps are not accumulated.
+                    std::future<void> saving;
+                    const auto waitSaving = [&saving] {
+                        if (saving.valid())
+                            saving.get();
+                    };
+
                     app.getKeyframeProgressInfo().keyframeGenerating = true;
 
 
@@ -112,6 +141,7 @@ namespace merutilm::rff2 {
                         {
                             std::scoped_lock lock(app.getKeyframeProgressInfo().mutex);
                             if (app.getRequests().recomputeRequestedState == ComputeState::CANCELLED) {
+                                waitSaving();
                                 vkh::logger::log("Keyframe generation cancelled.");
                                 app.getKeyframeProgressInfo().keyframeGenerating = false;
                                 return;
@@ -130,21 +160,19 @@ namespace merutilm::rff2 {
                             thread.waitUntil([&app] { return !app.getRequests().createImageRequested; });
                             RFFStaticMapBinary(logZoom, app.getIterationBufferWidth(), app.getIterationBufferHeight())
                                     .exportAsKeyframe(dir);
+                            exportLocation(settings.fractal);
                         } else {
-                            app.generateMap().exportAsKeyframe(dir);
+                            waitSaving();
+                            saving = std::async(std::launch::async, [&dir, &exportLocation, map = app.generateMap(),
+                                                                     fractal = settings.fractal] {
+                                map.exportAsKeyframe(dir);
+                                exportLocation(fractal);
+                            });
                         }
-
-                        auto &center = settings.fractal.reference.center;
-
-                        RFFBinary::exportFile(
-                                RFFLocationBinary(settings.fractal.general.logZoom, center.real.to_string(),
-                                                  center.imag.to_string(), settings.fractal.perturbation.logMaxIteration,
-                                                  settings.fractal.hnre.hnrePeriodRequests,
-                                                  settings.fractal.hnre.hnreInterferenceTolerancePower),
-                                IOUtilities::generateFilename(dir, Constants::File::EXT_LOCATION, nullptr).string());
                         logZoom -= increment;
                         nextFrame = true;
                     }
+                    waitSaving();
                     app.getKeyframeProgressInfo().keyframeGenerating = false;
                 });
             }

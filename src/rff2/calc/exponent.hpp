@@ -111,8 +111,10 @@ namespace merutilm::rff2 {
 
         template<Number ExpCast, Number MantissaCast, Number BitCast>
         explicit operator exponent<ExpCast, MantissaCast, BitCast>() const {
-            return exponent<ExpCast, MantissaCast, BitCast>{static_cast<ExpCast>(exp2),
-                                                            static_cast<MantissaCast>(mantissa)};
+            exponent normalized = *this;
+            normalized.normalize();
+            return exponent<ExpCast, MantissaCast, BitCast>{static_cast<ExpCast>(normalized.exp2),
+                                                            static_cast<MantissaCast>(normalized.mantissa)};
         }
 
         friend exponent operator-(const exponent a) { return exponent{a.exp2, -a.mantissa}; }

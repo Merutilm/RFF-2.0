@@ -108,9 +108,13 @@ namespace merutilm::rff2 {
 
         void refreshResizeParams(VkExtent2D swapchainExtent) const;
 
-        /** The compute shader has only log-iterations, so there is no advantage to use the modular iteration. */
+        /**
+         * The compute shader has only log-iterations without HNRE. The iteration is small enough to restore from it, so
+         * there is no advantage to use the modular iteration.
+         */
         [[nodiscard]] static bool useModularIteration(const Settings &s) {
-            return s.fractal.perturbation.modularIteration && !s.render.computeShader.use;
+            return s.fractal.perturbation.modularIteration &&
+                   (!s.render.computeShader.use || s.fractal.hnre.hnrePeriodRequests.levels() > 0);
         }
 
         void refreshModularIteration();
@@ -155,8 +159,11 @@ namespace merutilm::rff2 {
         template<Number Num>
         void fillIterationMultithreaded(MB2Perturbator<Num> &ptb, double startTime, const Settings &s);
 
-        template<Number Num, Number Other>
-        void fillIterationComputeShader(double startTime, const Settings &s);
+        template<Number Num, ComputeShaderHNREMode Mode>
+        void fillIterationComputeShader(CPCIterate<Num, Mode> *target, double startTime, const Settings &s);
+
+        /** Releases the memory of the compute shaders, except for the target. */
+        void clearOtherComputeShaders(const vkh::ComputePipelineConfigurator *target) const;
 
         bool fillIteration(double startTime, const Settings &s);
 
@@ -206,6 +213,11 @@ namespace merutilm::rff2 {
 
 
         [[nodiscard]] vkh::WindowContext &getWindowContext() const { return *rootWindowContext; }
+
+        /** The interval of the current image, 0 if the automatic interval is not used. */
+        [[nodiscard]] double getAutoIntervalLength(const ModularChannel channel) const {
+            return renderer->descriptorStorage->iteration->getAutoIntervals()[static_cast<size_t>(channel)].length;
+        }
 
 
         template<typename P>
@@ -297,7 +309,10 @@ namespace merutilm::rff2 {
 
         const auto previewer =
                 ParallelDispatcher(state, w, h, s.fractal.general.threads,
-                                                s.render.display.blockSize, std::move(func));
+                                                s.render.display.blockSize, std::move(func),
+                                                [this](const uint32_t columns) {
+                                                    renderer->pixelIterationBuffer->publishGradient(columns);
+                                                });
 
 
         auto statusThread = std::jthread([&renderPixelsCount, len, this, startTime](const std::stop_token &stop) {
@@ -324,39 +339,42 @@ namespace merutilm::rff2 {
         statusThread.join();
     }
 
-    template<Number Num, Number Other>
-    void RFF2::fillIterationComputeShader(const double startTime, const Settings &s) {
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void RFF2::fillIterationComputeShader(CPCIterate<Num, Mode> *target, const double startTime, const Settings &s) {
         setStatusMessage(Constants::Status::RENDER_STATUS, "Preparing Render Meta...");
 
         const uint32_t width = getIterationBufferWidth();
         const uint32_t height = getIterationBufferHeight();
         const VkExtent2D extent{.width = width, .height = height};
 
-        CPCIterate<Num> *target = std::is_same_v<Num, float>
-                                          ? dynamic_cast<CPCIterate<Num> *>(renderer->computeIterateFloat)
-                                          : dynamic_cast<CPCIterate<Num> *>(renderer->computeIterateFex);
-        CPCIterate<Other> *other = std::is_same_v<Other, float>
-                                           ? dynamic_cast<CPCIterate<Other> *>(renderer->computeIterateFloat)
-                                           : dynamic_cast<CPCIterate<Other> *>(renderer->computeIterateFex);
-
         vkh::CommandPool &commandPool = *computeShaderManager->commandPool;
 
         renderer->descriptorStorage->renderMetaIteration->resetIterationBuffer(commandPool, width, height);
-        renderer->computeIterateFloat->resizeWriteBuffer(commandPool, width, height);
-        renderer->computeIterateFex->resizeWriteBuffer(commandPool, width, height);
-        const auto &tableData = memoryPool->mpaTable;
-        const auto &mapperData = memoryPool->flattenIndexMapper;
+        clearOtherComputeShaders(target);
+        target->resizeWriteBuffer(commandPool, width, height);
+        const auto &data = dynamic_cast<const MB2RenderData<Num> &>(*renderData);
 
-        other->clearMeta(commandPool);
         target->setMPAIgnore(s.render.computeShader.completelyIgnoreMpa);
         target->setBatchSize(Constants::Render::COMPUTE_SHADER_INIT_BATCH_SIZE);
         target->clearWriteBuffer(commandPool);
-        target->setMeta(
-                s.fractal, s.render,
-                dynamic_cast<ReferenceData<Num> *>(renderData->getReference())->hnreList.back().getCompressedArray(),
-                dynamic_cast<ReferenceData<Num> *>(renderData->getReference())->hnreList.back().longestPeriod(),
-                static_cast<complex<Num>>(renderData->getPerturbator()->off),
-                static_cast<double>(s.fractal.perturbation.logMaxIteration), tableData, mapperData, commandPool);
+        target->setMeta(s.fractal, s.render, *data.reference, static_cast<complex<Num>>(data.perturbator->off),
+                        static_cast<double>(s.fractal.perturbation.logMaxIteration), memoryPool->mpaTable,
+                        memoryPool->flattenIndexMapper, commandPool);
+
+        // the iterations of each level, and the decimal part
+        const size_t pixels = static_cast<size_t>(width) * height;
+        const size_t levels = data.reference->hnreCount();
+        const VkDeviceSize rawIterationSize = pixels * (levels + 1) * sizeof(itt::ptb);
+        const VkDeviceSize maxSize = rootWindowContext->core.getPhysicalDeviceLoader()
+                                             .getPhysicalDeviceProperties()
+                                             .limits.maxStorageBufferRange;
+        // if it is not used, the modular values are restored from the log-iteration
+        const bool useRawIteration =
+                levels > 1 && renderer->pixelIterationBuffer->isUsingModular() && rawIterationSize <= maxSize;
+        computeShaderManager->resetRawIterationBuffer(useRawIteration ? rawIterationSize : 0);
+        if constexpr (Mode != ComputeShaderHNREMode::NONE)
+            target->setHNREMeta(s.fractal, s.render, *data.perturbator, computeShaderManager->rawIterationBuffer,
+                                commandPool);
 
         // preparing render meta scope
 
@@ -471,10 +489,23 @@ namespace merutilm::rff2 {
             renderer->pixelIterationBuffer->overwriteLogIterations(dstIterBuffer.mappedMemory,
                                                                    dstIterBuffer.bufferSize);
 
-            glitches = std::ranges::count_if(stagingData, [](const uint32_t data) { return data != 1; });
+            glitches = std::ranges::count_if(stagingData, [](const uint32_t data) {
+                return static_cast<ComputeShaderPixelResult>(data) == ComputeShaderPixelResult::RUNNING;
+            });
 
             updateFractalFrame = true;
         } // batching and checking scope
+
+        if (!useRawIteration || state.interruptRequested())
+            return;
+
+        computeShaderManager->readRawIterationBuffer([&](const std::byte *raw) {
+            const auto *iterations = reinterpret_cast<const itt::ptb *>(raw);
+            const auto *decIterations = reinterpret_cast<const double *>(iterations + pixels * levels);
+            renderer->pixelIterationBuffer->overwriteRawIterations(
+                    {iterations, pixels * levels}, {decIterations, pixels}, stagingData);
+        });
+        updateFractalFrame = true;
     }
 
 
@@ -511,13 +542,25 @@ namespace merutilm::rff2 {
         }
         if constexpr (std::is_base_of_v<Presets::ShaderPreset, P>) {
             if constexpr (std::is_base_of_v<Presets::ShaderPresets::PalettePreset, P>) {
-                settings.shader.palette = preset.genPalette();
+                ShdPaletteSettings palette = preset.genPalette();
+                // the preset does not determine them
+                palette.autoInterval = settings.shader.palette.autoInterval;
+                palette.autoIntervalCycles = settings.shader.palette.autoIntervalCycles;
+                palette.equalize = settings.shader.palette.equalize;
+                palette.trimRatio = settings.shader.palette.trimRatio;
+                settings.shader.palette = std::move(palette);
             }
             if constexpr (std::is_base_of_v<Presets::ShaderPresets::StripePreset, P>) {
-                settings.shader.stripe = preset.genStripe();
+                ShdStripeSettings stripe = preset.genStripe();
+                stripe.autoInterval = settings.shader.stripe.autoInterval;
+                stripe.firstIntervalCycles = settings.shader.stripe.firstIntervalCycles;
+                stripe.secondIntervalCycles = settings.shader.stripe.secondIntervalCycles;
+                settings.shader.stripe = stripe;
             }
             if constexpr (std::is_base_of_v<Presets::ShaderPresets::SurfacePreset, P>) {
-                settings.shader.surface = preset.genSurface();
+                ShdSurfaceSettings surface = preset.genSurface();
+                surface.autoInterval = settings.shader.surface.autoInterval;
+                settings.shader.surface = surface;
             }
             if constexpr (std::is_base_of_v<Presets::ShaderPresets::ColorPreset, P>) {
                 settings.shader.color = preset.genColor();

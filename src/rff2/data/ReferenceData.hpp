@@ -53,6 +53,16 @@ namespace merutilm::rff2 {
         /** The number of rows. */
         [[nodiscard]] size_t hnreCount() const { return hnreRows.size(); }
 
+        /** log10 of the largest transform between the levels, 0 if there is only one level. */
+        [[nodiscard]] double hnreMaxLogTransform() const {
+            double result = 0;
+            for (size_t i = 0; i + 1 < hnreRows.size(); ++i) {
+                result = std::max({result, rff_math::log10(hnreRows[i].dcTransform.norm()),
+                                   rff_math::log10(hnreRows[i].dzTransform.norm())});
+            }
+            return result;
+        }
+
         [[nodiscard]] fixed_point_complex hnreApproximateNucleusOffset(const int64_t exp10) const {
             fixed_point_complex off = hnreRows.back().mbNucleusOff.create_variant(exp10);
             auto temps = fixed_point_util::create_temps(exp10);

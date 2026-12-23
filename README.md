@@ -75,7 +75,7 @@ The period must be at least `1000`, and at least `1000` times longer than the pr
 
 - Set the tolerance **before** zooming. If you change it at a deep location, the location will be shifted.
 - Location files of older versions which contain captured periods are opened with `0`, because they were located with `HNRE-Special`.
-- `HNRE` is an approximation and still experimental. It does not support the Compute Shader.
+- `HNRE` is an approximation and still experimental. The Compute Shader supports both `HNRE-Special` and `HNRE-General`.
 
 ## Get Started
 
@@ -145,6 +145,7 @@ Path : %MSYS2_ROOT%\clang64\bin
 ```bash
 sudo apt update
 sudo apt install -y clang clang-tools build-essential make cmake libopencv-dev libvulkan-dev libglm-dev ninja-build libgtk-3-dev git wget xz-utils libglfw3-dev
+sudo apt install -y libavcodec-dev libavformat-dev libavutil-dev  # Optional, required by NVENC
 
 wget https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz
 # You can get any version from https://gmplib.org/download/snapshot/gmp-next/
@@ -174,6 +175,11 @@ The dependency [opencv](https://github.com/opencv/opencv/tree/4.11.0) must be bu
 The dependency [vulkan-headers](https://github.com/KhronosGroup/Vulkan-Headers) must be built separately.  
 The dependency [vulkan-loader](https://github.com/KhronosGroup/Vulkan-Loader) must be built separately.  
 **Dynamic library** is required.
+
+The dependency [FFmpeg](https://ffmpeg.org/) is optional. The video is encoded by the CPU without it.  
+For the cross-compilation, set `FFMPEG_ROOT` to a shared build which contains `bin`, `include` and `lib`. \
+The FFmpeg of OpenCV for Windows cannot be used, because it is built without `NVENC`. \
+`win64-lgpl-shared` of [FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) is available. The version `8.1` requires the NVIDIA driver `570` or newer.
 
 
 ```bash
@@ -220,35 +226,47 @@ cmake --build build
 - Video renderer is built-in!
 1. Use `Dynamic Map` or `Static Map` to generate video `keyframes`. \
 This option is in `Data Settings` in `Video` menu.
-2. `Dynamic Map` stores whole iteration data each pixel. It requires large capacity. \
+2. `Dynamic Map` stores whole iteration data each pixel. It is losslessly compressed, but still requires large capacity. \
 the extension is `.rfm`.
 3. `Static Map` stores as `image` and `info` files. It requires less capacity but also the most `shaders` are disabled. \
 the extension of `info` file is `.rfsm`.
-4. Export your own Video using existing `keyframes`.
+4. Export your own Video using existing `keyframes`. \
+The video is encoded by `NVENC` if an NVIDIA GPU is available, otherwise by the CPU. \
+`Quality` in `Export Settings` is in the range of `1` to `51`, and the lower is the better. It is used by `NVENC` only.
 
 
 - Find the nearest Minibrot with `Locate Minibrot` in `Explore` menu.
 - More features will be added soon.
 
 ## Uses of AI
-- The code and some shaders have been rewritten based on `AI-generated code`. 
-This accounts for approximately `12.0%` of the total source code.
+### Before 3.0
+`AI-generated code` accounted for approximately `0.5%` of the total source code.
 
 - `GPT-6 Luna` was used to generate `math.glsl` to calculating log and exp.
-
 - `Claude Sonnet 5.5` was used solely to validate and benchmark my `HNRE` algorithm.
-
 - `Claude Opus 5.5` proposed new optimized algorithm: `HNRE+STMS` for `Locate Minibrot`.
-
 - `GPT-6 Astra` proposed new optimized algorithm: `STMS` for `Locate Minibrot`. 
 
-- `Claude Opus 5.6` was used to implement the `Modular Iteration` pipeline, based on my `HNRE` period matrix. 
-It connects the renderer, shaders, map files and video, to get accurate colors at extremely high iterations.
+### Since 3.0
+The code and some shaders have been rewritten based on `AI-generated code`. 
+This accounts for approximately `29.6%` of the total source code. All of the following were implemented with `Claude Opus 5.6`.
 
-- `Claude Opus 5.6` was used to implement `HNRE-General`, based on my theory and design.
-The period matrix, push/pop of the levels, and the conditions that detect interference and FPG escape are my own work.
+#### Based on my theory, design or idea
+- `HNRE-General` : The period matrix, push/pop of the levels, and the conditions that detect interference and FPG escape are my own work.
 The AI wrote the code and filled in the parts that my design had left open, such as the exact rule for returning to the upper level
 and the extension of `Locate Minibrot`.
+- `Modular Iteration` : Based on my `HNRE` period matrix. It connects the renderer, shaders, map files and video, to get accurate colors at extremely high iterations.
+- Automatic interval of the palette, stripe and slope : Based on my idea of real-time min/max iteration and the difference of iteration vectors.
+- Color continuity of the video between the keyframes : Based on my idea of using the minimum iteration of the next keyframe as the reference pixel.
+- Lossless compression of `.rfm` : Includes my idea of storing the same iteration arrays only once.
+
+#### Proposed by the AI
+- Solver of `Locate Minibrot` that processes every row of `HNRE` at once.
+- Palette that equalizes the area of the colors : It started from my idea of ignoring extreme iterations.
+
+#### Others
+- Port of `HNRE` and `Modular Iteration` to the Compute Shader.
+- Exact gradient of the slope, calculated from the iterations of each level.
 
 ## Known Issues & Problems
 - The program was compiled with -ffast-math, so sometimes results incorrect image at some location.

@@ -40,11 +40,19 @@ if (WIN32)
             ${CLANG64_LIBS}/libopencv_imgproc4110.dll.a
             ${CLANG64_LIBS}/libopencv_videoio4110.dll.a
             ${CLANG64_LIBS}/libopencv_highgui4110.dll.a
-            # FFmpeg Linkers
-#            ${CLANG64_LIBS}/libavcodec.dll.a
-#            ${CLANG64_LIBS}/libavformat.dll.a
-#            ${CLANG64_LIBS}/libavutil.dll.a
     )
+
+    # FFmpeg for Windows, which contains bin, include and lib
+    set(FFMPEG_ROOT "${MSYS2_CLANG}" CACHE PATH "FFmpeg directory for Windows")
+    if (EXISTS "${FFMPEG_ROOT}/include/libavcodec/avcodec.h" AND EXISTS "${FFMPEG_ROOT}/lib/libavcodec.dll.a")
+        set(FFMPEG_FOUND TRUE)
+        set(FFMPEG_LIBRARIES
+                ${FFMPEG_ROOT}/lib/libavcodec.dll.a
+                ${FFMPEG_ROOT}/lib/libavformat.dll.a
+                ${FFMPEG_ROOT}/lib/libavutil.dll.a
+        )
+        set(FFMPEG_INCLUDE_DIRS ${FFMPEG_ROOT}/include)
+    endif ()
 
 
     target_include_directories(RFF PRIVATE
@@ -74,11 +82,11 @@ elseif (UNIX)
     find_package(PkgConfig REQUIRED)
 
     pkg_check_modules(GTK3 REQUIRED gtk+-3.0)
-#    pkg_check_modules(FFMPEG REQUIRED
-#            libavcodec
-#            libavformat
-#            libavutil
-#    )
+    pkg_check_modules(FFMPEG
+            libavcodec
+            libavformat
+            libavutil
+    )
 
     target_link_directories(RFF PRIVATE ${GTK3_LIBRARY_DIRS})
     target_compile_options(RFF PRIVATE ${GTK3_CFLAGS_OTHER})
@@ -96,23 +104,29 @@ elseif (UNIX)
             ${GTK3_LIBRARIES}
             # OpenCV Linkers
             ${OpenCV_LIBS}
-            # FFmpeg Linkers
-            ${FFMPEG_LIBRARIES}
     )
     target_include_directories(RFF PRIVATE
             # opencv4 include dirs
             ${OpenCV_INCLUDE_DIRS}
             # gtk
             ${GTK3_INCLUDE_DIRS}
-            # ffmpeg
-            ${FFMPEG_INCLUDE_DIRS}
     )
 
-    target_link_directories(RFF PRIVATE
-            # ffmpeg
-            ${FFMPEG_LIBRARY_DIRS}
-    )
+endif ()
 
+# The video is encoded by NVENC through FFmpeg. OpenCV is used if FFmpeg is not found.
+if (FFMPEG_FOUND)
+    message(STATUS "FFmpeg is found. NVENC is Enabled.")
+    target_sources(RFF PRIVATE
+            ${CMAKE_SOURCE_DIR}/src/rff2/app/CudaApi.cpp
+            ${CMAKE_SOURCE_DIR}/src/rff2/app/NvencVideoEncoder.cpp
+    )
+    target_compile_definitions(RFF PRIVATE RFF_USE_NVENC)
+    target_include_directories(RFF PRIVATE ${FFMPEG_INCLUDE_DIRS})
+    target_link_directories(RFF PRIVATE ${FFMPEG_LIBRARY_DIRS})
+    target_link_libraries(RFF PRIVATE ${FFMPEG_LIBRARIES} ${CMAKE_DL_LIBS})
+else ()
+    message(STATUS "FFmpeg is not found. NVENC is Disabled.")
 endif ()
 
 include(FetchContent)

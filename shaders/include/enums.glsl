@@ -31,4 +31,15 @@
 #define PMI_CPU 0
 #define PMI_GPU 1
 
+// HNRE Status
+#define HS_NOT_STARTED 0
+#define HS_RUNNING 1
+#define HS_ESCAPED 2
+#define HS_MAX_REACHED 3
+
+// Compute Shader Pixel Result
+#define CSPR_RUNNING 0
+#define CSPR_COMPLETED 1
+#define CSPR_INTERPOLATED 2
+
 #endif

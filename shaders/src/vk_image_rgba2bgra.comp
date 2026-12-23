@@ -1,0 +1,38 @@
+//
+// Created by Claude Opus 5.6 on 2026-12-23.
+//
+#version 450
+#include <common.glsl>
+
+// define descriptors
+
+// include descriptors
+
+// include utilities
+
+layout (set = 0, binding = 0) uniform sampler2D srcImage;
+
+layout (set = 0, binding = 1) writeonly buffer BGRASSBO {
+    uint data[];
+} bgra_ssbo_settings;
+
+// the mask covers only the left-top of the image
+layout (set = 0, binding = 2) readonly buffer TextMaskSSBO {
+    uvec2 extent;
+    uint data[];// x : opacity of the shadow, y : opacity of the text
+} text_mask_settings;
+
+layout (local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+void main() {
+    ivec2 extent = textureSize(srcImage, 0);
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    if (coord.x >= extent.x || coord.y >= extent.y) return;
+
+    vec3 color = texelFetch(srcImage, coord, 0).rgb;
+    if (coord.x < text_mask_settings.extent.x && coord.y < text_mask_settings.extent.y) {
+        vec2 mask = unpackUnorm4x8(text_mask_settings.data[coord.y * text_mask_settings.extent.x + coord.x]).xy;
+        color = mix(color * (1 - mask.x), vec3(1), mask.y);
+    }
+    bgra_ssbo_settings.data[coord.y * extent.x + coord.x] = packUnorm4x8(vec4(color.bgr, 1));
+}

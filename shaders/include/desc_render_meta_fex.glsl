@@ -1,3 +1,6 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-23.
+//
 #include <fex.glsl>
 #include <mpa.glsl>
 
@@ -11,6 +14,9 @@ struct FexBatchStagingData {
     uint64_t ref_iteration;
     FexComplex dz;
     float distance2;
+#ifdef HNRE_BATCH_STAGING_DATA_FIELDS
+    HNRE_BATCH_STAGING_DATA_FIELDS
+#endif
 };
 
 layout (std430, set = DESC_RENDER_META, binding = 0) readonly buffer FexRenderMeta {

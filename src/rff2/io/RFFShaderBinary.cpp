@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 9/27/26.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #include "RFFShaderBinary.hpp"
@@ -38,7 +39,7 @@ namespace merutilm::rff2 {
         ShaderSettings shaderSettings;
 
         readPaletteSettings(in, shaderSettings.palette, version);
-        readStripeSettings(in, shaderSettings.stripe);
+        readStripeSettings(in, shaderSettings.stripe, version);
         readSurfaceSettings(in, shaderSettings.surface, version);
         readColorSettings(in, shaderSettings.color);
         readFogSettings(in, shaderSettings.fog);
@@ -66,9 +67,20 @@ namespace merutilm::rff2 {
         IOUtilities::readAndDecode(in, &palette.iterationInterval);
         IOUtilities::readAndDecode(in, &palette.offsetRatio);
         IOUtilities::readAndDecode(in, &palette.animationSpeed);
+        if (version >= 12) {
+            readAutoIntervalSettings(in, palette.autoInterval);
+            IOUtilities::readAndDecode(in, &palette.autoIntervalCycles);
+        }
+        if (version >= 14) {
+            IOUtilities::readAndDecode(in, &palette.equalize);
+            IOUtilities::readAndDecode(in, &palette.trimRatio);
+        } else {
+            palette.equalize = false;
+            palette.trimRatio = 0;
+        }
     }
 
-    void RFFShaderBinary::readStripeSettings(std::ifstream &in, ShdStripeSettings &stripe) {
+    void RFFShaderBinary::readStripeSettings(std::ifstream &in, ShdStripeSettings &stripe, uint32_t version) {
 
         IOUtilities::readAndDecode(in, &stripe.stripeType);
         IOUtilities::readAndDecode(in, &stripe.firstInterval);
@@ -77,6 +89,11 @@ namespace merutilm::rff2 {
         IOUtilities::readAndDecode(in, &stripe.offset);
         IOUtilities::readAndDecode(in, &stripe.animationSpeed);
         IOUtilities::readAndDecode(in, &stripe.iterationColoring);
+        if (version >= 12) {
+            readAutoIntervalSettings(in, stripe.autoInterval);
+            IOUtilities::readAndDecode(in, &stripe.firstIntervalCycles);
+            IOUtilities::readAndDecode(in, &stripe.secondIntervalCycles);
+        }
     }
 
     void RFFShaderBinary::readSurfaceSettings(std::ifstream &in, ShdSurfaceSettings &surface, uint32_t version) {
@@ -116,6 +133,16 @@ namespace merutilm::rff2 {
             IOUtilities::readAndDecode(in, &surface.waveSpeed);
             IOUtilities::readAndDecode(in, &surface.waveStrength);
         }
+
+        if (version >= 12)
+            readAutoIntervalSettings(in, surface.autoInterval);
+    }
+
+    void RFFShaderBinary::readAutoIntervalSettings(std::ifstream &in, ShdAutoIntervalSettings &autoInterval) {
+
+        IOUtilities::readAndDecode(in, &autoInterval.use);
+        IOUtilities::readAndDecode(in, &autoInterval.minLogInterval);
+        IOUtilities::readAndDecode(in, &autoInterval.maxLogInterval);
     }
 
     void RFFShaderBinary::readColorSettings(std::ifstream &in, ShdColorSettings &color) {
@@ -173,6 +200,10 @@ namespace merutilm::rff2 {
         IOUtilities::encodeAndWrite(out, palette.iterationInterval);
         IOUtilities::encodeAndWrite(out, palette.offsetRatio);
         IOUtilities::encodeAndWrite(out, palette.animationSpeed);
+        writeAutoIntervalSettings(out, palette.autoInterval);
+        IOUtilities::encodeAndWrite(out, palette.autoIntervalCycles);
+        IOUtilities::encodeAndWrite(out, palette.equalize);
+        IOUtilities::encodeAndWrite(out, palette.trimRatio);
 
         const auto &stripe = shaderSettings.stripe;
         IOUtilities::encodeAndWrite(out, stripe.stripeType);
@@ -182,6 +213,9 @@ namespace merutilm::rff2 {
         IOUtilities::encodeAndWrite(out, stripe.offset);
         IOUtilities::encodeAndWrite(out, stripe.animationSpeed);
         IOUtilities::encodeAndWrite(out, stripe.iterationColoring);
+        writeAutoIntervalSettings(out, stripe.autoInterval);
+        IOUtilities::encodeAndWrite(out, stripe.firstIntervalCycles);
+        IOUtilities::encodeAndWrite(out, stripe.secondIntervalCycles);
 
         const auto &surface = shaderSettings.surface;
         IOUtilities::encodeAndWrite(out, surface.depth);
@@ -198,7 +232,7 @@ namespace merutilm::rff2 {
         IOUtilities::encodeAndWrite(out, surface.waveOffset);
         IOUtilities::encodeAndWrite(out, surface.waveSpeed);
         IOUtilities::encodeAndWrite(out, surface.waveStrength);
-
+        writeAutoIntervalSettings(out, surface.autoInterval);
 
         const auto &color = shaderSettings.color;
         IOUtilities::encodeAndWrite(out, color.gamma);
@@ -230,6 +264,13 @@ namespace merutilm::rff2 {
         IOUtilities::encodeAndWrite(out, fractal3d.distance);
         IOUtilities::encodeAndWrite(out, fractal3d.baseIteration);
         IOUtilities::encodeAndWrite(out, fractal3d.depthDivisor);
+    }
+
+    void RFFShaderBinary::writeAutoIntervalSettings(std::ofstream &out, const ShdAutoIntervalSettings &autoInterval) {
+
+        IOUtilities::encodeAndWrite(out, autoInterval.use);
+        IOUtilities::encodeAndWrite(out, autoInterval.minLogInterval);
+        IOUtilities::encodeAndWrite(out, autoInterval.maxLogInterval);
     }
 
 } // namespace merutilm::rff2

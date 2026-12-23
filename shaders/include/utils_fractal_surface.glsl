@@ -1,5 +1,5 @@
 //
-// Modified by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 #include <desc_fractal_surface.glsl>
 #include <desc_iteration.glsl>
@@ -16,33 +16,51 @@ const ivec2 SOBEL_OFFSETS[8] = ivec2[8](
 ivec2(-1, -1), ivec2(-1, 0), ivec2(-1, 1), ivec2(0, 1), ivec2(1, 1), ivec2(1, 0), ivec2(1, -1), ivec2(0, -1)
 );
 
-vec3 get_normal(
-    ivec2 iter_coord, float m
-) {
-    double its[8];
-    double mods[8];
-    bool escaped[8];
+// the gradient from the log-iterations, if the exact gradient is not generated
+dvec2 get_log_gradient(ivec2 iter_coord) {
+    double logs[8];
     for (int i = 0; i < 8; ++i) {
+        logs[i] = get_log_iteration(iter_coord, SOBEL_OFFSETS[i]);
         // the pixels not computed yet are considered as flat
-        ivec2 offset = is_computed(get_log_iteration(iter_coord, SOBEL_OFFSETS[i])) ? SOBEL_OFFSETS[i] : ivec2(0);
-        double log_iteration = get_log_iteration(iter_coord, offset);
-        its[i] = log_to_iteration(log_iteration);
-        mods[i] = get_modular_iteration(IMC_SLOPE, iter_coord, offset);
-        escaped[i] = is_escaped(log_iteration);
+        if (!is_computed(logs[i])) logs[i] = get_log_iteration(iter_coord);
     }
 
-#define SLOPE_DIFF(a, b) get_iteration_difference(its[a], its[b], mods[a], mods[b], escaped[a] && escaped[b] ? iteration_info_settings.slope_length : 0.0lf)
+#define SLOPE_DIFF(a, b) get_iteration_difference(logs[a], logs[b])
     // (rd + 2r + ru) - (ld + 2l + lu)
     double dx = SLOPE_DIFF(6, 0) + 2.0lf * SLOPE_DIFF(5, 1) + SLOPE_DIFF(4, 2);
     // (lu + 2u + ru) - (ld + 2d + rd)
     double dy = SLOPE_DIFF(2, 0) + 2.0lf * SLOPE_DIFF(3, 7) + SLOPE_DIFF(4, 6);
 #undef SLOPE_DIFF
+    return dvec2(dx, dy);
+}
 
+// the difference of the iterations, divided by the automatic interval if it is used
+vec2 get_gradient(ivec2 iter_coord) {
+    // the height of the whole image will be the same as the depth
+    double len = is_auto_interval_used(IMC_SLOPE) ? iteration_info_settings.auto_intervals[IMC_SLOPE].len : 1.0lf;
+
+    if (is_modular_available(IMC_SLOPE)) {
+        vec2 encoded = unpack_gradient(get_modular_iteration(IMC_SLOPE, iter_coord));
+        if (is_gradient_computed(encoded)) {
+            float log_len = is_auto_interval_used(IMC_SLOPE) ? float(log10(len)) : 0.0;
+            return sign(encoded) * vec2(exp10_difference(abs(encoded.x), log_len), exp10_difference(abs(encoded.y), log_len));
+        }
+    }
+    // clamped before the conversion, to avoid the overflow of float
+    return vec2(clamp(get_log_gradient(iter_coord) / len, -1e30lf, 1e30lf));
+}
+
+vec3 get_normal(
+    ivec2 iter_coord, float m
+) {
+    // the gradient is expensive, so it is skipped if it does not affect the normal
+    vec2 gradient = vec2(0);
+    if (m != 0) gradient = get_gradient(iter_coord);
     float multiplier = float(iteration_info_settings.extent.x) / 1280.0 * m;
 
-    // clamped before the conversion, to avoid the overflow of float
-    float dzDx = clamp(float(clamp(dx, -1e30lf, 1e30lf)) * multiplier, -1e18, 1e18);
-    float dzDy = clamp(float(clamp(dy, -1e30lf, 1e30lf)) * multiplier, -1e18, 1e18);
+    // clamped to avoid the overflow of normalize()
+    float dzDx = clamp(gradient.x * multiplier, -1e18, 1e18);
+    float dzDy = clamp(gradient.y * multiplier, -1e18, 1e18);
 
     vec2 uv = vec2(iter_coord) / vec2(iteration_info_settings.extent) + surface_settings.wave_offset;
     float t = float(time_settings.time);

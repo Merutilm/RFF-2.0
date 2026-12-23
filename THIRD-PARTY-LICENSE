@@ -1,4 +1,4 @@
-                        Third-party assets
+                 Third-party assets and libraries
 
 This project includes the following third-party font asset:
 
@@ -16,5 +16,55 @@ https://scripts.sil.org/OFL
 
 ---
 
+This project uses the following third-party libraries to compress the map files (.rfm).
+They are used through OpenCV, and included in the OpenCV binaries for Windows.
+
+                               OpenCV
+
+OpenCV is licensed under the Apache License, Version 2.0.
+For the copyright notice, see the NOTICE file.
+
+For the full license text, see:
+https://github.com/opencv/opencv/blob/4.11.0/LICENSE
+
+                               libpng
+
+Copyright © 1995-2024 The PNG Reference Library Authors.
+Copyright © 2018-2024 Cosmin Truta.
+Copyright © 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson.
+Copyright © 1996-1997 Andreas Dilger.
+Copyright © 1995-1996 Guy Eric Schalnat, Group 42, Inc.
+
+libpng is licensed under the PNG Reference Library License version 2.
+
+For the full license text, see:
+http://www.libpng.org/pub/png/src/libpng-LICENSE.txt
+
+                                zlib
+
+Copyright © 1995-2022 Jean-loup Gailly and Mark Adler.
+
+zlib is licensed under the zlib License.
+
+For the full license text, see:
+https://zlib.net/zlib_license.html
+
+---
+
+This project uses the following third-party library to encode the video by NVENC.
+
+                                FFmpeg
+
+Copyright © 2000-2026 the FFmpeg developers.
+
+FFmpeg is licensed under the GNU Lesser General Public License version 2.1 or later.
+Some builds of FFmpeg, which contain optional parts, are licensed under the GNU Lesser General Public License
+version 3 or the GNU General Public License.
+
+For the full license text, see:
+https://ffmpeg.org/legal.html
+
+---
+
 The source code of this project is licensed under the GNU General Public License v3.0.
-Third-party assets included in this project remain subject to their respective licenses.
+Third-party assets and libraries included in this project remain subject to their respective licenses.

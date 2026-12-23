@@ -1,3 +1,6 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-23.
+//
 #include <mpa.glsl>
 
 #ifndef DESC_RENDER_META_INCLUDE
@@ -10,6 +13,9 @@ struct BatchStagingData {
     uint64_t ref_iteration;
     vec2 dz;
     float distance2;
+#ifdef HNRE_BATCH_STAGING_DATA_FIELDS
+    HNRE_BATCH_STAGING_DATA_FIELDS
+#endif
 };
 
 

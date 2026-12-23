@@ -9,6 +9,7 @@
 #include <span>
 #include <vector>
 #include "../calc/iteration_types.hpp"
+#include "../calc/rff_math.hpp"
 namespace merutilm::rff2 {
 
     class HNREPeriodMat {
@@ -106,6 +107,53 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] std::span<const itt::ref> getLevelPeriod(const size_t level) const {
             return {periodMat.data() + offset(level), level + 1};
+        }
+
+        /**
+         * The difference of the total iterations, lhs - rhs. Unlike mergedPeriodArray(), each level is expanded to the
+         * lower levels from the top. The large values are cancelled first, so the small difference is always exact.
+         * @param lhs iterations of each level, it does not have to be normalized
+         * @param rhs same as lhs, the length must be the same
+         */
+        template<Number Num>
+        [[nodiscard]] Num calcDifference(const std::span<const itt::ptb> lhs,
+                                         const std::span<const itt::ptb> rhs) const {
+            assert(!lhs.empty() && lhs.size() == rhs.size() && lhs.size() <= generatedLevels + 1);
+            thread_local std::vector<int64_t> levelDifferences;
+            levelDifferences.resize(lhs.size());
+            for (size_t i = 0; i < lhs.size(); ++i) {
+                levelDifferences[i] = static_cast<int64_t>(lhs[i] - rhs[i]);
+            }
+            return expandDifference<Num>(levelDifferences);
+        }
+
+        /**
+         * Converts the difference of each level to the difference of the total iterations.
+         * @param levelDifferences it can be the weighted sum of multiple differences
+         */
+        template<Number Num>
+        [[nodiscard]] Num expandDifference(const std::span<const int64_t> levelDifferences) const {
+            assert(!levelDifferences.empty() && levelDifferences.size() <= generatedLevels + 1);
+            thread_local std::vector<Num> differences;
+            differences.resize(levelDifferences.size());
+            for (size_t i = 0; i < levelDifferences.size(); ++i) {
+                differences[i] = Num(static_cast<double>(levelDifferences[i]));
+            }
+            for (size_t i = levelDifferences.size() - 1; i > 0; --i) {
+                const Num upper = rff_math::try_normalized_value(differences[i]);
+                const std::span<const itt::ref> period = getLevelPeriod(i - 1);
+                for (size_t j = 0; j < i; ++j) {
+                    differences[j] += upper * Num(static_cast<double>(period[j]));
+                }
+            }
+            return rff_math::try_normalized_value(differences[0]);
+        }
+
+        /** Whether the difference of the total iterations can be larger than the range of double. */
+        [[nodiscard]] bool isDexRequired() const {
+            constexpr double MAX_DOUBLE_LOG_PERIOD = 280;
+            const std::vector<dex> periods = mergedPeriodArray();
+            return !periods.empty() && rff_math::log10(periods.back()) > MAX_DOUBLE_LOG_PERIOD;
         }
 
         [[nodiscard]] std::vector<dex> mergedPeriodArray() const {

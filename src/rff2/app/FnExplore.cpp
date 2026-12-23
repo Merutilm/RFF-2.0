@@ -117,7 +117,9 @@ namespace merutilm::rff2 {
                     return;
                 }
 
-                FractalSettings frt = settings.fractal;
+                Settings matched = settings;
+                RFF2::matchSettingsBeforeCreatingRenderData(matched);
+                FractalSettings &frt = matched.fractal;
                 frt.reference.center = locateResult.center;
                 frt.general.logZoom = locateResult.logZoom;
                 const dex dcMax = app.calcDcMax(frt.general.logZoom, settings.render.display.clarityMultiplier);

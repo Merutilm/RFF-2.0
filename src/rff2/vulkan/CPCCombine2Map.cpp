@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-09-06.
-// Modified by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #include "CPCCombine2Map.hpp"
@@ -8,6 +8,9 @@
 #include "../settings/ShdPaletteSettings.h"
 #include "SharedImageContextIndices.hpp"
 #include "desc/SharedDescriptorTemplate.hpp"
+#include "vulkan-helper/engine/executor/ScopedNewCommandBufferExecutor.hpp"
+#include "vulkan-helper/util/BarrierUtils.hpp"
+#include "vulkan-helper/util/BufferImageContextUtils.hpp"
 
 namespace merutilm::rff2 {
     void CPCCombine2Map::updateQueue(vkh::DescriptorUpdateQueue &queue, uint32_t frameIndex) {
@@ -30,32 +33,46 @@ namespace merutilm::rff2 {
     }
 
 
-    void CPCCombine2Map::setAllLogIterations(const std::vector<double> &normal,
-                                                  const std::vector<double> &zoomed) const {
-        using namespace SharedDescriptorTemplate;
-        auto &map2Desc = getDescriptor(SET_I2MAP);
-        auto &map2DescNormalSSBO = map2Desc.get<vkh::ShaderStorage>(0, BINDING_I2MAP_SSBO_NORMAL);
-        map2DescNormalSSBO.getHostObject().set<double>(TARGET_I2MAP_SSBO_NORMAL_LOG_ITERATION, normal);
-        auto &map2DescZoomedSSBO = map2Desc.get<vkh::ShaderStorage>(0, BINDING_I2MAP_SSBO_ZOOMED);
-        map2DescZoomedSSBO.getHostObject().set<double>(TARGET_I2MAP_SSBO_ZOOMED_LOG_ITERATION, zoomed);
-
-        map2DescNormalSSBO.update();
-        map2DescZoomedSSBO.update();
+    void CPCCombine2Map::setAllLogIterations(const std::vector<double> &normal, const std::vector<double> &zoomed) {
+        upload(normal, mapBuffers[BINDING_I2MAP_SSBO_NORMAL], 0);
+        upload(zoomed, mapBuffers[BINDING_I2MAP_SSBO_ZOOMED], 0);
     }
 
-    void CPCCombine2Map::setAllModularIterations(const std::vector<double> &normal,
-                                                 const std::vector<double> &zoomed) const {
-        vkh::BufferContext::fill(modularBuffers[0], normal);
-        vkh::BufferContext::fill(modularBuffers[1], zoomed);
+    void CPCCombine2Map::setAllModularIterations(const std::vector<double> &normal, const std::vector<double> &zoomed,
+                                                 const ModularIterationKey &key) {
+        const size_t len = normal.size() / MODULAR_CHANNELS;
+        for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
+            if (key.isActive(i)) {
+                upload(std::span(normal).subspan(i * len, len), mapBuffers[BINDING_I2MAP_SSBO_NORMAL_MODULAR], i * len);
+                upload(std::span(zoomed).subspan(i * len, len), mapBuffers[BINDING_I2MAP_SSBO_ZOOMED_MODULAR], i * len);
+            }
+        }
     }
 
-    void CPCCombine2Map::destroyModularBuffers() {
-        for (auto &context: modularBuffers) {
-            if (context.buffer == VK_NULL_HANDLE)
-                continue;
-            vkh::BufferContext::unmapMemory(wc.core, context);
-            vkh::BufferContext::destroyContext(wc.core, context);
+    void CPCCombine2Map::upload(const std::span<const double> values, const vkh::BufferContext &dst,
+                                const size_t dstIndex) const {
+        if (values.size_bytes() != stagingBuffer.bufferSize)
+            throw vkh::exception_invalid_args("The size of the map is different from the video");
+        std::ranges::copy(values, reinterpret_cast<double *>(stagingBuffer.mappedMemory));
+        const vkh::ScopedNewCommandBufferExecutor executor(wc.core, wc.getCommandPool());
+        vkh::BufferImageContextUtils::cmdCopyBuffer(executor.getCommandBuffer(), stagingBuffer, dst,
+                                                    dstIndex * sizeof(double));
+        vkh::BarrierUtils::cmdBufferMemoryBarrier(executor.getCommandBuffer().getCommandBufferHandle(),
+                                                  VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, dst.buffer, 0,
+                                                  dst.bufferSize, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                                  VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+    }
+
+    void CPCCombine2Map::destroyMapBuffers() {
+        for (auto &context: mapBuffers) {
+            if (context.buffer != VK_NULL_HANDLE)
+                vkh::BufferContext::destroyContext(wc.core, context);
             context = {};
+        }
+        if (stagingBuffer.buffer != VK_NULL_HANDLE) {
+            vkh::BufferContext::unmapMemory(wc.core, stagingBuffer);
+            vkh::BufferContext::destroyContext(wc.core, stagingBuffer);
+            stagingBuffer = {};
         }
     }
 
@@ -64,33 +81,30 @@ namespace merutilm::rff2 {
         const auto &[width, height] = extent;
         setExtent(extent);
         auto &iter = getDescriptor(SET_I2MAP);
-        auto &iterNormalSSBO = iter.get<vkh::ShaderStorage>(0, BINDING_I2MAP_SSBO_NORMAL);
-        iterNormalSSBO.getHostObject().resizeAndClear<double>(TARGET_I2MAP_SSBO_NORMAL_LOG_ITERATION, width * height);
-        iterNormalSSBO.reloadBuffer();
-
-        auto &iterZoomedSSBO = iter.get<vkh::ShaderStorage>(0, BINDING_I2MAP_SSBO_ZOOMED);
-        iterZoomedSSBO.getHostObject().resizeAndClear<double>(TARGET_I2MAP_SSBO_ZOOMED_LOG_ITERATION, width * height);
-        iterZoomedSSBO.reloadBuffer();
-
-        destroyModularBuffers();
-        for (uint32_t i = 0; i < modularBuffers.size(); ++i) {
-            if (useModular) {
-                modularBuffers[i] = vkh::BufferContext::createContext(
-                        wc.core, {.size = static_cast<VkDeviceSize>(width) * height * MODULAR_CHANNELS * sizeof(double),
-                                  .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                  .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT});
-                vkh::BufferContext::mapMemory(wc.core, modularBuffers[i]);
+        const VkDeviceSize size = static_cast<VkDeviceSize>(width) * height * sizeof(double);
+        destroyMapBuffers();
+        for (uint32_t i = 0; i < mapBuffers.size(); ++i) {
+            const bool isModular = i >= BINDING_I2MAP_SSBO_NORMAL_MODULAR;
+            if (!isModular || useModular) {
+                mapBuffers[i] = vkh::BufferContext::createContext(
+                        wc.core, {.size = isModular ? size * MODULAR_CHANNELS : size,
+                                  .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                  .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
             }
-            iter.get<vkh::ExternShaderStorage>(0, BINDING_I2MAP_SSBO_NORMAL_MODULAR + i).context =
-                    useModular ? modularBuffers[i] : engine.getSharedResource().dummyBuffer;
+            iter.get<vkh::ExternShaderStorage>(0, i).context =
+                    mapBuffers[i].buffer != VK_NULL_HANDLE ? mapBuffers[i] : engine.getSharedResource().dummyBuffer;
         }
+        stagingBuffer = vkh::BufferContext::createContext(
+                wc.core, {.size = size,
+                          .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                          .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT});
+        vkh::BufferContext::mapMemory(wc.core, stagingBuffer);
 
         auto &iterOut = getDescriptor(SET_OUTPUT_ITERATION);
         auto &iterOutSSBO = iterOut.get<vkh::ShaderStorage>(0, DescIteration::BINDING_SSBO_ITERATION_MATRIX);
         iterOutSSBO.getHostObject().resizeAndClear<double>(DescIteration::TARGET_SSBO_LOG_ITERATION_BUFFER, width * height);
         iterOutSSBO.reloadBuffer();
-        iterOutSSBO.localize(wc.getCommandPool());
+        vkh::BufferImageContextUtils::localize(wc.getCommandPool(), iterOutSSBO.getBufferContext());
 
         auto &iterOutUBO = iterOut.get<vkh::Uniform>(0, DescIteration::BINDING_UBO_ITERATION_INFO);
         iterOutUBO.getHostObject().set<glm::uvec2>(DescIteration::TARGET_UBO_ITERATION_EXTENT, {width, height});
@@ -112,19 +126,8 @@ namespace merutilm::rff2 {
 
     void CPCCombine2Map::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
         using namespace SharedDescriptorTemplate;
-        auto normal = vkh::HostDataObjectManager();
-        normal.reserveArray<double>(TARGET_I2MAP_SSBO_NORMAL_LOG_ITERATION, 1);
-        auto normalSSBO = std::make_unique<vkh::ShaderStorage>(wc.core, std::move(normal),
-                                                               vkh::BufferLocalization::ALWAYS_EXPOSED, false);
-        auto zoomed = vkh::HostDataObjectManager();
-        zoomed.reserveArray<double>(TARGET_I2MAP_SSBO_ZOOMED_LOG_ITERATION, 1);
-        auto zoomedSSBO = std::make_unique<vkh::ShaderStorage>(wc.core, std::move(zoomed),
-                                                               vkh::BufferLocalization::ALWAYS_EXPOSED, false);
-
         auto i2mapManager = vkh::DescriptorManager();
-        i2mapManager.appendSSBO(BINDING_I2MAP_SSBO_NORMAL, VK_SHADER_STAGE_COMPUTE_BIT, std::move(normalSSBO));
-        i2mapManager.appendSSBO(BINDING_I2MAP_SSBO_ZOOMED, VK_SHADER_STAGE_COMPUTE_BIT, std::move(zoomedSSBO));
-        for (const uint32_t binding: {BINDING_I2MAP_SSBO_NORMAL_MODULAR, BINDING_I2MAP_SSBO_ZOOMED_MODULAR}) {
+        for (uint32_t binding = 0; binding < mapBuffers.size(); ++binding) {
             i2mapManager.appendExternSSBO(
                     binding, VK_SHADER_STAGE_COMPUTE_BIT,
                     std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));

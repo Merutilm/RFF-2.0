@@ -1,5 +1,5 @@
 //
-// Modified by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 #version 450
 #include <common.glsl>
@@ -69,6 +69,14 @@ double get_modular_zoomed(uint channel, ivec2 iter_coord, ivec2 offset) {
     return it2map_zoomed_modular_settings.iterations[get_modular_index(channel, get_iteration_index(iter_coord, offset))];
 }
 
+vec2 get_gradient_normal(ivec2 iter_coord, ivec2 offset) {
+    return unpack_gradient(get_modular_normal(IMC_SLOPE, iter_coord, offset));
+}
+
+vec2 get_gradient_zoomed(ivec2 iter_coord, ivec2 offset) {
+    return unpack_gradient(get_modular_zoomed(IMC_SLOPE, iter_coord, offset));
+}
+
 vec3 get_color_normal(double log_iteration, ivec2 iter_coord, ivec2 offset) {
     return palette_get_color(log_iteration, get_modular_normal(IMC_PALETTE, iter_coord, offset)).rgb
     * stripe_get_multiplier(log_iteration, get_modular_normal(IMC_STRIPE1, iter_coord, offset), get_modular_normal(IMC_STRIPE2, iter_coord, offset));
@@ -79,11 +87,54 @@ vec3 get_color_zoomed(double log_iteration, ivec2 iter_coord, ivec2 offset) {
     * stripe_get_multiplier(log_iteration, get_modular_zoomed(IMC_STRIPE1, iter_coord, offset), get_modular_zoomed(IMC_STRIPE2, iter_coord, offset));
 }
 
+// The colors of the map pixels which are used by the workgroup.
+// The neighbor pixels share the same map pixels, so each color is calculated only once.
+const uint COLOR_CACHE_CAPACITY = 1200;// (16 * 2 + 2)^2 = 1156 if the zoom increment is 2
+shared vec3 color_cache[COLOR_CACHE_CAPACITY];
+
+struct ColorRegion {
+    ivec2 begin;
+    ivec2 size;
+};
+
+ivec2 get_map_coord(uvec2 screen_coord, vec2 center, float scale) {
+    return ivec2(floor((vec2(screen_coord) - center) / scale + center));
+}
+
+ColorRegion get_color_region(vec2 center, float scale) {
+    uvec2 begin = gl_WorkGroupID.xy * gl_WorkGroupSize.xy;
+    ivec2 map_begin = get_map_coord(begin, center, scale);
+    ivec2 map_end = get_map_coord(begin + gl_WorkGroupSize.xy - 1, center, scale);
+    // the interpolation uses the next column and the previous row. See get_iteration_index()
+    return ColorRegion(map_begin - ivec2(0, 1), map_end - map_begin + 2);
+}
+
+bool is_cacheable(ColorRegion region) {
+    return region.size.x * region.size.y <= COLOR_CACHE_CAPACITY;
+}
+
+// calculates the colors of the region together with the other invocations of the workgroup
+void fill_color_cache(ColorRegion region, bool zoomed) {
+    barrier();
+    uint count = is_cacheable(region) ? region.size.x * region.size.y : 0;
+    for (uint i = gl_LocalInvocationIndex; i < count; i += gl_WorkGroupSize.x * gl_WorkGroupSize.y) {
+        ivec2 map_coord = region.begin + ivec2(i % region.size.x, i / region.size.x);
+        color_cache[i] = zoomed ? get_color_zoomed(get_log_iteration_zoomed(map_coord, ivec2(0)), map_coord, ivec2(0))
+        : get_color_normal(get_log_iteration_normal(map_coord, ivec2(0)), map_coord, ivec2(0));
+    }
+    barrier();
+}
+
+vec3 get_cached_color(ColorRegion region, ivec2 map_coord, ivec2 offset) {
+    ivec2 local = map_coord + ivec2(offset.x, -offset.y) - region.begin;
+    return color_cache[local.y * region.size.x + local.x];
+}
+
 // only the slope is required after this stage, because the palette and the stripe are already applied.
-void set_iteration_output(ivec2 iter_coord, double value, double slope_modular) {
+void set_iteration_output(ivec2 iter_coord, double value, vec2 gradient) {
     uint index = get_iteration_index(iter_coord);
     iteration_settings.log_iterations[index] = value;
-    if (is_modular_available(IMC_SLOPE)) iteration_modular_settings.iterations[get_modular_index(IMC_SLOPE, index)] = slope_modular;
+    if (is_modular_available(IMC_SLOPE)) iteration_modular_settings.iterations[get_modular_index(IMC_SLOPE, index)] = pack_gradient(gradient);
 }
 
 
@@ -114,23 +165,18 @@ void main() {
     double z01 = get_log_iteration_zoomed(ztx_i, ivec2(0, 1));
     double z11 = get_log_iteration_zoomed(ztx_i, ivec2(1, 1));
 
-    vec3 nc00 = get_color_normal(n00, ntx_i, ivec2(0, 0));
-    vec3 nc10 = get_color_normal(n10, ntx_i, ivec2(1, 0));
-    vec3 nc01 = get_color_normal(n01, ntx_i, ivec2(0, 1));
-    vec3 nc11 = get_color_normal(n11, ntx_i, ivec2(1, 1));
+    ColorRegion nregion = get_color_region(center, nsr);
+    bool ncached = is_cacheable(nregion);
+    fill_color_cache(nregion, false);
 
-    vec3 zc00 = get_color_zoomed(z00, ztx_i, ivec2(0, 0));
-    vec3 zc10 = get_color_zoomed(z10, ztx_i, ivec2(1, 0));
-    vec3 zc01 = get_color_zoomed(z01, ztx_i, ivec2(0, 1));
-    vec3 zc11 = get_color_zoomed(z11, ztx_i, ivec2(1, 1));
+    vec3 nc00 = ncached ? get_cached_color(nregion, ntx_i, ivec2(0, 0)) : get_color_normal(n00, ntx_i, ivec2(0, 0));
+    vec3 nc10 = ncached ? get_cached_color(nregion, ntx_i, ivec2(1, 0)) : get_color_normal(n10, ntx_i, ivec2(1, 0));
+    vec3 nc01 = ncached ? get_cached_color(nregion, ntx_i, ivec2(0, 1)) : get_color_normal(n01, ntx_i, ivec2(0, 1));
+    vec3 nc11 = ncached ? get_cached_color(nregion, ntx_i, ivec2(1, 1)) : get_color_normal(n11, ntx_i, ivec2(1, 1));
 
     vec3 nc0 = nc00 - (nc00 - nc10) * nrt.x;
     vec3 nc1 = nc01 - (nc01 - nc11) * nrt.x;
     vec3 nc = nc1 - (nc1 - nc0) * nrt.y;
-
-    vec3 zc0 = zc00 - (zc00 - zc10) * zrt.x;
-    vec3 zc1 = zc01 - (zc01 - zc11) * zrt.x;
-    vec3 zc = zc1 - (zc1 - zc0) * zrt.y;
 
     double n0 = n00 - (n00 - n10) * nrt.x;
     double n1 = n01 - (n01 - n11) * nrt.x;
@@ -140,19 +186,30 @@ void main() {
     double z1 = z01 - (z01 - z11) * zrt.x;
     double z = z1 - (z1 - z0) * zrt.y;
 
+    ColorRegion zregion = get_color_region(center, zsr);
+    bool zcached = is_cacheable(zregion);
+    fill_color_cache(zregion, true);
+
     if (ztx.x >= iteration_info_settings.extent.x - 1 || ztx.y >= iteration_info_settings.extent.y - 1 || ztx.x < 0 || ztx.y < 0 || z00 == 0) {
-        set_iteration_output(ivec2(gl_GlobalInvocationID.xy), n, interpolate_modular(
-        double[4](n00, n10, n01, n11),
-        double[4](get_modular_normal(IMC_SLOPE, ntx_i, ivec2(0, 0)), get_modular_normal(IMC_SLOPE, ntx_i, ivec2(1, 0)), get_modular_normal(IMC_SLOPE, ntx_i, ivec2(0, 1)), get_modular_normal(IMC_SLOPE, ntx_i, ivec2(1, 1))),
-        get_interpolation_weights(nrt), iteration_info_settings.slope_length
+        set_iteration_output(ivec2(gl_GlobalInvocationID.xy), n, interpolate_gradient(
+        vec2[4](get_gradient_normal(ntx_i, ivec2(0, 0)), get_gradient_normal(ntx_i, ivec2(1, 0)), get_gradient_normal(ntx_i, ivec2(0, 1)), get_gradient_normal(ntx_i, ivec2(1, 1))),
+        get_interpolation_weights(nrt), nsr
         ));
         imageStore(merged_image_output, ivec2(gl_GlobalInvocationID.xy), vec4(nc, 1));
 
     } else {
-        set_iteration_output(ivec2(gl_GlobalInvocationID.xy), z, interpolate_modular(
-        double[4](z00, z10, z01, z11),
-        double[4](get_modular_zoomed(IMC_SLOPE, ztx_i, ivec2(0, 0)), get_modular_zoomed(IMC_SLOPE, ztx_i, ivec2(1, 0)), get_modular_zoomed(IMC_SLOPE, ztx_i, ivec2(0, 1)), get_modular_zoomed(IMC_SLOPE, ztx_i, ivec2(1, 1))),
-        get_interpolation_weights(zrt), iteration_info_settings.slope_length
+        vec3 zc00 = zcached ? get_cached_color(zregion, ztx_i, ivec2(0, 0)) : get_color_zoomed(z00, ztx_i, ivec2(0, 0));
+        vec3 zc10 = zcached ? get_cached_color(zregion, ztx_i, ivec2(1, 0)) : get_color_zoomed(z10, ztx_i, ivec2(1, 0));
+        vec3 zc01 = zcached ? get_cached_color(zregion, ztx_i, ivec2(0, 1)) : get_color_zoomed(z01, ztx_i, ivec2(0, 1));
+        vec3 zc11 = zcached ? get_cached_color(zregion, ztx_i, ivec2(1, 1)) : get_color_zoomed(z11, ztx_i, ivec2(1, 1));
+
+        vec3 zc0 = zc00 - (zc00 - zc10) * zrt.x;
+        vec3 zc1 = zc01 - (zc01 - zc11) * zrt.x;
+        vec3 zc = zc1 - (zc1 - zc0) * zrt.y;
+
+        set_iteration_output(ivec2(gl_GlobalInvocationID.xy), z, interpolate_gradient(
+        vec2[4](get_gradient_zoomed(ztx_i, ivec2(0, 0)), get_gradient_zoomed(ztx_i, ivec2(1, 0)), get_gradient_zoomed(ztx_i, ivec2(0, 1)), get_gradient_zoomed(ztx_i, ivec2(1, 1))),
+        get_interpolation_weights(zrt), zsr
         ));
         imageStore(merged_image_output, ivec2(gl_GlobalInvocationID.xy), vec4(nc * (-r) + zc * (r + 1), 1));
     }

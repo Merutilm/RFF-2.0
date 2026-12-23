@@ -24,8 +24,6 @@ namespace merutilm::rff2 {
         complex<dex> dcTransform;
         complex<dex> dzTransform;
 
-        /** d(ln A) / dC */
-        complex<dex> fzgAnDerivative;
         double logW4Norm = 0;
         dex dcMaxAdjusted;
         dex mergedPeriod;
@@ -42,11 +40,11 @@ namespace merutilm::rff2 {
         HNRERowData() = default;
 
         explicit HNRERowData(fixed_point_complex &z, fixed_point_complex &c, fixed_point_complex &fzgAnArb,
-                             const complex<dex> &fpgBn, const complex<dex> &fzgAnDerivative, const double logW4Norm,
+                             const complex<dex> &fpgBn, const double logW4Norm,
                              const dex dcMaxAdjusted, const dex mergedPeriod, const dex maxAnDivZ, const dex fpgRatio,
                              const size_t firstSegment, const size_t segmentCount, const int64_t exp10,
                              std::array<fixed_point_decimal, fixed_point_util::TEMPS_COUNT> &temps) :
-            inputC(c), fzgAnDerivative(fzgAnDerivative), logW4Norm(logW4Norm), dcMaxAdjusted(dcMaxAdjusted),
+            inputC(c), logW4Norm(logW4Norm), dcMaxAdjusted(dcMaxAdjusted),
             mergedPeriod(mergedPeriod), fpgRatio(fpgRatio), firstSegment(firstSegment), segmentCount(segmentCount) {
             mbNucleusOff.set_exp10(exp10);
             mbNucleus.set_exp10(exp10);

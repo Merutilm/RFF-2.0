@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-09-06.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -7,7 +8,6 @@
 
 #include "../settings/Settings.h"
 #include "RFF2.hpp"
-#include "VideoBufferCache.hpp"
 #include "VideoWindowRenderManager.hpp"
 
 namespace merutilm::rff2 {
@@ -38,7 +38,8 @@ namespace merutilm::rff2 {
         static void createVideo(RFF2 &app, const std::filesystem::path &open,
                                 const std::filesystem::path &save, const Settings &settingsClone);
 
-        static cv::Mat generateFrame(const VideoBufferCache &buffer, int imgWidth, bool showText);
+        /** @return CV_8UC4, the opacity of the shadow and the opacity of the text */
+        [[nodiscard]] static cv::Mat generateTextMask(double logZoom, int imgWidth);
 
     protected:
         void initScene(const VkExtent2D &videoExtent, const Settings &targetSettings);

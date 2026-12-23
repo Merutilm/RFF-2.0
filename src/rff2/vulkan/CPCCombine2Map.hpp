@@ -1,21 +1,20 @@
 //
 // Created by Merutilm on 2025-09-06.
-// Modified by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
 #include <array>
+#include <span>
 #include <vector>
 #include <vulkan-helper/engine/configurator/ComputePipelineConfigurator.hpp>
-#include "../calc/exponent.hpp"
+#include "../algorithm/ModularIteration.hpp"
 namespace merutilm::rff2 {
     struct CPCCombine2Map final : vkh::ComputePipelineConfigurator {
 
         static constexpr uint32_t SET_I2MAP = 0;
         static constexpr uint32_t BINDING_I2MAP_SSBO_NORMAL = 0;
-        static constexpr uint32_t TARGET_I2MAP_SSBO_NORMAL_LOG_ITERATION = 0;
         static constexpr uint32_t BINDING_I2MAP_SSBO_ZOOMED = 1;
-        static constexpr uint32_t TARGET_I2MAP_SSBO_ZOOMED_LOG_ITERATION = 0;
         static constexpr uint32_t BINDING_I2MAP_SSBO_NORMAL_MODULAR = 2;
         static constexpr uint32_t BINDING_I2MAP_SSBO_ZOOMED_MODULAR = 3;
         static constexpr uint32_t SET_VIDEO = 1;
@@ -26,14 +25,15 @@ namespace merutilm::rff2 {
         static constexpr uint32_t SET_OUTPUT_ITERATION = 5;
         static constexpr uint32_t SET_STRIPE = 6;
 
-        // host-visible, empty if the modular iteration is not used
-        std::array<vkh::BufferContext, 2> modularBuffers = {};
+        // device-local because it is read at every frame. The index is the binding of SET_I2MAP
+        std::array<vkh::BufferContext, BINDING_I2MAP_SSBO_ZOOMED_MODULAR + 1> mapBuffers = {};
+        vkh::BufferContext stagingBuffer = {}; // host-visible, a value per pixel
 
         explicit CPCCombine2Map(vkh::Engine &engine, vkh::WindowContext &wc)
             : ComputePipelineConfigurator(engine, wc, "vk_combine_2map.comp") {
         }
 
-        ~CPCCombine2Map() override { destroyModularBuffers(); }
+        ~CPCCombine2Map() override { destroyMapBuffers(); }
 
         CPCCombine2Map(const CPCCombine2Map &) = delete;
 
@@ -53,10 +53,11 @@ namespace merutilm::rff2 {
 
         void renderContextRefreshed() override;
 
-        void setAllLogIterations(const std::vector<double> &normal, const std::vector<double> &zoomed) const;
+        void setAllLogIterations(const std::vector<double> &normal, const std::vector<double> &zoomed);
 
-        /** The channels are placed consecutively. */
-        void setAllModularIterations(const std::vector<double> &normal, const std::vector<double> &zoomed) const;
+        /** The channels are placed consecutively, and the inactive channels are not uploaded. */
+        void setAllModularIterations(const std::vector<double> &normal, const std::vector<double> &zoomed,
+                                     const ModularIterationKey &key);
 
         void set2MapSize(const VkExtent2D &extent, bool useModular);
 
@@ -66,6 +67,9 @@ namespace merutilm::rff2 {
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
 
     private:
-        void destroyModularBuffers();
+        /** Copies a value per pixel to the device-local buffer, and waits until it is finished. */
+        void upload(std::span<const double> values, const vkh::BufferContext &dst, size_t dstIndex) const;
+
+        void destroyMapBuffers();
     };
 }

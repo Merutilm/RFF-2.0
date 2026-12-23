@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 9/6/26.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -7,7 +8,7 @@
 #include <vulkan-helper/engine/context/BufferContext.hpp>
 #include <vulkan-helper/engine/context/WindowContext.hpp>
 #include "../util/Utilities.h"
-#include "vulkan-helper/engine/executor/ScopedNewCommandBufferExecutor.hpp"
+#include "vulkan-helper/util/BufferImageContextUtils.hpp"
 
 namespace merutilm::rff2 {
 
@@ -27,32 +28,18 @@ namespace merutilm::rff2 {
 
         static constexpr uint64_t INITIAL_MAXIMUM_MEMORY = 17179869184;
         vkh::WindowContext &wc;
-        bool dirty = false;
-        std::vector<std::byte> dirtyBitmap;
-        std::vector<VkBufferCopy> regions;
         vkh::BufferContext ctx{};
-        vkh::BufferContext localCtx{};
         uint64_t allowedMaximumSize = INITIAL_MAXIMUM_MEMORY;
 
         MemoryAllocationMode mode = MemoryAllocationMode::NONE;
 
-        static constexpr uint64_t UPLOAD_CHUNK_SIZE = 256;
         std::byte *raw = nullptr;
         size_t sizeUsed = 0;
         size_t allocated = 0;
 
         explicit CachedPodVector(vkh::WindowContext &wc) : wc(wc) {}
 
-        ~CachedPodVector() {
-            if (mode == MemoryAllocationMode::NATIVE) {
-                free(raw);
-            }
-            if (mode == MemoryAllocationMode::VK_BUFFER) {
-                vkh::BufferContext::unmapMemory(wc.core, ctx);
-                vkh::BufferContext::destroyContext(wc.core, ctx);
-                vkh::BufferContext::destroyContext(wc.core, localCtx);
-            }
-        }
+        ~CachedPodVector() { release(); }
         CachedPodVector(const CachedPodVector &) = delete;
         CachedPodVector operator=(const CachedPodVector &) = delete;
         CachedPodVector(CachedPodVector &&) = delete;
@@ -63,7 +50,7 @@ namespace merutilm::rff2 {
         void resizeWithWarning(const size_t newSize, const bool makeGpuReadable) {
 
             const size_t allocationSize = newSize * sizeof(Pod);
-            if (allocationSize > allocated || allocationSize < allocated / 4 + 1 ||
+            if (ctx.localized || allocationSize > allocated || allocationSize < allocated / 4 + 1 ||
                 makeGpuReadable != (mode == MemoryAllocationMode::VK_BUFFER)) {
 
                 if (allowedMaximumSize < allocationSize &&
@@ -74,21 +61,7 @@ namespace merutilm::rff2 {
                 }
 
                 allowedMaximumSize = std::max(allowedMaximumSize, allocationSize);
-                if (mode == MemoryAllocationMode::NATIVE) {
-                    free(raw);
-                }
-                if (mode == MemoryAllocationMode::VK_BUFFER) {
-                    vkh::BufferContext::unmapMemory(wc.core, ctx);
-                    vkh::BufferContext::destroyContext(wc.core, ctx);
-                    vkh::BufferContext::destroyContext(wc.core, localCtx);
-                }
-
-                ctx = {};
-                localCtx = {};
-                raw = nullptr;
-                allocated = 0;
-                sizeUsed = 0;
-                mode = MemoryAllocationMode::NONE;
+                release();
 
                 if (newSize == 0) {
                     return;
@@ -100,14 +73,9 @@ namespace merutilm::rff2 {
                             {.size = allocationSize,
                              .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                              .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
-                                           VK_MEMORY_PROPERTY_HOST_CACHED_BIT});
-                    localCtx = vkh::BufferContext::createContext(
-                            wc.core, {.size = allocationSize,
-                                      .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                      .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
-
-
-                    if (ctx.buffer == VK_NULL_HANDLE || localCtx.buffer == VK_NULL_HANDLE) {
+                                           VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+                             .localization = vkh::BufferLocalization::UNIDIRECTIONAL});
+                    if (ctx.buffer == VK_NULL_HANDLE) {
                         vkh::logger::log("Memory allocation failed!!");
                         throw allocation_failed();
                     }
@@ -136,7 +104,6 @@ namespace merutilm::rff2 {
                 }
                 allocated = allocationSize;
                 elementSize = sizeof(Pod);
-                resetDirty();
             }
 #ifndef NDEBUG
             if (raw != nullptr)
@@ -145,12 +112,6 @@ namespace merutilm::rff2 {
             sizeUsed = newSize;
         }
 
-
-        void resetDirty() {
-            dirty = false;
-            dirtyBitmap = sizeUsed == 0 ? std::vector<std::byte>{}
-                                        : std::vector<std::byte>((sizeUsed - 1) / UPLOAD_CHUNK_SIZE + 1);
-        }
 
         template<typename Pod>
             requires std::is_trivially_copyable_v<Pod>
@@ -166,46 +127,31 @@ namespace merutilm::rff2 {
             return std::span(reinterpret_cast<Pod *>(raw) + offset, len);
         }
 
-        void markElement(const size_t index, const size_t size) {
-            if (localCtx.buffer == VK_NULL_HANDLE || size == 0)
+        /** Moves the data to the device-local memory. The data must be completely generated before calling this. */
+        void localize(vkh::CommandPool &commandPool) {
+            if (ctx.localized || mode != MemoryAllocationMode::VK_BUFFER)
                 return;
-            assert(index + size <= sizeUsed);
-            const size_t beginIndex = index / UPLOAD_CHUNK_SIZE;
-            const size_t endIndex = (index + size - 1) / UPLOAD_CHUNK_SIZE + 1;
-            std::fill(dirtyBitmap.begin() + beginIndex, dirtyBitmap.begin() + endIndex, static_cast<std::byte>(1));
-            dirty = true;
+
+            vkh::BufferImageContextUtils::localize(commandPool, ctx);
+            raw = nullptr;
         }
 
-        void cmdUpload(const VkCommandBuffer cbh) {
-            if (localCtx.buffer == VK_NULL_HANDLE || !dirty)
-                return;
-
-            bool continuous = false;
-            size_t begin = 0;
-            size_t end = 0;
-
-            for (size_t i = 0; i < dirtyBitmap.size(); ++i) {
-                if (dirtyBitmap[i] == static_cast<std::byte>(1)) {
-                    if (!continuous) {
-                        begin = i * UPLOAD_CHUNK_SIZE * elementSize;
-                        continuous = true;
-                    }
-                } else {
-                    if (continuous) {
-                        end = i * UPLOAD_CHUNK_SIZE * elementSize;
-                        continuous = false;
-                        regions.push_back(VkBufferCopy{.srcOffset = begin, .dstOffset = begin, .size = end - begin});
-                    }
-                }
+    private:
+        void release() {
+            if (mode == MemoryAllocationMode::NATIVE) {
+                free(raw);
+            }
+            if (mode == MemoryAllocationMode::VK_BUFFER) {
+                if (!ctx.localized)
+                    vkh::BufferContext::unmapMemory(wc.core, ctx);
+                vkh::BufferContext::destroyContext(wc.core, ctx);
             }
 
-            if (continuous) {
-                regions.push_back(
-                        VkBufferCopy{.srcOffset = begin, .dstOffset = begin, .size = sizeUsed * elementSize - begin});
-            }
-
-            assert(regions.size() > 0);
-            vkCmdCopyBuffer(cbh, ctx.buffer, localCtx.buffer, static_cast<uint32_t>(regions.size()), regions.data());
+            ctx = {};
+            raw = nullptr;
+            allocated = 0;
+            sizeUsed = 0;
+            mode = MemoryAllocationMode::NONE;
         }
     };
 } // namespace merutilm::rff2

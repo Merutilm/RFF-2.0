@@ -1,26 +1,25 @@
 //
 // Created by Merutilm on 2025-09-06.
-// Modified by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
 
-#include "../io/RFFDynamicMapBinary.hpp"
 #include "../settings/Settings.h"
-#include "VideoBufferCache.hpp"
+#include "VideoKeyframe.hpp"
 #include "VideoWindowRenderer.hpp"
-#include "../calc/exponent.hpp"
 #include "vulkan-helper/handle/EngineHandler.hpp"
 
 namespace merutilm::rff2 {
     class VideoWindowRenderManager final : vkh::EngineHandler {
 
         vkh::WindowContext &wc;
-        RFFMapBinary *normal = nullptr;
-        RFFMapBinary *zoomed = nullptr;
+        const RFFMapBinary *normal = nullptr;
+        const RFFMapBinary *zoomed = nullptr;
         const VkExtent2D videoExtent;
         const Settings &targetSettings;
         std::unique_ptr<VideoWindowRenderer> renderer = nullptr;
+        std::shared_ptr<VideoKeyframe> keyframe = nullptr; // empty if the images are static
 
     public:
         explicit VideoWindowRenderManager(vkh::Engine &engine, vkh::WindowContext &wc, const VkExtent2D &videoExtent, const Settings &targetSettings);
@@ -35,9 +34,11 @@ namespace merutilm::rff2 {
 
         VideoWindowRenderManager &operator=(VideoWindowRenderManager &&) = delete;
 
-        void applyCurrentDynamicMap(const RFFDynamicMapBinary &normal, const RFFDynamicMapBinary &zoomed, double currentFrame) const;
+        /** Uploads the maps, and releases the modular iterations of the keyframe because the GPU has them. */
+        void applyKeyframe(std::shared_ptr<VideoKeyframe> newKeyframe);
 
-        [[nodiscard]] std::vector<double> generateModular(const RFFDynamicMapBinary &map, size_t len) const;
+        /** Interpolates the automatic intervals of two maps. */
+        void applyAutoInterval(double currentFrame, double currentSec) const;
 
         void setMaxIterationDynamic(double logMaxIteration) const;
 
@@ -49,7 +50,7 @@ namespace merutilm::rff2 {
 
         void setStatic(bool isStatic) const;
 
-        void setMap(RFFMapBinary *normal, RFFMapBinary *zoomed);
+        void setMap(const RFFMapBinary *normal, const RFFMapBinary *zoomed);
 
         void applyCurrentStaticImage(const cv::Mat &normal, const cv::Mat &zoomed) const;
 
@@ -65,13 +66,22 @@ namespace merutilm::rff2 {
             return *renderer;
         }
 
-        [[nodiscard]] const vkh::WindowContext &getWindowContext() const {
+        [[nodiscard]] vkh::WindowContext &getWindowContext() const {
             return wc;
         }
 
         [[nodiscard]] double calculateLogZoom(double defaultZoomIncrement, double currentFrame) const;
 
-        [[nodiscard]] VideoBufferCache createImage() const;
+        /** Waits until the frame rendered by renderOnce() is finished. */
+        void waitFrame() const;
+
+        /** See CPCImageRGBA2BGRA::setTextMask() */
+        void setTextMask(const cv::Mat &mask) const;
+
+        /** The frame to be encoded. waitFrame() must be called before it is used */
+        [[nodiscard]] const vkh::BufferContext &getFrameBuffer() const {
+            return renderer->computeImageRGBA2BGRA->getOutputBuffer();
+        }
 
     protected:
 

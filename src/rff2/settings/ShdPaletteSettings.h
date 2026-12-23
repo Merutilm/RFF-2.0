@@ -1,6 +1,10 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-23.
+//
 #pragma once
 #include <glm/glm.hpp>
 #include <vector>
+#include "ShdAutoIntervalSettings.h"
 #include "ShdIterationColoringMethod.hpp"
 #include "ShdPalSingleIterationColoringMethod.h"
 
@@ -14,6 +18,16 @@ namespace merutilm::rff2 {
         float iterationInterval;
         float offsetRatio;
         float animationSpeed;
+
+        ShdAutoIntervalSettings autoInterval = {}; // replaces iterationInterval
+        double autoIntervalCycles = 1; // how many times the palette is repeated from the minimum to the maximum
+
+        // the color is determined by the rank of the iteration, instead of the interval. Available if autoInterval is used
+        bool equalize = true;
+        // ratio of the lowest and the highest pixels which are ignored by autoInterval, 0 to 0.49
+        float trimRatio = Constants::Fractal::DEFAULT_PALETTE_TRIM_RATIO;
+
+        [[nodiscard]] bool isEqualized() const { return autoInterval.use && equalize; }
 
         [[nodiscard]] glm::vec4 getMidColor(float rat) const;
     };

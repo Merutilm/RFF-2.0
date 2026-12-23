@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-09-06.
-// Modified by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -8,7 +8,7 @@
 #include "../util/RendererUtils.hpp"
 #include "../vulkan/CPCBoxBlur.hpp"
 #include "../vulkan/CPCCombine2Map.hpp"
-#include "../vulkan/CPCImageRGBA2BGR.hpp"
+#include "../vulkan/CPCImageRGBA2BGRA.hpp"
 #include "../vulkan/RenderGraph2.hpp"
 #include "../vulkan/RenderGraph3.hpp"
 #include "../vulkan/RenderGraph4.hpp"
@@ -40,7 +40,7 @@ namespace merutilm::rff2 {
 
         CPCCombine2Map *computeCombine2Map = nullptr;
         CPCBoxBlur *computeBoxBlur = nullptr;
-        CPCImageRGBA2BGR *computeImageRGBA2BGR = nullptr;
+        CPCImageRGBA2BGRA *computeImageRGBA2BGRA = nullptr;
 
         std::unique_ptr<SharedDescriptorStorage> descriptorStorage;
 
@@ -77,7 +77,7 @@ namespace merutilm::rff2 {
                     vkh::ComputePipelineConfigurator::createComputePipeline<CPCCombine2Map>(configurators,
                                                                                                     engine, wc);
 
-            computeImageRGBA2BGR = vkh::ComputePipelineConfigurator::createComputePipeline<CPCImageRGBA2BGR>(
+            computeImageRGBA2BGRA = vkh::ComputePipelineConfigurator::createComputePipeline<CPCImageRGBA2BGRA>(
                     configurators, engine, wc);
             computeBoxBlur =
                     vkh::ComputePipelineConfigurator::createComputePipeline<CPCBoxBlur>(configurators, engine, wc);
@@ -270,7 +270,7 @@ namespace merutilm::rff2 {
 
             // [BARRIER] SECONDARY
 
-            computeImageRGBA2BGR->cmdRender(cbh, frameIndex, {});
+            computeImageRGBA2BGRA->cmdRender(cbh, frameIndex, {});
 
             vkh::RenderPassFullscreenRecorder::cmdFullscreenForSwapchainRenderPass(wc, *rcPresent, frameIndex,
                                                                                    swapchainImageIndex);

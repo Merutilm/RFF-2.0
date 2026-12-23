@@ -25,6 +25,12 @@ namespace merutilm::rff2 {
 
         static std::string fileNameFormat(unsigned int n, std::string_view extension);
 
+        /**
+         * Finds the first unused number of the files, which start from 1. <br/>
+         * The number is doubled until the file does not exist, and then the range is halved. So the files are checked
+         * only 2log2(n) times, but one of the unused numbers is returned if there are multiple gaps.
+         * @param cnt the number of the result, or null if it is not required
+         */
         static std::filesystem::path generateFilename(const std::filesystem::path &dir, std::string_view extension,
                                                       uint32_t *cnt);
 

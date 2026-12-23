@@ -1,3 +1,7 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-23.
+//
+#include "../constants/ExternalMemoryConstants.hpp"
 #include "RFF2.hpp"
 
 #ifndef NDEBUG
@@ -53,7 +57,8 @@ int main() {
                               .deviceExtensions =
                                       {
                                               VK_KHR_SWAPCHAIN_EXTENSION_NAME
-                                      }},
+                                      },
+                              .optionalDeviceExtensions = {rff2::Constants::ExternalMemory::EXTENSION}},
                              {.framerate = rff2::Constants::Render::INIT_FPS,
                               .name = "RFF 2.0",
                               .icon = "../res/icon.png",

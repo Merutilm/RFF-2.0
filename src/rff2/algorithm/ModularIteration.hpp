@@ -1,11 +1,14 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <mutex>
+#include <optional>
 #include <span>
 #include <thread>
 #include <vector>
@@ -16,6 +19,7 @@
 #include "../settings/ShaderSettings.h"
 #include "../util/FrtDecimalizeIterationMethodUtil.h"
 #include "HNREPeriodMat.hpp"
+#include "IterationRange.hpp"
 
 namespace merutilm::rff2 {
 
@@ -26,32 +30,91 @@ namespace merutilm::rff2 {
     enum class ModularChannel : uint32_t { PALETTE, STRIPE1, STRIPE2, SLOPE };
 
     constexpr static size_t MODULAR_CHANNELS = 4;
+    // the slope is the last channel, and it has IterationGradient instead of the remainder
+    constexpr static size_t REMAINDER_CHANNELS = 3;
     using ModularLengths = std::array<double, MODULAR_CHANNELS>;
 
     /**
      * What the modular values depend on, except for the iteration itself.
      * The channel which has zero length is inactive, and the shader uses the log-iteration instead.
+     * The slope has no length, so it is 1 if the channel is active.
      */
     struct ModularIterationKey {
         ModularLengths lengths{};
+        // The difference from the base pixel is used instead of the iteration, except for the slope.
+        // The slope requires only the range of the difference.
+        std::array<bool, MODULAR_CHANNELS> automatic{};
         ShdPalSingleIterationColoringMethod singleIterationColoring = ShdPalSingleIterationColoringMethod::NORMAL;
 
         static ModularIterationKey from(const ShaderSettings &shader) {
             using enum ShdIterationColoringMethod;
             const auto &[palette, stripe, surface] = std::tie(shader.palette, shader.stripe, shader.surface);
             const bool useStripe = stripe.stripeType != ShdStripeType::NONE && stripe.iterationColoring == LINEAR;
-            return {.lengths = {palette.iterationColoring == LINEAR ? static_cast<double>(palette.iterationInterval)
-                                                                    : 0,
-                                useStripe ? static_cast<double>(stripe.firstInterval) : 0,
-                                useStripe ? static_cast<double>(stripe.secondInterval) : 0,
-                                surface.depth != 0 ? Constants::Fractal::SLOPE_MODULAR_LEN : 0},
+            // The automatic interval is changed while computing, so its divisor is constant and greater than all cycles.
+            // It must be a multiple of the maximum interval.
+            const auto getLength = [](const ShdAutoIntervalSettings &autoInterval, const double cycles,
+                                      const float interval) {
+                return autoInterval.use ? Constants::Fractal::AUTO_INTERVAL_MODULAR_MULTIPLIER * std::ceil(cycles) *
+                                                  std::pow(10.0, autoInterval.maxLogInterval)
+                                        : static_cast<double>(interval);
+            };
+            // the rank requires the difference itself, so it must not be reduced
+            constexpr ShdAutoIntervalSettings UNLIMITED = {.use = true};
+            return {.lengths = {palette.iterationColoring == LINEAR
+                                        ? getLength(palette.isEqualized() ? UNLIMITED : palette.autoInterval,
+                                                    palette.isEqualized() ? 1 : palette.autoIntervalCycles,
+                                                    palette.iterationInterval)
+                                        : 0,
+                                useStripe ? getLength(stripe.autoInterval, stripe.firstIntervalCycles,
+                                                      stripe.firstInterval)
+                                          : 0,
+                                useStripe ? getLength(stripe.autoInterval, stripe.secondIntervalCycles,
+                                                      stripe.secondInterval)
+                                          : 0,
+                                surface.depth != 0 ? 1.0 : 0.0},
+                    .automatic = {palette.autoInterval.use && palette.iterationColoring == LINEAR,
+                                  stripe.autoInterval.use && useStripe, stripe.autoInterval.use && useStripe,
+                                  surface.autoInterval.use && surface.depth != 0},
                     .singleIterationColoring = palette.singleIterationColoring};
         }
 
         [[nodiscard]] bool isActive(const size_t channel) const { return lengths[channel] > 0; }
 
+        /** Whether the value of the channel is the difference from the base pixel. */
+        [[nodiscard]] bool isDifference(const size_t channel) const { return automatic[channel]; }
+
+        [[nodiscard]] bool usesDifference() const { return std::ranges::find(automatic, true) != automatic.end(); }
+
         /** Whether the values of the given channel, generated by the other key, can be used as it is. */
         bool operator==(const ModularIterationKey &) const = default;
+    };
+
+    /** The pixel which the differences are based on. */
+    struct IterationBase {
+        std::vector<itt::ptb> iterations; // iterations of each level
+        dex offset = dex::ZERO; // added to all differences, to share the base with the other map
+
+        [[nodiscard]] bool isEmpty() const { return iterations.empty(); }
+
+        /** Whether the pixel has the iterations of each level, and it is escaped. */
+        [[nodiscard]] static bool isAvailable(const std::span<const itt::ptb> iterations, const double logIteration,
+                                              const double logMaxIteration) {
+            return logIteration > 0 && logIteration < logMaxIteration &&
+                   std::ranges::any_of(iterations, [](const itt::ptb v) { return v != 0; }) &&
+                   iterations[0] != itt::PTB_MAX;
+        }
+
+        /** Uses the first available pixel, or empty if it does not exist. */
+        [[nodiscard]] static IterationBase from(const std::span<const double> logIterations,
+                                                const std::span<const itt::ptb> iterations, const size_t levels,
+                                                const double logMaxIteration) {
+            for (size_t i = 0; levels > 0 && i < logIterations.size(); ++i) {
+                if (const auto raw = iterations.subspan(i * levels, levels);
+                    isAvailable(raw, logIterations[i], logMaxIteration))
+                    return {.iterations = {raw.begin(), raw.end()}};
+            }
+            return {};
+        }
     };
 
     /**
@@ -61,13 +124,19 @@ namespace merutilm::rff2 {
      */
     class ModularIteration {
         ModularIterationKey key;
-        std::array<std::vector<double>, MODULAR_CHANNELS> modularPeriods;
+        HNREPeriodMat periodMat;
+        std::array<std::vector<double>, REMAINDER_CHANNELS> modularPeriods;
+        bool useDex = false;
+        IterationBase base;
+        dex baseIteration = dex::ZERO; // (iteration of the base) - offset, rounded to dex
+        ModularLengths baseRemainders{};
 
     public:
         ModularIteration() = default;
 
-        explicit ModularIteration(const ModularIterationKey &key, const HNREPeriodMat &periodMat) : key(key) {
-            for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
+        explicit ModularIteration(const ModularIterationKey &key, const HNREPeriodMat &periodMat) :
+            key(key), periodMat(periodMat), useDex(periodMat.isDexRequired()) {
+            for (size_t i = 0; i < REMAINDER_CHANNELS; ++i) {
                 if (key.isActive(i))
                     FrtDecimalizeIterationMethodUtil::getModularPeriods(modularPeriods[i], periodMat, key.lengths[i]);
             }
@@ -75,13 +144,53 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] const ModularIterationKey &getKey() const { return key; }
 
+        [[nodiscard]] const IterationBase &getBase() const { return base; }
+
+        [[nodiscard]] const dex &getBaseIteration() const { return baseIteration; }
+
+        /** The pixels which are computed before must be computed again. */
+        void setBase(IterationBase newBase) {
+            base = std::move(newBase);
+            baseIteration = dex::ZERO;
+            baseRemainders = {};
+            if (base.isEmpty())
+                return;
+
+            const std::vector<itt::ptb> zero(base.iterations.size());
+            baseIteration = periodMat.calcDifference<dex>(base.iterations, zero) - base.offset;
+            for (size_t i = 0; i < REMAINDER_CHANNELS; ++i) {
+                if (key.isActive(i)) {
+                    baseRemainders[i] = FrtDecimalizeIterationMethodUtil::getPaletteOffsetFromIteration(
+                                                modularPeriods[i], base.iterations, 0, key.lengths[i]) -
+                                        toRemainder(base.offset, key.lengths[i]);
+                }
+            }
+        }
+
+        /**
+         * The difference from the base, without the decimal part. The result is exact unless it is too large, regardless
+         * of the size of the iteration.
+         * @return empty if there is no base, or the pixel has only the log-iteration
+         */
+        [[nodiscard]] std::optional<dex> calcDifference(const std::span<const itt::ptb> iterations,
+                                                        const double logIteration, const double logMaxIteration) const {
+            if (base.isEmpty() || !IterationBase::isAvailable(iterations, logIteration, logMaxIteration))
+                return std::nullopt;
+            const dex difference = useDex ? periodMat.calcDifference<dex>(iterations, base.iterations)
+                                          : dex(periodMat.calcDifference<double>(iterations, base.iterations));
+            return difference + base.offset;
+        }
+
         /**
          * @param iterations the iteration of each level. It is considered as unavailable if empty or all of them are
          * zero (e.g. unfinished pixels of the map file), and then restored from the log-iteration.
+         * @param difference the result of calcDifference()
+         * @return the remainder of the iteration, or the difference from the base if the channel is automatic. The
+         * difference can be negative, and it is also reduced only if it is larger than the length.
          */
         [[nodiscard]] double compute(const size_t channel, const std::span<const itt::ptb> iterations,
                                      const double decIteration, const double logIteration,
-                                     const double logMaxIteration) const {
+                                     const double logMaxIteration, const std::optional<dex> &difference) const {
             if (!key.isActive(channel) || logIteration <= 0 || logIteration >= logMaxIteration)
                 return 0;
 
@@ -92,7 +201,7 @@ namespace merutilm::rff2 {
                 return 0;
 
             // the decimal part is not always in the range of 0 to 1
-            const double value = available ? decIteration : std::pow(10.0, logIteration);
+            const double value = available ? decIteration : std::pow(10.0, std::min(logIteration, 300.0));
             const double carry = std::floor(value);
             double decimal = value - carry;
 
@@ -117,20 +226,30 @@ namespace merutilm::rff2 {
             } else {
                 result = std::fmod(std::fmod(carry, length) + decimal, length);
             }
+            if (key.isDifference(channel) && !base.isEmpty()) {
+                const dex exact = difference ? *difference + carry + decimal : dex(carry) - baseIteration + decimal;
+                return rff_math::abs(exact) < dex(length) ? static_cast<double>(exact)
+                                                          : std::fmod(result - baseRemainders[channel], length);
+            }
             if (result < 0)
                 result += length;
             return result < length ? result : 0;
         }
 
         /**
-         * The length of all arrays must be width * height. out[channel] is skipped if the channel is inactive.
+         * The length of all arrays must be width * height. out[channel] is skipped if the channel is inactive, or it is
+         * the slope.
          * @param levels length of iterations per pixel, 0 if it is unavailable
+         * @return the range of the computed pixels
          */
-        void computeAll(const std::array<std::span<double>, MODULAR_CHANNELS> &out, const uint16_t width,
+        IterationRange computeAll(const std::array<std::span<double>, MODULAR_CHANNELS> &out, const uint16_t width,
                         const uint16_t height, const std::span<const double> logIterations,
                         const std::span<const itt::ptb> iterations, const size_t levels,
                         const std::span<const double> decIterations, const double logMaxIteration) const {
+            std::mutex rangeMutex;
+            IterationRange range;
             auto func = [&](const SIMDChunk &chunk) {
+                IterationRange chunkRange;
                 for (uint32_t k = 0; k < chunk.validLen; ++k) {
                     const size_t i = static_cast<size_t>(chunk.data[k].y) * width + chunk.data[k].x;
                     if (logIterations[i] < 0)
@@ -138,11 +257,16 @@ namespace merutilm::rff2 {
 
                     const auto raw = levels > 0 ? iterations.subspan(i * levels, levels) : std::span<const itt::ptb>();
                     const double dec = levels > 0 ? decIterations[i] : 0;
-                    for (size_t c = 0; c < MODULAR_CHANNELS; ++c) {
+                    const std::optional<dex> difference = calcDifference(raw, logIterations[i], logMaxIteration);
+                    for (size_t c = 0; c < REMAINDER_CHANNELS; ++c) {
                         if (key.isActive(c))
-                            out[c][i] = compute(c, raw, dec, logIterations[i], logMaxIteration);
+                            out[c][i] = compute(c, raw, dec, logIterations[i], logMaxIteration, difference);
                     }
+                    chunkRange.append(i, logIterations[i], logMaxIteration,
+                                      difference ? std::optional(*difference + dec) : std::nullopt);
                 }
+                std::scoped_lock lock(rangeMutex);
+                range.merge(chunkRange);
             };
 
             // it must not be interrupted by the fractal calculation, so uses its own state
@@ -151,6 +275,13 @@ namespace merutilm::rff2 {
             ParallelDispatcher(state, width, height, std::max(1u, std::thread::hardware_concurrency()), BLOCK_SIZE,
                                std::move(func))
                     .dispatch();
+            return range;
+        }
+
+    private:
+        [[nodiscard]] static double toRemainder(const dex &value, const double length) {
+            return rff_math::abs(value) < dex(length) ? static_cast<double>(value)
+                                                      : std::fmod(static_cast<double>(value), length);
         }
     };
 } // namespace merutilm::rff2

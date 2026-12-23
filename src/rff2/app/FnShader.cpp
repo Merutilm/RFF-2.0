@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-05-16.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #include "FnShader.hpp"
@@ -15,15 +16,59 @@ namespace merutilm::rff2 {
         ImGuiUtils::BeginSettings("Palette");
 
         auto &[colors, interiorColor, iterationColoring, singleIterationColoring, iterationInterval, offsetRatio,
-               animationSpeed] = app.getSettings().shader.palette;
+               animationSpeed, autoInterval, intervalCycles, equalize, trimRatio] = app.getSettings().shader.palette;
 
+        // the callbacks of this frame must be paired even if the checkbox is changed
+        const bool intervalDisabled = autoInterval.use;
+        if (intervalDisabled)
+            ImGui::BeginDisabled();
         if (ImGui::DragFloat("Iteration Interval", &iterationInterval, Constants::UI::UNLIMITED_DRAG_SPEED,
                              Constants::UI::UNLIMITED_MIN_DRAG_SCALAR, Constants::UI::UNLIMITED_MAX_DRAG,
                              Constants::UI::UNLIMITED_FMT_DRAG, ImGuiSliderFlags_Logarithmic)) {
             iterationInterval = std::max(iterationInterval, FLT_MIN);
             app.getRequests().requestShader();
         }
+        if (intervalDisabled)
+            ImGui::EndDisabled();
         ImGuiUtils::HelpMarker("Required iterations for the palette to cycle once");
+
+        autoIntervalUsage(app, autoInterval, "Auto Iteration Interval",
+                          "Uses the difference between the minimum and the maximum iteration of the image as the "
+                          "Iteration Interval.\n"
+                          "The palette starts from the minimum iteration, and it is updated while rendering.");
+
+        if (autoInterval.use) {
+            if (ImGui::Checkbox("Equalize Colors", &equalize)) {
+                app.getRequests().requestShader();
+            }
+            ImGuiUtils::HelpMarker("The color is determined by the rank of the iteration in the image, so all colors "
+                                   "have a similar area.\n"
+                                   "The gap of the colors is not proportional to the iteration.");
+            autoIntervalCycles(app, "Interval Cycles", intervalCycles);
+
+            if (equalize) {
+                autoIntervalLimits(app, autoInterval,
+                                   "Sets the log scale of the minimum iterations for the palette to cycle once.\n"
+                                   "Only a part of the palette is used if the difference of the iterations is too "
+                                   "small.",
+                                   "Sets the log scale of the maximum iterations for the palette to cycle once.\n"
+                                   "Decrease this if the color hardly changes where only a few pixels exist. "
+                                   "The palette can be repeated more than the Interval Cycles.\n"
+                                   "The color is proportional to the iteration if it is same as the minimum.");
+            } else {
+                float trimPercent = trimRatio * 100;
+                if (ImGui::SliderFloat("Trim Ratio", &trimPercent, 0,
+                                       Constants::Fractal::MAX_PALETTE_TRIM_RATIO * 100, "%.1f%%",
+                                       ImGuiSliderFlags_AlwaysClamp)) {
+                    trimRatio = trimPercent / 100;
+                    app.getRequests().requestShader();
+                }
+                ImGuiUtils::HelpMarker("The lowest and the highest pixels are ignored by the interval.\n"
+                                       "Increase this if a few pixels make the image almost monochrome.");
+                autoIntervalLimits(app, autoInterval);
+                autoIntervalCurrent(app, "Current Interval", ModularChannel::PALETTE);
+            }
+        }
 
         ImGuiUtils::BeginSettings("Colors");
         static int selected = -1;
@@ -216,13 +261,17 @@ namespace merutilm::rff2 {
     void FnShader::stripe(RFF2 &app) {
 
         ImGuiUtils::BeginSettings("Stripe");
-        auto &[stripeType, firstInterval, secondInterval, opacity, offset, animationSpeed, iterationColoring] =
-                app.getSettings().shader.stripe;
+        auto &[stripeType, firstInterval, secondInterval, opacity, offset, animationSpeed, iterationColoring,
+               autoInterval, firstIntervalCycles, secondIntervalCycles] = app.getSettings().shader.stripe;
 
         if (ImGuiUtils::Dropdown("Stripe Type", &stripeType)) {
             app.getRequests().requestShader();
         }
 
+        // the callbacks of this frame must be paired even if the checkbox is changed
+        const bool intervalDisabled = autoInterval.use;
+        if (intervalDisabled)
+            ImGui::BeginDisabled();
         if (ImGui::DragFloat("Interval 1", &firstInterval, Constants::UI::UNLIMITED_DRAG_SPEED,
                              Constants::UI::UNLIMITED_MIN_DRAG_SCALAR, Constants::UI::UNLIMITED_MAX_DRAG,
                              Constants::UI::UNLIMITED_FMT_DRAG, ImGuiSliderFlags_Logarithmic)) {
@@ -239,7 +288,21 @@ namespace merutilm::rff2 {
             app.getRequests().requestShader();
         }
         ImGuiUtils::HelpMarker("Sets the second Stripe Interval");
+        if (intervalDisabled)
+            ImGui::EndDisabled();
 
+        autoIntervalUsage(app, autoInterval, "Auto Stripe Interval",
+                          "Uses the difference between the minimum and the maximum iteration of the image as the "
+                          "Interval 1 and 2.\n"
+                          "The stripe starts from the minimum iteration, and it is updated while rendering.");
+
+        if (autoInterval.use) {
+            autoIntervalCycles(app, "Interval 1 Cycles", firstIntervalCycles);
+            autoIntervalCycles(app, "Interval 2 Cycles", secondIntervalCycles);
+            autoIntervalLimits(app, autoInterval);
+            autoIntervalCurrent(app, "Current Interval 1", ModularChannel::STRIPE1);
+            autoIntervalCurrent(app, "Current Interval 2", ModularChannel::STRIPE2);
+        }
 
         if (ImGui::SliderFloat("Opacity", &opacity, 0.0f, 1.0f)) {
             app.getRequests().requestShader();
@@ -270,7 +333,7 @@ namespace merutilm::rff2 {
         ImGuiUtils::BeginSettings("Surface");
         auto &[depth, shadowBrightness, shadowOpacity, lightZenith, lightAzimuth, lightSharpness, lightStrength,
                distortionStrength, reflectionRatio, refractionRatio, waveFrequency, waveOffset, waveSpeed,
-               waveStrength] = app.getSettings().shader.surface;
+               waveStrength, autoInterval] = app.getSettings().shader.surface;
 
 
         if (ImGui::DragFloat("Depth", &depth, Constants::UI::DRAG_SPEED_SLOPE, Constants::UI::MIN_DRAG_SLOPE,
@@ -278,6 +341,15 @@ namespace merutilm::rff2 {
             app.getRequests().requestShader();
         }
 
+        autoIntervalUsage(app, autoInterval, "Auto Depth Scale",
+                          "Divides the slope by the difference between the minimum and the maximum iteration of the "
+                          "image.\n"
+                          "The height of the whole image is always the same as Depth, regardless of the zoom.");
+
+        if (autoInterval.use) {
+            autoIntervalLimits(app, autoInterval);
+            autoIntervalCurrent(app, "Current Divisor", ModularChannel::SLOPE);
+        }
         if (ImGui::SliderFloat("Shadow Brightness", &shadowBrightness, 0, 1)) {
             app.getRequests().requestShader();
         }
@@ -460,5 +532,43 @@ namespace merutilm::rff2 {
     }
 #endif
 
+    void FnShader::autoIntervalUsage(RFF2 &app, ShdAutoIntervalSettings &autoInterval, const char *label,
+                                     const char *description) {
+        if (ImGui::Checkbox(label, &autoInterval.use)) {
+            app.getRequests().requestShader();
+        }
+        ImGuiUtils::HelpMarker(description);
+    }
 
+    void FnShader::autoIntervalCycles(RFF2 &app, const char *label, double &cycles) {
+        if (ImGui::InputDouble(label, &cycles)) {
+            cycles = std::clamp(cycles, Constants::Fractal::MIN_AUTO_INTERVAL_CYCLES,
+                                Constants::Fractal::MAX_AUTO_INTERVAL_CYCLES);
+            app.getRequests().requestShader();
+        }
+        ImGuiUtils::HelpMarker("How many times it is repeated from the minimum to the maximum iteration.\n"
+                               "It can be different if the interval is limited by the options below.");
+    }
+
+    void FnShader::autoIntervalLimits(RFF2 &app, ShdAutoIntervalSettings &autoInterval, const char *minDescription,
+                                      const char *maxDescription) {
+        auto &[use, minLogInterval, maxLogInterval] = autoInterval;
+
+        if (ImGui::InputDouble("Min Log Interval", &minLogInterval)) {
+            minLogInterval = std::clamp(minLogInterval, -Constants::Fractal::MAX_LOG_INTERVAL, maxLogInterval);
+            app.getRequests().requestShader();
+        }
+        ImGuiUtils::HelpMarker(minDescription);
+
+        if (ImGui::InputDouble("Max Log Interval", &maxLogInterval)) {
+            maxLogInterval = std::clamp(maxLogInterval, minLogInterval, Constants::Fractal::MAX_LOG_INTERVAL);
+            app.getRequests().requestShader();
+        }
+        ImGuiUtils::HelpMarker(maxDescription);
+    }
+
+    void FnShader::autoIntervalCurrent(const RFF2 &app, const char *label, const ModularChannel channel) {
+        if (const double length = app.getAutoIntervalLength(channel); length > 0)
+            ImGui::Text("%s : %.6g (log %.4f)", label, length, std::log10(length));
+    }
 } // namespace merutilm::rff2

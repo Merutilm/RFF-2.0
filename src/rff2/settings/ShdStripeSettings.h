@@ -1,4 +1,8 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-23.
+//
 #pragma once
+#include "ShdAutoIntervalSettings.h"
 #include "ShdStripeType.h"
 #include "ShdIterationColoringMethod.hpp"
 
@@ -11,5 +15,10 @@ namespace merutilm::rff2 {
         float offset;
         float animationSpeed;
         ShdIterationColoringMethod iterationColoring;
+
+        ShdAutoIntervalSettings autoInterval = {}; // replaces firstInterval and secondInterval
+        // how many times the stripes are repeated from the minimum to the maximum
+        double firstIntervalCycles = 5;
+        double secondIntervalCycles = 1;
     };
 }

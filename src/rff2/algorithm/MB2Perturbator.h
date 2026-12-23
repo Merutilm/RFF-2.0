@@ -117,6 +117,11 @@ namespace merutilm::rff2 {
                                   const complex<Num> &dc, itt::ptb &iteration, itt::ref &refIteration,
                                   itt::ref maxSkip) const;
 
+        /** |z|^2, but it is limited to the square of HNRE_MAX_DISTANCE. */
+        [[nodiscard]] static double calcLimitedDistance2(const complex<Num> &z);
+
+        /** @tparam LIMITED z can be too large to be squared, it is required if the reference has several levels */
+        template<bool LIMITED>
         static void updateDistance(const complex<Num> &z, double &prevDistance2, double &currDistance2);
 
         static bool tryRebase(HNREReferenceView<Num> &view, const complex<Num> &z, complex<Num> &dz,
@@ -127,7 +132,7 @@ namespace merutilm::rff2 {
                                      itt::ptb &iteration, itt::ref &refIteration);
 
         [[nodiscard]] bool isInsideLevel(const complex<Num> &z, const size_t level) const {
-            return static_cast<complex<double>>(z).norm_sqr() < levelRadius2[level];
+            return calcLimitedDistance2(z) < levelRadius2[level];
         }
 
         /**
@@ -175,7 +180,8 @@ namespace merutilm::rff2 {
             levelMaxIterations[i] *= hnreSettings.hnreMaxIterationMultiplier;
 
             if (i > 0 && levelCanGoUp && !rows[i - 1].interferenceRatio.is_zero())
-                levelRadius2[i] = static_cast<double>(tolerance / rows[i - 1].interferenceRatio);
+                levelRadius2[i] = static_cast<double>(std::min(tolerance / rows[i - 1].interferenceRatio,
+                                                               dex(Constants::Fractal::HNRE_MAX_LEVEL_RADIUS2)));
         }
     }
 
@@ -244,9 +250,21 @@ namespace merutilm::rff2 {
 
 
     template<Number Num>
+    double MB2Perturbator<Num>::calcLimitedDistance2(const complex<Num> &z) {
+        constexpr double MAX_DISTANCE = Constants::Fractal::HNRE_MAX_DISTANCE;
+        // the test must be done before the conversion, because infinity is unavailable with -ffast-math
+        if constexpr (!std::is_same_v<Num, float>) {
+            if (z.max() >= Num(MAX_DISTANCE))
+                return MAX_DISTANCE * MAX_DISTANCE;
+        }
+        return static_cast<complex<double>>(z).norm_sqr();
+    }
+
+    template<Number Num>
+    template<bool LIMITED>
     void MB2Perturbator<Num>::updateDistance(const complex<Num> &z, double &prevDistance2, double &currDistance2) {
         prevDistance2 = currDistance2;
-        currDistance2 = static_cast<complex<double>>(z).norm_sqr();
+        currDistance2 = LIMITED ? calcLimitedDistance2(z) : static_cast<complex<double>>(z).norm_sqr();
     }
 
 
@@ -410,7 +428,7 @@ namespace merutilm::rff2 {
             }
 
             if (level != prevLevel) {
-                pixel.currDistance2 = static_cast<complex<double>>(reference.hnreList[segment].getCompressedArray().front() + pixel.dz).norm_sqr();
+                pixel.currDistance2 = calcLimitedDistance2(reference.hnreList[segment].getCompressedArray().front() + pixel.dz);
                 std::ranges::copy(itView.iterationsArray.first(level), baseIterations.begin());
             }
             if (result != HNREIterateResult::SEGMENT_END && !finished) {
@@ -455,7 +473,8 @@ namespace merutilm::rff2 {
         double currDistance2 = pixel.currDistance2;
         double prevDistance2 = pixel.prevDistance2;
         const auto finish = [&](const HNREIterateResult result) {
-            pixel.dz = dz;
+            // it is squared at the next step, so the mantissa becomes zero if it is rebased many times without this
+            pixel.dz = dz.try_normalized_value();
             pixel.absIteration = absIteration;
             pixel.currDistance2 = currDistance2;
             pixel.prevDistance2 = prevDistance2;
@@ -511,7 +530,7 @@ namespace merutilm::rff2 {
             perturbationStep(referenceView, dz, dc, iteration, refIteration);
 
             const complex<Num> z = referenceView.get() + dz;
-            updateDistance(z, prevDistance2, currDistance2);
+            updateDistance<!SINGLE_SEGMENT>(z, prevDistance2, currDistance2);
 
             if (!SINGLE_SEGMENT && candidate && mpaView && searchEnd == 0 && currDistance2 > escapeRadius2 &&
                 iteration > candidate->iteration + Constants::Fractal::HNRE_MAX_ROLLBACK_ITERATION) {
@@ -535,10 +554,8 @@ namespace merutilm::rff2 {
                     dz = z;
                     return finish(HNREIterateResult::REBASED);
                 }
-                if (refIteration == maxRefIteration) {
-                    dz = dz.try_normalized_value();
+                if (refIteration == maxRefIteration)
                     return finish(HNREIterateResult::SEGMENT_END);
-                }
             }
 
             if (tryRebase(referenceView, z, dz, refIteration, maxRefIteration)) {

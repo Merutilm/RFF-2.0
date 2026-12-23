@@ -89,9 +89,7 @@ namespace merutilm::rff2 {
         std::vector<itt::ref> rowPeriod;
         std::vector<itt::ref> fpgSkipTarget; // if empty: the level has never gone down because of the FPG
         dex segmentStartIteration = dex::ZERO;
-        complex<dex> dcScale = complex<dex>::ONE; // product of the transforms from the current level to the row
 
-        complex<dex> fzgAnDerivative;
         dex maxAnDivZ = dex::ZERO;
         dex maxFpgRatio = dex::ZERO;
 
@@ -419,9 +417,7 @@ namespace merutilm::rff2 {
         rowPeriod.assign(row + 1, 0);
         fpgSkipTarget.clear();
         segmentStartIteration = dex::ZERO;
-        dcScale = complex<dex>::ONE;
 
-        fzgAnDerivative = complex<dex>::ZERO;
         maxAnDivZ = dex::ZERO;
         maxFpgRatio = dex::ZERO;
     }
@@ -441,7 +437,7 @@ namespace merutilm::rff2 {
 
         const complex<dex> fzgAnDex = complex<Num>::safe_wrap(fzgAn);
         w4 = (w4 / (dex(2) * fzgAnDex * fzgAnDex)).try_normalized_value();
-        hnreRows.emplace_back(z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn), fzgAnDerivative,
+        hnreRows.emplace_back(z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn),
                               rff_math::log10(w4.norm()), dcMaxAdjusted, segmentStartIteration, maxAnDivZ, maxFpgRatio,
                               firstSegment, hnreList.size() - firstSegment, exp10, temps);
         periodMat.append(rowPeriod);
@@ -595,10 +591,6 @@ namespace merutilm::rff2 {
         radius2 = z0.norm_sqr();
         prevExp2div64 = 0; // c must be reloaded
         specialCenterType = SpecialCenterType::NONE;
-        dcScale = complex<dex>::ONE;
-        for (size_t i = level; i < hnreRows.size(); ++i) {
-            dcScale = (dcScale * hnreRows[i].dcTransform).try_normalized_value();
-        }
         if (level < hnreRows.size() && !hnreRows[level].interferenceRatio.is_zero()) {
             const HNRERowData &row = hnreRows[level];
             levelUpRadius2 = static_cast<Num>(interferenceTolerance /
@@ -664,6 +656,5 @@ namespace merutilm::rff2 {
         maxFpgRatio = std::max(maxFpgRatio, level == 0
                                                     ? rff_math::try_normalized_value(fpgRadius / zDex.norm_sqr_dex())
                                                     : hnreRows[level - 1].fpgSkipRatio(zDex, bnDex, levelDcMax()));
-        fzgAnDerivative = (fzgAnDerivative + bnDex / (dcScale * zDex)).try_normalized_value();
     }
 } // namespace merutilm::rff2

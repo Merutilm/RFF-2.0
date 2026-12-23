@@ -129,15 +129,18 @@ namespace merutilm::rff2 {
                                                 const double startTime, const FractalSettings &frt, const dex dcMax,
                                                 const int64_t exp10, const size_t refInitialCapacity) {
         if (computeShader) {
-            if (logZoomTest > Constants::Fractal::COMPUTESHADER_ZOOM_THRESHOLD) {
-                return FexMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
-                                                          refInitialCapacity, getFnRefCalc(startTime),
-                                                          getFnCreatingTable(startTime), renderData);
-            } else {
-                return FloatMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
-                                                            refInitialCapacity, getFnRefCalc(startTime),
-                                                            getFnCreatingTable(startTime), renderData);
+            if (logZoomTest <= Constants::Fractal::COMPUTESHADER_ZOOM_THRESHOLD) {
+                const RFFResult r = FloatMB2RenderData::createRenderData(
+                        state, frt, computeShader, *memoryPool, dcMax, exp10, refInitialCapacity,
+                        getFnRefCalc(startTime), getFnCreatingTable(startTime), renderData);
+                // the transform between the levels of HNRE can be larger than the zoom
+                if (r != RFFResults::SUCCESS || renderData->getReference()->hnreMaxLogTransform() <=
+                                                        Constants::Fractal::COMPUTESHADER_ZOOM_THRESHOLD)
+                    return r;
             }
+            return FexMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
+                                                      refInitialCapacity, getFnRefCalc(startTime),
+                                                      getFnCreatingTable(startTime), renderData);
         } else {
             if (logZoomTest > Constants::Fractal::MULTITHREAD_ZOOM_THRESHOLD) {
                 return DexMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
@@ -161,7 +164,9 @@ namespace merutilm::rff2 {
                                                renderData->getReference()->calcTotalLength());
         };
 
-        FractalSettings frt = s.fractal;
+        Settings matched = s;
+        matchSettingsBeforeCreatingRenderData(matched);
+        FractalSettings &frt = matched.fractal;
         for (uint32_t i = 0; i < Constants::Fractal::HNRE_MAX_LOCATE_ATTEMPTS; ++i) {
             if (i > 0) {
                 // The orbit was changed at the result, so its reference has no periodic point to locate.
@@ -271,7 +276,7 @@ namespace merutilm::rff2 {
                                    .fractal3D = {false, 85, 0, 1, 0, 10.f}},
                         .video = {.data = {.defaultZoomIncrement = 2, .isStatic = false},
                                   .animation = {.overZoom = 2, .showText = true, .mps = 1},
-                                  .exportation = {.fps = 60, .bitrate = 9000}},
+                                  .exportation = {.fps = 60, .quality = 23}},
                         .explore = {.autoMoveCursorToCenter = false, .locator = {.burst = false}}};
 #else
         return Settings{
@@ -323,7 +328,7 @@ namespace merutilm::rff2 {
                 },
                 .video = {.data = {.defaultZoomIncrement = 2, .isStatic = false},
                           .animation = {.overZoom = 2, .showText = true, .mps = 1},
-                          .exportation = {.fps = 60, .bitrate = 9000}},
+                          .exportation = {.fps = 60, .quality = 23}},
                 .explore = {.autoMoveCursorToCenter = false, .locator = {.burst = false}}};
 #endif
     }
@@ -500,16 +505,16 @@ namespace merutilm::rff2 {
             vkh::BarrierUtils::cmdImageMemoryBarrier(
                     executor.getCommandBuffer().getCommandBufferHandle(), imgCtx.image, VK_ACCESS_SHADER_WRITE_BIT,
                     VK_ACCESS_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, 1, VK_IMAGE_ASPECT_COLOR_BIT,
+                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
             vkh::BufferImageContextUtils::cmdCopyImageToBuffer(executor.getCommandBuffer(), imgCtx, bufCtx);
         }
-        vkh::BufferContext::unmapMemory(rootWindowContext->core, bufCtx);
 
         auto img = cv::Mat(static_cast<int>(imgCtx.extent.height), static_cast<int>(imgCtx.extent.width), CV_16UC4,
                            bufCtx.mappedMemory);
         cv::cvtColor(img, img, cv::COLOR_RGBA2BGRA);
         cv::imwrite(requests.createImageRequestedFilename, img);
+        vkh::BufferContext::unmapMemory(rootWindowContext->core, bufCtx);
         vkh::BufferContext::destroyContext(rootWindowContext->core, bufCtx);
     }
 
@@ -553,6 +558,8 @@ namespace merutilm::rff2 {
         if (renderer->pixelIterationBuffer->applyShader(s.shader)) {
             renderer->updateStagingBuffer |= renderer->pixelIterationBuffer->fill();
             renderer->displayModular();
+        } else {
+            renderer->displayAutoInterval();
         }
 #ifdef USE_EXPERIMENTAL_3D
         renderer->descriptorStorage->camera3d->set(s.shader.fractal3D);
@@ -585,6 +592,10 @@ namespace merutilm::rff2 {
 #endif
         renderer->computeIterateFloat->setExtent({.width = iw, .height = ih});
         renderer->computeIterateFex->setExtent({.width = iw, .height = ih});
+        renderer->computeHNREIterateFloat->setExtent({.width = iw, .height = ih});
+        renderer->computeHNREIterateFex->setExtent({.width = iw, .height = ih});
+        renderer->computeHNREGeneralIterateFloat->setExtent({.width = iw, .height = ih});
+        renderer->computeHNREGeneralIterateFex->setExtent({.width = iw, .height = ih});
         renderer->computeIgnoreIsolated->setExtent({.width = iw, .height = ih});
 
         //visible buffer
@@ -1111,6 +1122,19 @@ namespace merutilm::rff2 {
         return std::format("Period : {}", Utilities::numToString(period));
     }
 
+    void RFF2::clearOtherComputeShaders(const vkh::ComputePipelineConfigurator *target) const {
+        const auto clear = [this, target](const auto *iterate) {
+            if (iterate != target)
+                iterate->clearMeta(*computeShaderManager->commandPool);
+        };
+        clear(renderer->computeIterateFloat);
+        clear(renderer->computeIterateFex);
+        clear(renderer->computeHNREIterateFloat);
+        clear(renderer->computeHNREIterateFex);
+        clear(renderer->computeHNREGeneralIterateFloat);
+        clear(renderer->computeHNREGeneralIterateFex);
+    }
+
     bool RFF2::fillIteration(const double startTime, const Settings &s) {
 
         if (state.interruptRequested())
@@ -1121,25 +1145,34 @@ namespace merutilm::rff2 {
         const auto doubleDat = dynamic_cast<DoubleMB2RenderData *>(renderData.get());
         const auto dexDat = dynamic_cast<DexMB2RenderData *>(renderData.get());
         if (s.render.computeShader.use && renderData->getReference()) {
-            if (renderData->getReference()->hnreCount() > 1) {
-                Utilities::updateNotice("\"Compute shader\" feature in HNRE reference");
+            const ReferenceDataBase &reference = *renderData->getReference();
+            const bool special = renderData->fractalSettings.hnre.hnreInterferenceTolerancePower == 0;
+            if (special && reference.segmentCount() != reference.hnreCount()) {
+                Utilities::updateNotice("\"Compute shader\" feature in HNRE-Special reference with non-diagonal periods");
                 return false;
             }
 
-
             renderer->rg0->iterationPalette->setPerturbationMainIterator(PerturbationMainIterator::GPU);
-            if (floatDat) {
-                fillIterationComputeShader<float, fex>(startTime, s);
+            if (floatDat && reference.hnreCount() == 1) {
+                fillIterationComputeShader(renderer->computeIterateFloat, startTime, s);
+            } else if (floatDat && special) {
+                fillIterationComputeShader(renderer->computeHNREIterateFloat, startTime, s);
+            } else if (floatDat) {
+                fillIterationComputeShader(renderer->computeHNREGeneralIterateFloat, startTime, s);
+            } else if (fexDat && reference.hnreCount() == 1) {
+                fillIterationComputeShader(renderer->computeIterateFex, startTime, s);
+            } else if (fexDat && special) {
+                fillIterationComputeShader(renderer->computeHNREIterateFex, startTime, s);
             } else if (fexDat) {
-                fillIterationComputeShader<fex, float>(startTime, s);
+                fillIterationComputeShader(renderer->computeHNREGeneralIterateFex, startTime, s);
             } else {
                 vkh::logger::log_err(
                         "Invalid perturbation state! please turn off reuse reference and press 'recompute'");
             }
         } else {
             renderer->rg0->iterationPalette->setPerturbationMainIterator(PerturbationMainIterator::CPU);
-            renderer->computeIterateFex->clearMeta(*computeShaderManager->commandPool);
-            renderer->computeIterateFloat->clearMeta(*computeShaderManager->commandPool);
+            clearOtherComputeShaders(nullptr);
+            computeShaderManager->resetRawIterationBuffer(0);
             if (doubleDat) {
                 fillIterationMultithreaded(*doubleDat->perturbator, startTime, s);
             } else if (dexDat) {
@@ -1154,10 +1187,12 @@ namespace merutilm::rff2 {
             return false;
         }
 
-        const auto [min, max] = std::ranges::minmax(renderer->pixelIterationBuffer->logBuf().getData());
+        const IterationRange range = renderer->pixelIterationBuffer->getIterationRange();
         setTooltipMessage(Constants::Status::ITERATION_STATUS,
-                          std::format("Min : {}\nMax : {}", Utilities::numToString(rff_math::exp10(min)),
-                                      Utilities::numToString(rff_math::exp10(max))));
+                          range.isEmpty() ? "Min : -\nMax : -"
+                                          : std::format("Min : {}\nMax : {}",
+                                                        Utilities::numToString(rff_math::exp10(range.logMin)),
+                                                        Utilities::numToString(rff_math::exp10(range.logMax))));
 
         setStatusMessage(Constants::Status::RENDER_STATUS, "Done");
         return true;

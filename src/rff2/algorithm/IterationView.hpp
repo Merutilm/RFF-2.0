@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 12/17/26.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -14,6 +15,5 @@ namespace merutilm::rff2 {
         double *paletteMod;
         double *stripe1Mod;
         double *stripe2Mod;
-        double *slopeMod;
     };
 }

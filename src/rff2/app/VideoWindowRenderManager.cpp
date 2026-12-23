@@ -1,14 +1,11 @@
 //
 // Created by Merutilm on 2025-09-06.
-// Modified by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #include "VideoWindowRenderManager.hpp"
 
 #include "../vulkan/RenderGraphPresentPrepareImgui.hpp"
-#include "opencv2/imgproc.hpp"
-#include "vulkan-helper/engine/executor/ScopedCommandBufferExecutor.hpp"
-#include "vulkan-helper/util/BufferImageContextUtils.hpp"
 
 namespace merutilm::rff2 {
     VideoWindowRenderManager::VideoWindowRenderManager(vkh::Engine &engine, vkh::WindowContext &wc, const VkExtent2D &videoExtent,
@@ -20,44 +17,40 @@ namespace merutilm::rff2 {
     VideoWindowRenderManager::~VideoWindowRenderManager() { VideoWindowRenderManager::cleanup(); }
 
 
-    void VideoWindowRenderManager::applyCurrentDynamicMap(const RFFDynamicMapBinary &normal, const RFFDynamicMapBinary &zoomed,
-                                                  const double currentFrame) const {
+    void VideoWindowRenderManager::applyKeyframe(std::shared_ptr<VideoKeyframe> newKeyframe) {
         wc.core.getLogicalDevice().waitDeviceIdle();
-        auto &normalI = normal.logIterations;
-        if (currentFrame < 1) {
-            const std::vector<double> zoomedDefault(normalI.size());
-            renderer->computeCombine2Map->setAllLogIterations(normalI, zoomedDefault);
-        } else {
-            auto &zoomedI = zoomed.logIterations;
-            renderer->computeCombine2Map->setAllLogIterations(normalI, zoomedI);
-        }
-
-        if (!targetSettings.fractal.perturbation.modularIteration) {
+        keyframe = std::move(newKeyframe);
+        setMap(&keyframe->normal(), &keyframe->zoomed());
+        const std::vector<double> &normalI = keyframe->normal().logIterations;
+        renderer->computeCombine2Map->setAllLogIterations(normalI, keyframe->hasZoomed()
+                                                                           ? keyframe->zoomed().logIterations
+                                                                           : std::vector<double>(normalI.size()));
+        if (keyframe->normalModular.empty()) {
             renderer->descriptorStorage->iteration->setModularLengths({});
-            return;
+        } else {
+            const auto key = ModularIterationKey::from(targetSettings.shader);
+            renderer->computeCombine2Map->setAllModularIterations(keyframe->normalModular, keyframe->zoomedModular, key);
+            renderer->descriptorStorage->iteration->setModularLengths(key.lengths);
+            keyframe->releaseModular();
         }
-
-        renderer->computeCombine2Map->setAllModularIterations(generateModular(normal, normalI.size()),
-                                                              generateModular(zoomed, normalI.size()));
-        renderer->descriptorStorage->iteration->setModularLengths(
-                ModularIterationKey::from(targetSettings.shader).lengths);
+        setMaxIterationDynamic(keyframe->getLogMaxIteration());
     }
 
-    std::vector<double> VideoWindowRenderManager::generateModular(const RFFDynamicMapBinary &map,
-                                                                  const size_t len) const {
-        std::vector<double> result(len * MODULAR_CHANNELS);
-        if (map.logIterations.size() != len)
-            return result; // no zoomed map
-
-        std::array<std::span<double>, MODULAR_CHANNELS> out;
+    void VideoWindowRenderManager::applyAutoInterval(const double currentFrame, const double currentSec) const {
+        // only the normal map is used if the frame is smaller than 1. The zoomed map is dominant at the integer frame.
+        const double ratio = currentFrame < 1 ? 0 : 1 - (currentFrame - std::floor(currentFrame));
+        const auto sources = AutoIntervalSource::from(targetSettings.shader);
+        const auto key = ModularIterationKey::from(targetSettings.shader);
+        AutoIntervals intervals;
         for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
-            out[i] = std::span(result).subspan(i * len, len);
+            intervals[i] = AutoInterval::interpolate(sources[i].iterationColoring, keyframe->normalIntervals[i],
+                                                     keyframe->zoomedIntervals[i], ratio, key.lengths[i]);
         }
-        ModularIteration(ModularIterationKey::from(targetSettings.shader), map.periodMat)
-                .computeAll(out, map.width, map.height, map.logIterations, map.iterations,
-                            map.hasRawIterations() ? map.periodMat.levels() : 0, map.decIterations,
-                            map.logMaxIteration);
-        return result;
+        renderer->descriptorStorage->iteration->setAutoIntervals(intervals, sources, currentSec);
+        renderer->descriptorStorage->iteration->setPaletteDistribution(
+                IterationDistribution::blend(keyframe->normalDistribution.ranks,
+                                             keyframe->zoomedDistribution.ranks.shifted(keyframe->zoomedOffset), ratio),
+                keyframe->normalDistribution.modular, targetSettings.shader.palette);
     }
 
     void VideoWindowRenderManager::setMaxIterationDynamic(const double logMaxIteration) const {
@@ -89,7 +82,7 @@ namespace merutilm::rff2 {
 
     void VideoWindowRenderManager::setStatic(const bool isStatic) const { renderer->isStaticImages = isStatic; }
 
-    void VideoWindowRenderManager::setMap(RFFMapBinary *normal, RFFMapBinary *zoomed) {
+    void VideoWindowRenderManager::setMap(const RFFMapBinary *normal, const RFFMapBinary *zoomed) {
         this->normal = normal;
         this->zoomed = zoomed;
     }
@@ -201,31 +194,12 @@ namespace merutilm::rff2 {
     }
 
 
-    VideoBufferCache VideoWindowRenderManager::createImage() const {
-        const uint32_t frameIndex = renderer->getFrameIndex();
-        wc.getSyncObject().getFence(frameIndex).waitAndReset();
-        const vkh::BufferContext &srcBuffer = renderer->computeImageRGBA2BGR->getBufferContext(frameIndex);
-        vkh::BufferContext dstBuffer =
-                vkh::BufferContext::createContext(wc.core, {
-                                                                   .size = srcBuffer.bufferSize,
-                                                                   .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                                                   .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                                                                 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                                                           });
+    void VideoWindowRenderManager::waitFrame() const {
+        wc.getSyncObject().getFence(renderer->getFrameIndex()).wait();
+    }
 
-        vkh::BufferContext::mapMemory(wc.core, dstBuffer);
-        {
-            vkh::ScopedCommandBufferExecutor executor(wc, wc.getCommandBufferGroup().getCommandBuffer(frameIndex),
-                                                      wc.getSyncObject().getFence(frameIndex),
-                                                      VK_NULL_HANDLE, VK_NULL_HANDLE);
-            vkh::BufferImageContextUtils::cmdCopyBuffer(wc.getCommandBufferGroup().getCommandBuffer(frameIndex),
-                                                        srcBuffer, dstBuffer);
-        }
-        wc.getSyncObject().getFence(frameIndex).wait();
-
-        return VideoBufferCache(wc.core, std::move(dstBuffer), static_cast<int>(videoExtent.width),
-                                static_cast<int>(videoExtent.height),
-                                calculateLogZoom(targetSettings.video.data.defaultZoomIncrement, renderer->currentFrame));
+    void VideoWindowRenderManager::setTextMask(const cv::Mat &mask) const {
+        renderer->computeImageRGBA2BGRA->setTextMask(mask);
     }
 
     void VideoWindowRenderManager::init() {

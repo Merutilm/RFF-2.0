@@ -12,6 +12,7 @@ add_executable(
         ${CMAKE_SOURCE_DIR}/extern/imgui/misc/cpp/imgui_stdlib.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/app/Main.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/io/RFFDynamicMapBinary.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/io/BytePlaneCodec.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/parallel/ParallelRenderState.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/algorithm/MPAInfo.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/app/FnFile.cpp
@@ -50,9 +51,12 @@ add_executable(
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPCPresent.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/app/VideoWindow.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/app/VideoWindowRenderManager.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/app/VideoKeyframe.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/app/VideoEncoder.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/app/OpenCvVideoEncoder.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/CPCCombine2Map.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPCStaticImage2Map.cpp
-        ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/CPCImageRGBA2BGR.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/CPCImageRGBA2BGRA.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/app/FnPreset.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPC3DFractal.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPCSmoothZoom.cpp

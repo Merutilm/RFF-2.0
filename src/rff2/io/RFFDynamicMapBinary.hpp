@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-05-08.
-// Modified by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
@@ -40,7 +40,14 @@ namespace merutilm::rff2 {
 
         void exportAsKeyframe(const std::filesystem::path &dir) const;
 
+        /** Everything is lossless, but it is compressed. (see BytePlaneCodec, PixelDictionary) */
         void write(std::ofstream &out) const;
+
+    private:
+        /** Reads the rest of the file after logMaxIteration, version >= 13. */
+        [[nodiscard]] static RFFDynamicMapBinary readCompressed(std::ifstream &in, double logZoom, dex period,
+                                                                double logMaxIteration, uint32_t width,
+                                                                uint32_t height);
     };
 
 }

@@ -1,10 +1,11 @@
 //
 // Created by Merutilm on 2025-07-19.
-// Modified by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
 #include <memory>
+#include "../../algorithm/IterationDistribution.hpp"
 #include "../../algorithm/ModularIteration.hpp"
 #include "vulkan-helper/engine/manage/DescriptorManager.hpp"
 #include "vulkan-helper/engine/wrapped/DescriptorTemplate.hpp"
@@ -70,6 +71,21 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_UBO_ITERATION_LOG_MAX = 1;
         static constexpr uint32_t TARGET_UBO_ITERATION_MODULAR_LENGTHS = 2; // ~ 2 + MODULAR_CHANNELS
 
+        // each channel has all elements below. It is the array of the structure in the shader.
+        static constexpr uint32_t TARGET_UBO_ITERATION_AUTO_INTERVALS =
+                TARGET_UBO_ITERATION_MODULAR_LENGTHS + MODULAR_CHANNELS; // + channel * AUTO_ELEMENTS + AUTO_*
+        static constexpr uint32_t AUTO_LENGTH = 0;
+        static constexpr uint32_t AUTO_LOG_START = 1;
+        static constexpr uint32_t AUTO_MODULAR_START = 2;
+        static constexpr uint32_t AUTO_PHASE = 3;
+        static constexpr uint32_t AUTO_ELEMENTS = 4;
+
+        static constexpr uint32_t TARGET_UBO_ITERATION_RANK_POINTS =
+                TARGET_UBO_ITERATION_AUTO_INTERVALS + MODULAR_CHANNELS * AUTO_ELEMENTS;
+        static constexpr uint32_t TARGET_UBO_ITERATION_RANK_MODULAR = TARGET_UBO_ITERATION_RANK_POINTS + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_RANK_CYCLES = TARGET_UBO_ITERATION_RANK_MODULAR + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_RANKS = TARGET_UBO_ITERATION_RANK_CYCLES + 1;
+
         static constexpr uint32_t TARGET_SSBO_LOG_ITERATION_BUFFER = 0;
 
         void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
@@ -82,6 +98,16 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             for (uint32_t i = 0; i < MODULAR_CHANNELS; ++i) {
                 infoManager.reserve<double>(TARGET_UBO_ITERATION_MODULAR_LENGTHS + i);
             }
+            // 48 bytes are already used, so the array of the structure is aligned
+            for (uint32_t i = 0; i < MODULAR_CHANNELS * AUTO_ELEMENTS; ++i) {
+                infoManager.reserve<double>(TARGET_UBO_ITERATION_AUTO_INTERVALS + i);
+            }
+            infoManager.reserve<uint32_t>(TARGET_UBO_ITERATION_RANK_POINTS);
+            infoManager.reserve<uint32_t>(TARGET_UBO_ITERATION_RANK_MODULAR);
+            infoManager.reserve<double>(TARGET_UBO_ITERATION_RANK_CYCLES);
+            // x : iteration, y : rank
+            infoManager.reserveArray<glm::dvec2>(TARGET_UBO_ITERATION_RANKS, IterationDistribution::MAX_TABLE_SIZE,
+                                                 16);
 
             auto bufferManager = vkh::HostDataObjectManager();
             bufferManager.reserveArray<double>(TARGET_SSBO_LOG_ITERATION_BUFFER, 1);

@@ -1,7 +1,11 @@
 //
 // Created by Merutilm on 2025-09-06.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 #include "VideoWindow.hpp"
+
+#include "VideoEncoder.hpp"
+#include "VideoKeyframeLoader.hpp"
 
 #include "../io/RFFDynamicMapBinary.hpp"
 #include "../io/RFFStaticMapBinary.hpp"
@@ -65,15 +69,19 @@ namespace merutilm::rff2 {
         GLFWwindow *handle = manager.getWindowContext().getWindow()->getWindow();
 
         const auto &[defaultZoomIncrement, isStatic] = settingsClone.video.data;
-        const auto &[overZoom, showText, mps] = settingsClone.video.animation;
-        const auto &[fps, bitrate] = settingsClone.video.exportation;
+        const auto &[overZoom, showText, mps, _] = settingsClone.video.animation;
+        const auto &[fps, quality] = settingsClone.video.exportation;
 
 
-        cv::VideoWriter writer;
-        writer.open(save.string(), cv::CAP_FFMPEG, cv::VideoWriter::fourcc('a', 'v', 'c', '1'), fps,
-                    cv::Size(static_cast<int>(imgWidth), static_cast<int>(imgHeight)));
+        const std::unique_ptr<VideoEncoder> encoder =
+                VideoEncoder::create({.wc = manager.getWindowContext(),
+                                      .frame = manager.getFrameBuffer(),
+                                      .extent = {imgWidth, imgHeight},
+                                      .fps = fps,
+                                      .quality = quality,
+                                      .path = save});
 
-        if (!writer.isOpened()) {
+        if (encoder == nullptr) {
             vkh::logger::log_err("Cannot open file!!");
             return;
         }
@@ -91,13 +99,13 @@ namespace merutilm::rff2 {
         const double minNumber = -overZoom;
         double currentFrame = maxNumber;
         double currentSec = 0;
-        uint32_t pf1 = UINT32_MAX;
+        uint32_t currentID = UINT32_MAX;
         const double startSec = std::chrono::duration_cast<std::chrono::duration<double>>(
                                        std::chrono::high_resolution_clock::now().time_since_epoch())
                                        .count();
 
-        RFFDynamicMapBinary zoomedDynamic = RFFDynamicMapBinary::DEFAULT;
-        RFFDynamicMapBinary normalDynamic = RFFDynamicMapBinary::DEFAULT;
+        VideoKeyframeLoader keyframeLoader(open, settingsClone);
+        const auto getKeyframeID = [](const double frame) { return frame < 1 ? 0 : static_cast<uint32_t>(frame); };
         RFFStaticMapBinary zoomedStatic = RFFStaticMapBinary::DEFAULT;
         RFFStaticMapBinary normalStatic = RFFStaticMapBinary::DEFAULT;
         cv::Mat zoomedStaticImage = cv::Mat::zeros(static_cast<int>(imgHeight), static_cast<int>(imgWidth), CV_16UC4);
@@ -105,65 +113,47 @@ namespace merutilm::rff2 {
 
         manager.setStatic(isStatic);
 
-        while (currentFrame > minNumber && !glfwWindowShouldClose(handle)) {
+        bool encoded = true;
+        while (encoded && currentFrame > minNumber && !glfwWindowShouldClose(handle)) {
 
             currentFrame -= frameInterval;
             currentSec += 1.0f / fps;
-            bool requiredRefresh = false;
-
-
-            if (currentFrame < 1) {
-                if (0 != pf1) {
-                    if (isStatic) {
-                        zoomedStatic = RFFStaticMapBinary::DEFAULT;
-                        normalStatic = RFFStaticMapBinary::readByID(open, 1);
-                        zoomedStaticImage = cv::Mat::zeros(static_cast<int>(imgHeight), static_cast<int>(imgWidth), CV_16UC4);
-                        normalStaticImage = RFFStaticMapBinary::loadImageByID(open, 1);
-                    } else {
-                        zoomedDynamic = RFFDynamicMapBinary::DEFAULT;
-                        normalDynamic = RFFDynamicMapBinary::readByID(open, 1);
-                    }
-                    pf1 = 0;
-                    requiredRefresh = true;
-                }
-            } else {
-                if (const auto f1 = static_cast<uint32_t>(currentFrame); f1 != pf1) {
-                    const uint32_t f2 = f1 + 1;
-                    if (isStatic) {
-                        zoomedStatic = RFFStaticMapBinary::readByID(open, f1);
-                        normalStatic = RFFStaticMapBinary::readByID(open, f2);
-                        zoomedStaticImage = RFFStaticMapBinary::loadImageByID(open, f1);
-                        normalStaticImage = RFFStaticMapBinary::loadImageByID(open, f2);
-                    } else {
-                        zoomedDynamic = RFFDynamicMapBinary::readByID(open, f1);
-                        normalDynamic = RFFDynamicMapBinary::readByID(open, f2);
-                    }
-                    pf1 = f1;
-                    requiredRefresh = true;
-                }
-            }
-
             manager.setCurrentFrame(currentFrame);
-            if (requiredRefresh) {
+            if (const uint32_t id = getKeyframeID(currentFrame); id != currentID) {
+                currentID = id;
                 if (isStatic) {
+                    zoomedStatic = id == 0 ? RFFStaticMapBinary::DEFAULT : RFFStaticMapBinary::readByID(open, id);
+                    normalStatic = RFFStaticMapBinary::readByID(open, id + 1);
+                    zoomedStaticImage = id == 0 ? cv::Mat(cv::Mat::zeros(static_cast<int>(imgHeight),
+                                                                         static_cast<int>(imgWidth), CV_16UC4))
+                                                : RFFStaticMapBinary::loadImageByID(open, id);
+                    normalStaticImage = RFFStaticMapBinary::loadImageByID(open, id + 1);
                     manager.setMap(&normalStatic, &zoomedStatic);
                     manager.applyCurrentStaticImage(normalStaticImage, zoomedStaticImage);
                 } else {
-                    manager.setMap(&normalDynamic, &zoomedDynamic);
-                    manager.applyCurrentDynamicMap(normalDynamic, zoomedDynamic, currentFrame);
-                    manager.setMaxIterationDynamic(currentFrame < 1 ? normalDynamic.logMaxIteration : std::min(normalDynamic.logMaxIteration, zoomedDynamic.logMaxIteration));
+                    manager.applyKeyframe(keyframeLoader.get(id));
+                    // reading the map is slow, so the next one is prepared while this keyframe is rendered
+                    if (id > 0)
+                        keyframeLoader.prepare(getKeyframeID(currentFrame - std::max(1.0f, frameInterval)));
                 }
             }
 
-            std::condition_variable cv;
-            while (!manager.getWindowContext().getWindow()->canRenderNow()) {
-                // noop, TODO - busy waiting anti pattern, use wait and notify via conditional variable
-                _mm_pause();
+            // the minimized window has no image to render, so waits until it is restored
+            while (!manager.getWindowContext().getWindow()->canRenderNow() && !glfwWindowShouldClose(handle)) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
+            if (glfwWindowShouldClose(handle))
+                continue;
+
+            if (!isStatic)
+                manager.applyAutoInterval(currentFrame, currentSec);
             manager.setTime(currentSec);
+            if (showText)
+                manager.setTextMask(generateTextMask(manager.calculateLogZoom(defaultZoomIncrement, currentFrame),
+                                                     static_cast<int>(imgWidth)));
             manager.renderOnce();
-            VideoBufferCache buffer = manager.createImage();
-            writer << generateFrame(buffer, static_cast<int>(imgWidth), showText);
+            manager.waitFrame();
+            encoded = encoder->write();
 
             const double progressRatio =
                     (static_cast<double>(maxNumber) - currentFrame) / (static_cast<double>(maxNumber) + overZoom);
@@ -179,34 +169,43 @@ namespace merutilm::rff2 {
                                               Utilities::formatTime(remainedSec));
         }
 
-        writer.release();
-
+        encoded = encoder->finish() && encoded;
         app.engine->getCore().getLogicalDevice().waitDeviceIdle();
-        vkh::logger::log("Render Finished!");
+        if (encoded)
+            vkh::logger::log("Render Finished!");
+        else
+            vkh::logger::log_err("Failed to encode the video!!");
 
         std::scoped_lock lock(mutex);
         ratio = 0;
     }
 
 
-    cv::Mat VideoWindow::generateFrame(const VideoBufferCache &buffer, const int imgWidth, const bool showText) {
+    cv::Mat VideoWindow::generateTextMask(const double logZoom, const int imgWidth) {
+        const int xg = std::max(1, imgWidth / 72);
+        const int yg = std::max(1, imgWidth / 192);
+        const int loc = std::max(1, imgWidth / 40);
+        const float size = std::max(1.0f, static_cast<float>(imgWidth) / 800);
+        const int off = std::max(1, loc / 15);
+        const int tkn = std::max(1, off / 2);
 
-        auto &img = buffer.image;
-        if (showText) {
-            const int xg = std::max(1, imgWidth / 72);
-            const int yg = std::max(1, imgWidth / 192);
-            const int loc = std::max(1, imgWidth / 40);
-            const float size = std::max(1.0f, static_cast<float>(imgWidth) / 800);
-            const int off = std::max(1, loc / 15);
-            const int tkn = std::max(1, off / 2);
+        const std::string zoomStr = std::format("Zoom : {}", Utilities::logToString(logZoom));
+        int baseline = 0;
+        const cv::Size textSize = cv::getTextSize(zoomStr, cv::FONT_HERSHEY_PLAIN, size, tkn, &baseline);
+        const int margin = off + tkn;
+        const cv::Size maskSize(xg + textSize.width + margin, loc + yg + baseline + margin);
 
-            const std::string zoomStr = std::format("Zoom : {}", Utilities::logToString(buffer.logZoom));
-            cv::putText(img, zoomStr, cv::Point(xg + off, loc + yg + off), cv::FONT_HERSHEY_PLAIN, size,
-                        cv::Scalar(0, 0, 0));
-            cv::putText(img, zoomStr, cv::Point(xg, loc + yg), cv::FONT_HERSHEY_PLAIN, size, cv::Scalar(255, 255, 255),
-                        tkn, cv::LINE_AA);
-        }
-        return img;
+        cv::Mat shadow = cv::Mat::zeros(maskSize, CV_8UC1);
+        cv::Mat text = cv::Mat::zeros(maskSize, CV_8UC1);
+        cv::putText(shadow, zoomStr, cv::Point(xg + off, loc + yg + off), cv::FONT_HERSHEY_PLAIN, size,
+                    cv::Scalar(255));
+        cv::putText(text, zoomStr, cv::Point(xg, loc + yg), cv::FONT_HERSHEY_PLAIN, size, cv::Scalar(255), tkn,
+                    cv::LINE_AA);
+
+        const cv::Mat empty = cv::Mat::zeros(maskSize, CV_8UC1);
+        cv::Mat result;
+        cv::merge(std::vector{shadow, text, empty, empty}, result);
+        return result;
     }
 
 

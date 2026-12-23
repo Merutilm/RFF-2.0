@@ -18,11 +18,23 @@ namespace merutilm::rff2::Constants::Fractal {
     constexpr int64_t EXP10_ADDITION = 15;
     constexpr float BAILOUT_THRESHOLD_ITERATION_SMOOTHING_METHOD = 64;
     constexpr size_t MAX_PALETTE_LEN = 1000000;
-    constexpr double SLOPE_MODULAR_LEN = 1048576; // must be greater than the actual iteration difference of adjacent pixels
+    constexpr double DEFAULT_MIN_LOG_INTERVAL = 0;
+    // the product of the modular length and the 64-bit iteration must be representable
+    constexpr double MAX_LOG_INTERVAL = 280;
+    constexpr double MIN_AUTO_INTERVAL_CYCLES = 0.01;
+    constexpr double MAX_AUTO_INTERVAL_CYCLES = 1000000;
+    // greater than 1, because the iteration can be less than the first color while interpolating two maps
+    constexpr double AUTO_INTERVAL_MODULAR_MULTIPLIER = 4;
+    constexpr float DEFAULT_PALETTE_TRIM_RATIO = 0.1f;
+    constexpr float MAX_PALETTE_TRIM_RATIO = 0.49f;
+    constexpr uint32_t MAX_PALETTE_SMOOTHING = 64;
     constexpr double HNRE_MIN_PERIOD_MULTIPLIER = 1000;
     // the rolled back point is searched again if it is farther than this from the escaped point
     constexpr uint32_t HNRE_MAX_ROLLBACK_ITERATION = 16;
     constexpr uint32_t HNRE_MAX_LOCATE_ATTEMPTS = 3;
     constexpr uint8_t HNRE_INTERFERENCE_TOLERANCE_POWER = 2;
     constexpr double HNRE_MAX_W4_LOG_RADIUS = -4;
+    // |z| of the higher levels can be larger than the root of the maximum double, so |z|^2 is limited to avoid overflow
+    constexpr double HNRE_MAX_DISTANCE = 1e150;
+    constexpr double HNRE_MAX_LEVEL_RADIUS2 = 1e290; // must be smaller than HNRE_MAX_DISTANCE^2
 } // namespace merutilm::rff2::Constants::Fractal

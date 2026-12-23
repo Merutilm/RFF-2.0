@@ -1,8 +1,11 @@
 //
 // Created by Merutilm on 2025-05-09.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
+#include <functional>
+#include <mutex>
 #include <vector>
 #include "ParallelRenderState.h"
 #include "SIMDChunk.hpp"
@@ -17,10 +20,16 @@ namespace merutilm::rff2 {
         uint16_t yRes;
         uint32_t blockSize;
         Func func;
+        std::function<void(uint32_t)> onColumnsFinished;
 
     public:
+        /**
+         * @param onColumnsFinished called with the number of columns which are completely finished from the left, whenever
+         * it is increased. It can be called by multiple threads at the same time. Not called after the interruption.
+         */
         ParallelDispatcher(ParallelRenderState &state, uint16_t xRes, uint16_t yRes,
-                                uint32_t threads, uint32_t blockSize, Func &&func);
+                                uint32_t threads, uint32_t blockSize, Func &&func,
+                                std::function<void(uint32_t)> &&onColumnsFinished = {});
 
         void dispatch() const;
 
@@ -36,8 +45,10 @@ namespace merutilm::rff2 {
                                                         const uint16_t xRes, const uint16_t yRes,
                                                         const uint32_t threads,
                                                         const uint32_t blockSize,
-                                                        Func &&func) :
-        state(state), threads(threads), xRes(xRes), yRes(yRes), blockSize(blockSize), func(std::move(func)) {}
+                                                        Func &&func,
+                                                        std::function<void(uint32_t)> &&onColumnsFinished) :
+        state(state), threads(threads), xRes(xRes), yRes(yRes), blockSize(blockSize), func(std::move(func)),
+        onColumnsFinished(std::move(onColumnsFinished)) {}
 
     template<typename Func> requires std::is_invocable_r_v<void, Func, SIMDChunk &>
     void ParallelDispatcher<Func>::dispatch() const {
@@ -58,13 +69,33 @@ namespace merutilm::rff2 {
         }
         // std::ranges::shuffle(chunkStartPoints, rff_random::gen);
 
+        std::mutex finishMutex;
+        std::vector<uint32_t> remainedBlocks((xRes + blockSize - 1) / blockSize, (yRes + blockSize - 1) / blockSize);
+        size_t finishedBlockColumns = 0;
+
+        const auto finishBlock = [&](const uint32_t blockColumn) {
+            uint32_t columns;
+            {
+                std::scoped_lock lock(finishMutex);
+                --remainedBlocks[blockColumn];
+                const size_t previous = finishedBlockColumns;
+                while (finishedBlockColumns < remainedBlocks.size() && remainedBlocks[finishedBlockColumns] == 0)
+                    ++finishedBlockColumns;
+                if (finishedBlockColumns == previous)
+                    return;
+                columns = std::min(static_cast<uint32_t>(finishedBlockColumns) * blockSize, static_cast<uint32_t>(xRes));
+            }
+            onColumnsFinished(columns);
+        };
 
         for (uint32_t i = 0; i < threads; ++i) {
-            threadPool.emplace_back([this, i, &counter, &chunkStartPoints] {
+            threadPool.emplace_back([this, i, &counter, &chunkStartPoints, &finishBlock] {
                 for (uint32_t c = counter++; c < chunkStartPoints.size(); c = counter++) {
                     if (state.interruptRequested()) return;
                     const glm::uvec2 startPoint = chunkStartPoints[c];
                     process(startPoint, i);
+                    if (onColumnsFinished && !state.interruptRequested())
+                        finishBlock(startPoint.x / blockSize);
                 }
             });
         }

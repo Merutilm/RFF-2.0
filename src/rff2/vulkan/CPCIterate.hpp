@@ -1,22 +1,30 @@
 //
 // Created by Merutilm on 8/24/26.
+// Modified by Claude Opus 5.6 on 2026-12-23.
 //
 
 #pragma once
 
+#include "../algorithm/MB2Perturbator.h"
 #include "../data/CachedPodVector.hpp"
 #include "../data/ComputeShaderBatchStagingData.hpp"
 #include "../settings/FractalSettings.h"
 #include "../settings/RenderSettings.h"
 #include "desc/SharedDescriptorTemplate.hpp"
 #include "vulkan-helper/engine/configurator/ComputePipelineConfigurator.hpp"
+#include "vulkan-helper/engine/executor/ScopedNewCommandBufferExecutor.hpp"
+#include "vulkan-helper/util/BufferImageContextUtils.hpp"
 
 namespace merutilm::rff2 {
 
-    template<Number Num>
+    /** @tparam Mode the shader and the state of a pixel depend on this. */
+    template<Number Num, ComputeShaderHNREMode Mode = ComputeShaderHNREMode::NONE>
     struct CPCIterate final : public vkh::ComputePipelineConfigurator {
 
+        static constexpr bool HNRE = Mode != ComputeShaderHNREMode::NONE;
         static constexpr uint32_t SET_ITERATION = 0;
+
+        using BatchStagingData = ComputeShaderBatchStagingData<Num, Mode>;
 
         static constexpr uint32_t SET_RENDER_META = 1;
         static constexpr uint32_t BINDING_RM_SSBO = 0;
@@ -45,6 +53,17 @@ namespace merutilm::rff2 {
         static constexpr uint32_t BINDING_RM_BATCH_SSBO = 5;
         static constexpr uint32_t TARGET_RM_BATCH_STAGING_DATA = 0;
 
+        static constexpr uint32_t BINDING_RM_HNRE_SSBO = 6;
+        static constexpr uint32_t TARGET_RM_HNRE_MAX_ITERATION = 0;
+        static constexpr uint32_t TARGET_RM_HNRE_RADIUS_THRESHOLD = 1;
+        static constexpr uint32_t TARGET_RM_HNRE_LEVEL_COUNT = 2;
+        static constexpr uint32_t TARGET_RM_HNRE_LEVELS = 3;
+
+        static constexpr uint32_t BINDING_RM_HNRE_SEGMENT_SSBO = 7;
+        static constexpr uint32_t TARGET_RM_HNRE_SEGMENTS = 0;
+
+        static constexpr uint32_t BINDING_RM_HNRE_RAW_ITERATION_SSBO = 8;
+
 
         static constexpr uint32_t SET_BATCH_RESULT = 2;
 
@@ -53,8 +72,7 @@ namespace merutilm::rff2 {
 
 
         explicit CPCIterate(vkh::Engine &engine, vkh::WindowContext &wc) :
-            ComputePipelineConfigurator(engine, wc,
-                                        std::is_same_v<Num, fex> ? "vk_iterate_fex.comp" : "vk_iterate.comp") {}
+            ComputePipelineConfigurator(engine, wc, getShaderName()) {}
 
         void updateQueue(vkh::DescriptorUpdateQueue &queue, uint32_t frameIndex) override;
 
@@ -63,14 +81,20 @@ namespace merutilm::rff2 {
         void renderContextRefreshed() override;
 
         vkh::PipelineSpecialization createSpecializationInfo() override;
+
+        /** Releases the memory of the reference and the pixels. It must be called if the other pipeline is used. */
         void clearMeta(vkh::CommandPool &commandPool) const;
 
         void resizeWriteBuffer(vkh::CommandPool &commandPool, uint32_t width, uint32_t height) const;
 
-        void setMeta(const FractalSettings &frt, const RenderSettings &render,
-                     const std::vector<complex<Num>> &reference, uint64_t longestPeriod, complex<Num> offset,
-                     double logMaxIteration, const CachedPodVector &mpTableData, const CachedPodVector &mapperData,
-                     vkh::CommandPool &commandPool) const;
+        void setMeta(const FractalSettings &frt, const RenderSettings &render, const ReferenceData<Num> &reference,
+                     complex<Num> offset, double logMaxIteration, CachedPodVector &mpTableData,
+                     CachedPodVector &mapperData, vkh::CommandPool &commandPool) const;
+
+        void setHNREMeta(const FractalSettings &frt, const RenderSettings &render,
+                         const MB2Perturbator<Num> &perturbator, const vkh::BufferContext &rawIterationBuffer,
+                         vkh::CommandPool &commandPool) const
+            requires HNRE;
 
         void clearWriteBuffer(vkh::CommandPool &commandPool) const;
 
@@ -78,34 +102,47 @@ namespace merutilm::rff2 {
 
         void setMPAIgnore(bool ignore);
 
+        [[nodiscard]] static const char *getShaderName() {
+            constexpr bool FEX = std::is_same_v<Num, fex>;
+            switch (Mode) {
+                using enum ComputeShaderHNREMode;
+                case SPECIAL:
+                    return FEX ? "vk_iterate_hnre_fex.comp" : "vk_iterate_hnre.comp";
+                case GENERAL:
+                    return FEX ? "vk_iterate_hnre_general_fex.comp" : "vk_iterate_hnre_general.comp";
+                default:
+                    return FEX ? "vk_iterate_fex.comp" : "vk_iterate.comp";
+            }
+        }
+
     protected:
         void configurePushConstant(vkh::PipelineLayoutManager &pipelineLayoutManager) override;
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
     };
 
-    template<Number Num>
-    void CPCIterate<Num>::updateQueue(vkh::DescriptorUpdateQueue &queue, uint32_t frameIndex) {}
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void CPCIterate<Num, Mode>::updateQueue(vkh::DescriptorUpdateQueue &queue, uint32_t frameIndex) {}
 
-    template<Number Num>
-    void CPCIterate<Num>::pipelineInitialized() {
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void CPCIterate<Num, Mode>::pipelineInitialized() {
         auto &desc = getDescriptor(SET_RENDER_META);
         writeDescriptorMF([&desc](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
             desc.queue(queue, frameIndex, {}, {BINDING_RM_BATCH_INFO_UBO, BINDING_RM_TABLE_INFO_UBO});
         });
     }
 
-    template<Number Num>
-    void CPCIterate<Num>::renderContextRefreshed() {
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void CPCIterate<Num, Mode>::renderContextRefreshed() {
         // noop
     }
-    template<Number Num>
-    vkh::PipelineSpecialization CPCIterate<Num>::createSpecializationInfo() {
+    template<Number Num, ComputeShaderHNREMode Mode>
+    vkh::PipelineSpecialization CPCIterate<Num, Mode>::createSpecializationInfo() {
         vkh::PipelineSpecialization specialization(2);
         specialization.appendEntry(SPECIALIZATION_MPA_MODE, std::vector{0, 1});
         return specialization;
     }
-    template<Number Num>
-    void CPCIterate<Num>::clearMeta(vkh::CommandPool &commandPool) const {
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void CPCIterate<Num, Mode>::clearMeta(vkh::CommandPool &commandPool) const {
         using namespace SharedDescriptorTemplate;
         auto &desc = getDescriptor(SET_RENDER_META);
         auto &rmSSBO = desc.template get<vkh::ShaderStorage>(0, BINDING_RM_SSBO);
@@ -113,20 +150,20 @@ namespace merutilm::rff2 {
         rmSSBOHost.template resizeArray<complex<Num>>(TARGET_RM_ORBIT, 0);
         rmSSBO.reloadBuffer();
         rmSSBO.update();
-        rmSSBO.localize(commandPool);
+        vkh::BufferImageContextUtils::localize(commandPool, rmSSBO.getBufferContext());
 
         writeDescriptorMF([&desc](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
             desc.queue(queue, frameIndex, {}, {BINDING_RM_SSBO});
         });
+        resizeWriteBuffer(commandPool, 1, 1);
     }
 
 
-    template<Number Num>
-    void CPCIterate<Num>::setMeta(const FractalSettings &frt, const RenderSettings &render,
-                                  const std::vector<complex<Num>> &reference, const uint64_t longestPeriod, const complex<Num> offset,
-                                  const double logMaxIteration, const CachedPodVector &mpTableData,
-                                  const CachedPodVector &mapperData,
-                                  vkh::CommandPool &commandPool) const {
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void CPCIterate<Num, Mode>::setMeta(const FractalSettings &frt, const RenderSettings &render,
+                                        const ReferenceData<Num> &reference, const complex<Num> offset,
+                                        const double logMaxIteration, CachedPodVector &mpTableData,
+                                        CachedPodVector &mapperData, vkh::CommandPool &commandPool) const {
 
         using namespace SharedDescriptorTemplate;
         auto &desc = getDescriptor(SET_RENDER_META);
@@ -139,22 +176,37 @@ namespace merutilm::rff2 {
         auto &rmTableUBOHost = rmTableUBO.getHostObject();
 
         rmSSBOHost.template set<double>(TARGET_RM_LOG_MAX_ITERATION, logMaxIteration);
-        rmSSBOHost.template set<uint64_t>(TARGET_RM_MAX_REF_ITERATION, longestPeriod);
+        rmSSBOHost.template set<uint64_t>(TARGET_RM_MAX_REF_ITERATION, reference.hnreList.back().longestPeriod());
         rmSSBOHost.template set<float>(TARGET_RM_LOG_ZOOM, frt.general.logZoom);
         rmSSBOHost.template set<float>(TARGET_RM_BAILOUT, frt.general.bailout);
         rmSSBOHost.template set<float>(TARGET_RM_CLARITY_MULTIPLIER, render.display.clarityMultiplier);
         rmSSBOHost.template set<uint32_t>(TARGET_RM_SMOOTH_ITERATION, frt.perturbation.smoothIteration);
         rmSSBOHost.template set<complex<Num>>(TARGET_RM_OFFSET, static_cast<complex<Num>>(offset));
-        rmSSBOHost.template resizeArray<complex<Num>>(TARGET_RM_ORBIT, longestPeriod + 1);
-        rmSSBOHost.template set<complex<Num>>(TARGET_RM_ORBIT, reference.data());
+        if constexpr (HNRE) {
+            // all segments are placed consecutively
+            std::vector<complex<Num>> orbit;
+            orbit.reserve(reference.calcTotalLength());
+            for (const HNREReferenceData<Num> &segment: reference.hnreList) {
+                const std::vector<complex<Num>> &array = segment.getCompressedArray();
+                orbit.insert(orbit.end(), array.begin(), array.end());
+            }
+            rmSSBOHost.template resizeArray<complex<Num>>(TARGET_RM_ORBIT, orbit.size());
+            rmSSBOHost.template set<complex<Num>>(TARGET_RM_ORBIT, orbit.data());
+        } else {
+            const HNREReferenceData<Num> &segment = reference.hnreList.back();
+            rmSSBOHost.template resizeArray<complex<Num>>(TARGET_RM_ORBIT, segment.longestPeriod() + 1);
+            rmSSBOHost.template set<complex<Num>>(TARGET_RM_ORBIT, segment.getCompressedArray().data());
+        }
 
         rmTableUBOHost.template set<uint64_t>(TARGET_RM_TABLE_LEN, mpTableData.sizeUsed);
+        mpTableData.localize(commandPool);
+        mapperData.localize(commandPool);
         rmTableExtSSBO.context = mpTableData.sizeUsed == 0 ? engine.getSharedResource().dummyBuffer : mpTableData.ctx;
         rmMapperExtSSBO.context = mapperData.sizeUsed == 0 ? engine.getSharedResource().dummyBuffer : mapperData.ctx;
 
         rmSSBO.reloadBuffer();
         rmSSBO.update();
-        rmSSBO.localize(commandPool);
+        vkh::BufferImageContextUtils::localize(commandPool, rmSSBO.getBufferContext());
 
         rmTableUBO.update();
 
@@ -163,21 +215,95 @@ namespace merutilm::rff2 {
             desc.queue(queue, frameIndex, {}, {BINDING_RM_SSBO, BINDING_RM_TABLE_DATA_SSBO, BINDING_RM_MAPPER_SSBO});
         });
     }
-    template<Number Num>
-    void CPCIterate<Num>::resizeWriteBuffer(vkh::CommandPool &commandPool, const uint32_t width, const uint32_t height) const {
+
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void CPCIterate<Num, Mode>::setHNREMeta(const FractalSettings &frt, const RenderSettings &render,
+                                            const MB2Perturbator<Num> &perturbator,
+                                            const vkh::BufferContext &rawIterationBuffer,
+                                            vkh::CommandPool &commandPool) const
+        requires HNRE
+    {
+        using namespace SharedDescriptorTemplate;
+        auto &desc = getDescriptor(SET_RENDER_META);
+        auto &rmHNRESSBO = desc.template get<vkh::ShaderStorage>(0, BINDING_RM_HNRE_SSBO);
+        auto &rmHNRESSBOHost = rmHNRESSBO.getHostObject();
+        auto &rmSegmentSSBO = desc.template get<vkh::ShaderStorage>(0, BINDING_RM_HNRE_SEGMENT_SSBO);
+        auto &rmSegmentSSBOHost = rmSegmentSSBO.getHostObject();
+
+        const std::vector<HNRERowData> &rows = perturbator.reference.hnreRows;
+        const dex pixelSize = dex::ONE / rff_math::exp10(frt.general.logZoom) / dex(render.display.clarityMultiplier);
+
+        std::vector<ComputeShaderHNRELevel<Num>> levels(rows.size());
+        std::vector<ComputeShaderHNRESegment> segments(perturbator.reference.segmentCount());
+        complex<dex> dcTransform = complex<dex>::ONE;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            levels[i] = {.dcScale = static_cast<complex<Num>>(dcTransform * pixelSize),
+                         .dcOffset = static_cast<complex<Num>>(dcTransform * perturbator.off),
+                         .inverseDzTransform = static_cast<complex<Num>>(complex<dex>::ONE / rows[i].dzTransform),
+                         .dzTransform = static_cast<complex<Num>>(rows[i].dzTransform),
+                         .stepPeriod = i == 0 ? dex::ONE : rows[i - 1].mergedPeriod,
+                         .maxIteration = perturbator.levelMaxIterations[i],
+                         .radius2 = static_cast<float>(std::min(perturbator.levelRadius2[i],
+                                                                Constants::Render::COMPUTE_SHADER_MAX_LEVEL_RADIUS2)),
+                         .firstSegment = static_cast<uint32_t>(rows[i].firstSegment)};
+            dcTransform = (dcTransform * rows[i].dcTransform).try_normalized_value();
+        }
+
+        uint32_t orbitOffset = 0;
+        for (size_t i = 0; i < segments.size(); ++i) {
+            const HNREReferenceData<Num> &segment = perturbator.reference.hnreList[i];
+            const HNREMPAData<Num> &mpa = perturbator.mpa.hnreList[i];
+            const HNRERowData &row = rows[segment.row];
+            segments[i] = {.maxRefIteration = static_cast<uint32_t>(segment.longestPeriod()),
+                           .orbitOffset = orbitOffset,
+                           .tableOffset = static_cast<uint32_t>(mpa.tableOffset),
+                           .mapperOffset = static_cast<uint32_t>(mpa.mapperOffset),
+                           .tableSize = static_cast<uint32_t>(mpa.tableSize),
+                           .level = static_cast<uint32_t>(segment.level),
+                           .rowEnd = static_cast<uint32_t>(row.firstSegment + row.segmentCount)};
+            orbitOffset += static_cast<uint32_t>(segment.getCompressedArray().size());
+        }
+
+        rmHNRESSBOHost.template set<dex>(TARGET_RM_HNRE_MAX_ITERATION, perturbator.maxIteration);
+        rmHNRESSBOHost.template set<float>(TARGET_RM_HNRE_RADIUS_THRESHOLD,
+                                           static_cast<float>(perturbator.hnreRadiusThreshold));
+        rmHNRESSBOHost.template set<uint32_t>(TARGET_RM_HNRE_LEVEL_COUNT, static_cast<uint32_t>(levels.size()));
+        rmHNRESSBOHost.template resizeArray<ComputeShaderHNRELevel<Num>>(TARGET_RM_HNRE_LEVELS, levels.size());
+        rmHNRESSBOHost.template set<ComputeShaderHNRELevel<Num>>(TARGET_RM_HNRE_LEVELS, levels);
+        rmSegmentSSBOHost.template resizeArray<ComputeShaderHNRESegment>(TARGET_RM_HNRE_SEGMENTS, segments.size());
+        rmSegmentSSBOHost.template set<ComputeShaderHNRESegment>(TARGET_RM_HNRE_SEGMENTS, segments);
+
+        for (vkh::ShaderStorage *ssbo: {&rmHNRESSBO, &rmSegmentSSBO}) {
+            ssbo->reloadBuffer();
+            ssbo->update();
+            vkh::BufferImageContextUtils::localize(commandPool, ssbo->getBufferContext());
+        }
+
+        desc.template get<vkh::ExternShaderStorage>(0, BINDING_RM_HNRE_RAW_ITERATION_SSBO).context =
+                rawIterationBuffer.bufferSize == 0 ? engine.getSharedResource().dummyBuffer : rawIterationBuffer;
+
+        writeDescriptorMF([&desc](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            desc.queue(queue, frameIndex, {},
+                       {BINDING_RM_HNRE_SSBO, BINDING_RM_HNRE_SEGMENT_SSBO, BINDING_RM_HNRE_RAW_ITERATION_SSBO});
+        });
+    }
+
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void CPCIterate<Num, Mode>::resizeWriteBuffer(vkh::CommandPool &commandPool, const uint32_t width, const uint32_t height) const {
         using namespace SharedDescriptorTemplate;
 
         auto &desc = getDescriptor(SET_RENDER_META);
         auto &rmBatchSSBO = desc.template get<vkh::ShaderStorage>(0, BINDING_RM_BATCH_SSBO);
         auto &rmBatchSSBOHost = rmBatchSSBO.getHostObject();
 
-        if (rmBatchSSBOHost.getElementCount(TARGET_RM_BATCH_STAGING_DATA) == width * height) return;
-        rmBatchSSBOHost.template resizeAndClear<ComputeShaderBatchStagingData<Num>>(TARGET_RM_BATCH_STAGING_DATA,
-                                                                                    width * height);
+        if (rmBatchSSBO.getBufferContext().localized &&
+            rmBatchSSBOHost.getElementCount(TARGET_RM_BATCH_STAGING_DATA) == width * height)
+            return;
+        rmBatchSSBOHost.template resizeAndClear<BatchStagingData>(TARGET_RM_BATCH_STAGING_DATA, width * height);
 
         rmBatchSSBO.reloadBuffer();
         rmBatchSSBO.update();
-        rmBatchSSBO.localize(commandPool);
+        vkh::BufferImageContextUtils::localize(commandPool, rmBatchSSBO.getBufferContext());
 
         writeDescriptorMF([&desc](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
             desc.queue(queue, frameIndex, {}, {BINDING_RM_BATCH_SSBO});
@@ -185,23 +311,21 @@ namespace merutilm::rff2 {
     }
 
 
-    template<Number Num>
-    void CPCIterate<Num>::clearWriteBuffer(vkh::CommandPool &commandPool) const {
-        using namespace SharedDescriptorTemplate;
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void CPCIterate<Num, Mode>::clearWriteBuffer(vkh::CommandPool &commandPool) const {
         auto &desc = getDescriptor(SET_RENDER_META);
-        auto &rmBatchSSBO = desc.template get<vkh::ShaderStorage>(0, BINDING_RM_BATCH_SSBO);
-        auto &rmBatchSSBOHost = rmBatchSSBO.getHostObject();
-
-        rmBatchSSBOHost.reset(TARGET_RM_BATCH_STAGING_DATA);
-        rmBatchSSBO.reloadBuffer();
-        rmBatchSSBO.update();
-        rmBatchSSBO.localize(commandPool);
-        writeDescriptorMF([&desc](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
-            desc.queue(queue, frameIndex, {}, {BINDING_RM_BATCH_SSBO});
-        });
+        const auto &rmBatchSSBO = desc.template get<vkh::ShaderStorage>(0, BINDING_RM_BATCH_SSBO);
+        assert(rmBatchSSBO.getBufferContext().localized);
+        // NEW COMMAND BUFFER
+        {
+            const auto cex = vkh::ScopedNewCommandBufferExecutor(wc.core, commandPool);
+            vkh::BufferImageContextUtils::cmdClearBuffer(cex.getCommandBuffer().getCommandBufferHandle(),
+                                                         rmBatchSSBO.getBufferContext());
+        }
+        wc.core.getLogicalDevice().waitDeviceIdle();
     }
-    template<Number Num>
-    void CPCIterate<Num>::setBatchSize(const uint32_t batchSize) const {
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void CPCIterate<Num, Mode>::setBatchSize(const uint32_t batchSize) const {
         using namespace SharedDescriptorTemplate;
         auto &desc = getDescriptor(SET_RENDER_META);
         auto &rmBatchInfoUBO = desc.template get<vkh::Uniform>(0, BINDING_RM_BATCH_INFO_UBO);
@@ -209,17 +333,17 @@ namespace merutilm::rff2 {
         rmBatchInfoUBOHost.template set<uint32_t>(TARGET_RM_BATCH_SIZE, batchSize);
         rmBatchInfoUBO.update();
     }
-    template<Number Num>
-    void CPCIterate<Num>::setMPAIgnore(const bool ignore) {
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void CPCIterate<Num, Mode>::setMPAIgnore(const bool ignore) {
         specializationIndex = ignore ? 1 : 0;
     }
 
-    template<Number Num>
-    void CPCIterate<Num>::configurePushConstant(vkh::PipelineLayoutManager &pipelineLayoutManager) {
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void CPCIterate<Num, Mode>::configurePushConstant(vkh::PipelineLayoutManager &pipelineLayoutManager) {
         // noop
     }
-    template<Number Num>
-    void CPCIterate<Num>::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+    template<Number Num, ComputeShaderHNREMode Mode>
+    void CPCIterate<Num, Mode>::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
         using namespace SharedDescriptorTemplate;
 
         appendDescriptor<DescRenderMetaIterationVariant>(SET_ITERATION, descriptors);
@@ -240,7 +364,7 @@ namespace merutilm::rff2 {
         homRmBatchInfo.template reserve<uint32_t>(TARGET_RM_BATCH_SIZE);
 
         vkh::HostDataObjectManager homRmBatch;
-        homRmBatch.template reserveArray<ComputeShaderBatchStagingData<Num>>(TARGET_RM_BATCH_STAGING_DATA, 1);
+        homRmBatch.template reserveArray<BatchStagingData>(TARGET_RM_BATCH_STAGING_DATA, 1);
 
 
         auto rmSSBO = std::make_unique<vkh::ShaderStorage>(wc.core, std::move(homRm),
@@ -265,6 +389,27 @@ namespace merutilm::rff2 {
         descManagerRenderMeta.appendUBO(BINDING_RM_BATCH_INFO_UBO, VK_SHADER_STAGE_COMPUTE_BIT,
                                         std::move(rmBatchInfoUBO));
         descManagerRenderMeta.appendSSBO(BINDING_RM_BATCH_SSBO, VK_SHADER_STAGE_COMPUTE_BIT, std::move(rmBatchSSBO));
+
+        if constexpr (HNRE) {
+            vkh::HostDataObjectManager homRmHNRE;
+            homRmHNRE.template reserve<dex>(TARGET_RM_HNRE_MAX_ITERATION);
+            homRmHNRE.template reserve<float>(TARGET_RM_HNRE_RADIUS_THRESHOLD);
+            homRmHNRE.template reserve<uint32_t>(TARGET_RM_HNRE_LEVEL_COUNT);
+            homRmHNRE.template reserveArray<ComputeShaderHNRELevel<Num>>(TARGET_RM_HNRE_LEVELS, 0);
+            auto rmHNRESSBO = std::make_unique<vkh::ShaderStorage>(wc.core, std::move(homRmHNRE),
+                                                                   vkh::BufferLocalization::UNIDIRECTIONAL, false);
+            descManagerRenderMeta.appendSSBO(BINDING_RM_HNRE_SSBO, VK_SHADER_STAGE_COMPUTE_BIT, std::move(rmHNRESSBO));
+
+            vkh::HostDataObjectManager homRmSegment;
+            homRmSegment.template reserveArray<ComputeShaderHNRESegment>(TARGET_RM_HNRE_SEGMENTS, 1);
+            auto rmSegmentSSBO = std::make_unique<vkh::ShaderStorage>(wc.core, std::move(homRmSegment),
+                                                                      vkh::BufferLocalization::UNIDIRECTIONAL, false);
+            descManagerRenderMeta.appendSSBO(BINDING_RM_HNRE_SEGMENT_SSBO, VK_SHADER_STAGE_COMPUTE_BIT,
+                                             std::move(rmSegmentSSBO));
+            descManagerRenderMeta.appendExternSSBO(
+                    BINDING_RM_HNRE_RAW_ITERATION_SSBO, VK_SHADER_STAGE_COMPUTE_BIT,
+                    std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        }
 
         appendUniqueDescriptor(SET_RENDER_META, descriptors, std::move(descManagerRenderMeta));
         appendDescriptor<DescBatchResult>(SET_BATCH_RESULT, descriptors);

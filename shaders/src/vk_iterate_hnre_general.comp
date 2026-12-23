@@ -1,0 +1,34 @@
+//
+// Created by Claude Opus 5.6 on 2026-12-23.
+//
+
+#version 450
+#include <common.glsl>
+
+// define descriptors
+#define DESC_ITERATION 0
+#define DESC_ITERATION_BUFFER_ACCESS writeonly
+#define DESC_RENDER_META 1
+#define DESC_BATCH_RESULT 2
+
+// define the number type and the pixel state
+#define HNRE_GENERAL
+#include <num_float.glsl>
+#include <hnre.glsl>
+
+// include descriptors
+#include <desc_iteration.glsl>
+#include <desc_render_meta.glsl>
+#include <desc_render_meta_hnre.glsl>
+#include <desc_batch_result.glsl>
+
+// include the iteration, shared by float and fex
+#include <iterate_hnre_general.glsl>
+
+layout (constant_id = 0) const uint ignore_mpa = 0;
+
+layout (local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+void main() {
+    iterate_hnre_general(gl_GlobalInvocationID.xy, ignore_mpa == 0);
+}

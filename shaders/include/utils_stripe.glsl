@@ -10,33 +10,30 @@
 #ifndef UTILS_STRIPE_INCLUDE
 #define UTILS_STRIPE_INCLUDE
 
+// modular : the remainder of the iteration divided by the modular length of the channel
+// returns the position in the single stripe, 0 to 1
+float stripe_get_ratio(uint channel, double log_iteration, double modular, float interval, bool allow_modular) {
+    bool use_modular = allow_modular && is_escaped(log_iteration) && is_modular_matched(channel, stripe_settings.coloring, interval);
+    double iteration = use_modular ? modular : convert_iteration(log_iteration, stripe_settings.coloring);
+    double offset = stripe_settings.offset + stripe_settings.animation_speed * time_settings.time;
+
+    if (is_auto_interval_used(channel)) {
+        double start = get_auto_start(channel, stripe_settings.coloring, use_modular);
+        double difference = get_auto_difference(channel, iteration, start, use_modular) - offset;
+        AutoInterval auto_interval = iteration_info_settings.auto_intervals[channel];
+        return float(mod(difference / auto_interval.len + auto_interval.phase, 1));
+    }
+    return float(mod(iteration - offset, interval)) / interval;
+}
+
 // modular1, modular2 : the remainder of the iteration divided by stripe1_length and stripe2_length
 float stripe_get_multiplier(double iteration, double modular1, double modular2, bool allow_modular){
 
     if(stripe_settings.type == ST_NONE) return 1;
 
-    bool use_modular = allow_modular && stripe_settings.coloring == ICM_LINEAR && is_escaped(iteration)
-    && iteration_info_settings.stripe1_length > 0
-    && iteration_info_settings.stripe1_length == double(stripe_settings.first_interval)
-    && iteration_info_settings.stripe2_length == double(stripe_settings.second_interval);
-
-    switch (stripe_settings.coloring) {
-        case ICM_LINEAR:
-            iteration = exp10(iteration);
-            break;
-        case ICM_SQUARE_ROOT:
-            iteration = sqrt(exp10(iteration));
-            break;
-        case ICM_LOG:
-            break;
-    }
-
-    double offset = stripe_settings.offset + stripe_settings.animation_speed * time_settings.time;
-    double iter_curr1 = (use_modular ? modular1 : iteration) - offset;
-    double iter_curr2 = (use_modular ? modular2 : iteration) - offset;
+    float rat1 = stripe_get_ratio(IMC_STRIPE1, iteration, modular1, stripe_settings.first_interval, allow_modular);
+    float rat2 = stripe_get_ratio(IMC_STRIPE2, iteration, modular2, stripe_settings.second_interval, allow_modular);
     float black;
-    float rat1 = float(mod(iter_curr1, stripe_settings.first_interval)) / stripe_settings.first_interval;
-    float rat2 = float(mod(iter_curr2, stripe_settings.second_interval)) / stripe_settings.second_interval;
 
     switch (stripe_settings.type) {
         case ST_SINGLE_DIRECTION: {

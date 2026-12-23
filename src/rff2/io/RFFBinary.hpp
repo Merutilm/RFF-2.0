@@ -24,7 +24,7 @@ namespace merutilm::rff2 {
 
     struct RFFBinary {
 
-        static constexpr uint32_t VERSION = 11;
+        static constexpr uint32_t VERSION = 14;
 
         static uint32_t readVersion(std::ifstream &in, std::byte *raw = nullptr) {
 
@@ -61,6 +61,8 @@ namespace merutilm::rff2 {
                 IOUtilities::encodeAndWrite(out, VERSION);
                 b.write(out);
                 out.close();
+                if (!out.good())
+                    vkh::logger::log_err("ERROR : Cannot write file, {}", path.string());
             } else {
                 vkh::logger::log_err("ERROR : Cannot save file");
             }
