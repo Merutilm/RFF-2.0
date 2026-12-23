@@ -1,4 +1,4 @@
-# RFF 2.0
+# RFF2
 
 
 ## What is RFF?

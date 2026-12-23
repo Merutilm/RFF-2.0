@@ -16,8 +16,9 @@
 #include "AutoInterval.hpp"
 #include "HNREPeriodMat.hpp"
 #include "IterationDistribution.hpp"
-#include "IterationView.hpp"
 #include "IterationGradient.hpp"
+#include "IterationMapView.hpp"
+#include "IterationView.hpp"
 #include "ModularIteration.hpp"
 
 namespace merutilm::rff2 {
@@ -202,18 +203,12 @@ namespace merutilm::rff2 {
                 IterationRange range;
                 for (size_t i = 0; i < views.size(); ++i) {
                     const IterationView &view = views[i];
-                    const std::optional<dex> difference = modularIteration.calcDifference(
-                            view.iterationsArray, logIterations[i], logMaxIteration);
-                    const std::array out = {view.paletteMod, view.stripe1Mod, view.stripe2Mod};
-                    for (size_t c = 0; c < REMAINDER_CHANNELS; ++c) {
-                        if (modularKey.isActive(c)) {
-                            *out[c] = modularIteration.compute(c, view.iterationsArray, *view.decIteration,
-                                                               logIterations[i], logMaxIteration, difference);
-                        }
-                    }
+                    const double decIteration = useModular ? *view.decIteration : 0; // it does not exist if unused
+                    const std::optional<dex> difference = modularIteration.computePixel(
+                            {view.paletteMod, view.stripe1Mod, view.stripe2Mod}, view.iterationsArray, decIteration,
+                            logIterations[i], logMaxIteration);
                     range.append(view.logIteration - visibleLogIterationBuf->getData().data(), logIterations[i],
-                                 logMaxIteration, difference ? std::optional(*difference + *view.decIteration)
-                                                             : std::nullopt);
+                                 logMaxIteration, difference);
                 }
                 mergeIterationRange(range); // the visible pixels must be always included in the range
                 for (size_t i = 0; i < views.size(); ++i) {
@@ -567,10 +562,7 @@ namespace merutilm::rff2 {
         }
 
         [[nodiscard]] IterationGradient createGradient() const {
-            return IterationGradient(periodMat, static_cast<uint16_t>(width), static_cast<uint16_t>(height),
-                                     visibleLogIterationBuf->getData(), iterationBuf,
-                                     rawIterationValid ? periodMat.levels() : 0, visibleDecIterationBuf,
-                                     logMaxIteration);
+            return IterationGradient(periodMat, createMapView());
         }
 
         /** publishMutex must be locked by the unique lock. The columns not published yet use the log-iterations. */
@@ -586,9 +578,8 @@ namespace merutilm::rff2 {
 
         /** Regenerates everything except for the gradient of the slope. */
         void regenerateModular() {
-            const std::vector<double> &logIterations = visibleLogIterationBuf->getData();
             if (!useModular) {
-                setIterationRange(IterationRange::from(logIterations, logMaxIteration));
+                setIterationRange(IterationRange::from(visibleLogIterationBuf->getData(), logMaxIteration));
                 markUpdate();
                 return;
             }
@@ -596,15 +587,14 @@ namespace merutilm::rff2 {
             for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
                 out[i] = modularBuf(i).getData();
             }
-            const size_t levels = rawIterationValid ? periodMat.levels() : 0;
+            const IterationMapView map = createMapView();
             if (modularKey.usesDifference() && !baseReady) {
-                modularIteration.setBase(IterationBase::from(logIterations, iterationBuf, levels, logMaxIteration));
+                modularIteration.setBase(IterationBase::from(map));
                 baseReady = !modularIteration.getBase().isEmpty();
                 if (baseReady && distributionSource.isRequired())
-                    PaletteDistribution::refineBase(modularIteration, createMapView());
+                    PaletteDistribution::refineBase(modularIteration, map);
             }
-            setIterationRange(modularIteration.computeAll(out, width, height, logIterations, iterationBuf, levels,
-                                                          visibleDecIterationBuf, logMaxIteration));
+            setIterationRange(modularIteration.computeAll(out, map));
             markUpdate();
         }
     };

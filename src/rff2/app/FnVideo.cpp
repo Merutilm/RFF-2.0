@@ -123,24 +123,32 @@ namespace merutilm::rff2 {
                             saving.get();
                     };
 
+                    // Any other recompute request cancels the generation, because the settings can be changed.
+                    UpdateRequests &requests = app.getRequests();
+                    uint64_t requestCount = requests.recomputeRequestCount;
+                    const auto isInterrupted = [&requests, &requestCount] {
+                        return requests.recomputeRequestCount != requestCount;
+                    };
+
                     app.getKeyframeProgressInfo().keyframeGenerating = true;
 
 
                     while (logZoom > Constants::Fractal::ZOOM_MIN) {
-                        if (nextFrame || app.getRequests().recomputeRequestedState == ComputeState::CANCELLED) {
+                        if (nextFrame || requests.recomputeRequestedState == ComputeState::CANCELLED) {
                             // incomplete frame
-                            app.getRequests().requestRecompute();
+                            requests.requestRecompute();
+                            ++requestCount;
                         }
-                        thread.waitUntil([&app] {
-                            const ComputeState cs = app.getRequests().recomputeRequestedState;
+                        thread.waitUntil([&app, &requests, &isInterrupted] {
+                            const ComputeState cs = requests.recomputeRequestedState;
 
-                            return cs == ComputeState::IDLE || cs == ComputeState::CANCELLED ||
+                            return isInterrupted() || cs == ComputeState::IDLE || cs == ComputeState::CANCELLED ||
                                    app.getKeyframeProgressInfo().setCurrentframeAsCompleted;
                         });
 
                         {
                             std::scoped_lock lock(app.getKeyframeProgressInfo().mutex);
-                            if (app.getRequests().recomputeRequestedState == ComputeState::CANCELLED) {
+                            if (isInterrupted() || requests.recomputeRequestedState == ComputeState::CANCELLED) {
                                 waitSaving();
                                 vkh::logger::log("Keyframe generation cancelled.");
                                 app.getKeyframeProgressInfo().keyframeGenerating = false;
@@ -163,6 +171,10 @@ namespace merutilm::rff2 {
                             exportLocation(settings.fractal);
                         } else {
                             waitSaving();
+                            // the next calculation cannot start until the pixels are copied
+                            std::scoped_lock lock(requests.recomputeMutex);
+                            if (isInterrupted())
+                                continue;
                             saving = std::async(std::launch::async, [&dir, &exportLocation, map = app.generateMap(),
                                                                      fractal = settings.fractal] {
                                 map.exportAsKeyframe(dir);

@@ -77,7 +77,7 @@ namespace merutilm::rff2 {
         // what the automatic interval of the displayed pixels depends on
         IterationRange displayedRange;
         PaletteDistribution displayedDistribution;
-        std::array<double, MODULAR_CHANNELS> displayedModularStarts = {}; // available only if the channel is active
+        AutoIntervalRanges displayedIntervalRanges;
 
         template<typename F>
             requires std::is_invocable_v<F>
@@ -109,11 +109,10 @@ namespace merutilm::rff2 {
                 displayedRange = range;
                 displayedDistribution = pixelIterationBuffer->getDistribution();
             }
-            for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
-                displayedModularStarts[i] = i < REMAINDER_CHANNELS && key.isActive(i)
-                                                    ? pixelIterationBuffer->modularBuf(i)[getDisplayedRange(i).minIndex]
-                                                    : AutoInterval::MODULAR_UNAVAILABLE;
-            }
+            displayedIntervalRanges = AutoIntervalRanges::from(
+                    key, displayedRange, displayedDistribution.range, [this](const size_t channel, const size_t index) {
+                        return pixelIterationBuffer->modularBuf(channel)[index];
+                    });
             displayAutoInterval();
         }
 
@@ -123,13 +122,9 @@ namespace merutilm::rff2 {
             const bool modularAvailable =
                     pixelIterationBuffer->getModularKey() == ModularIterationKey::from(settings.shader);
             const AutoIntervalSources sources = AutoIntervalSource::from(settings.shader);
-            AutoIntervals intervals;
-            for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
-                intervals[i] = AutoInterval::from(sources[i], getDisplayedRange(i),
-                                                  modularAvailable ? displayedModularStarts[i]
-                                                                   : AutoInterval::MODULAR_UNAVAILABLE);
-            }
-            descriptorStorage->iteration->setAutoIntervals(intervals, sources, wc.getWindow()->getTime());
+            descriptorStorage->iteration->setAutoIntervals(
+                    displayedIntervalRanges.createIntervals(sources, modularAvailable), sources,
+                    wc.getWindow()->getTime());
             descriptorStorage->iteration->setPaletteDistribution(displayedDistribution.ranks,
                                                                  displayedDistribution.modular, settings.shader.palette);
         }
@@ -412,13 +407,6 @@ namespace merutilm::rff2 {
         void cleanup() override { pixelIterationBuffer = nullptr; }
 
     private:
-        /** The range which determines the automatic interval of the channel. */
-        [[nodiscard]] const IterationRange &getDisplayedRange(const size_t channel) const {
-            return channel == static_cast<size_t>(ModularChannel::PALETTE) && !displayedDistribution.range.isEmpty()
-                           ? displayedDistribution.range
-                           : displayedRange;
-        }
-
         /** The result of the last frame is already zoomed and moved, so it is only required to copy. */
         void cmdCaptureSnapshot(const VkCommandBuffer cbh) {
             if (lastFrameIndex && !captureSnapshot)

@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <numeric>
 #include <optional>
 #include <span>
 #include <utility>
@@ -15,30 +14,11 @@
 #include "../calc/iteration_types.hpp"
 #include "../settings/ShdPaletteSettings.h"
 #include "AutoInterval.hpp"
-#include "HNREPeriodMat.hpp"
+#include "IterationMapView.hpp"
 #include "IterationRange.hpp"
 #include "ModularIteration.hpp"
 
 namespace merutilm::rff2 {
-
-    /** All pixels of the image. The original data must be alive while using this. */
-    struct IterationMapView {
-        uint32_t width;
-        uint32_t height;
-        std::span<const double> logIterations;
-        std::span<const itt::ptb> iterations;
-        size_t levels; // length of iterations per pixel, 0 if it is unavailable
-        std::span<const double> decIterations;
-        double logMaxIteration;
-
-        /** The difference from the base of modularIteration, or empty if the pixel has only the log-iteration. */
-        [[nodiscard]] std::optional<dex> calcDifference(const ModularIteration &modularIteration,
-                                                        const size_t index) const {
-            const auto raw = iterations.subspan(index * levels, levels);
-            const auto difference = modularIteration.calcDifference(raw, logIterations[index], logMaxIteration);
-            return difference ? std::optional(*difference + decIterations[index]) : std::nullopt;
-        }
-    };
 
     /** The value of the pixel, to be sorted. */
     struct IterationSample {
@@ -60,7 +40,7 @@ namespace merutilm::rff2 {
             std::vector<IterationSample> samples;
             for (uint32_t y = step / 2; y < map.height; y += step) {
                 for (uint32_t x = step / 2; x < map.width; x += step) {
-                    const size_t index = static_cast<size_t>(y) * map.width + x;
+                    const size_t index = map.getIndex(x, y);
                     const double logIteration = map.logIterations[index];
                     if (logIteration <= 0 || logIteration >= map.logMaxIteration)
                         continue;
@@ -90,6 +70,7 @@ namespace merutilm::rff2 {
             double value;
             double rank;
             double quantile; // 0 to 1, the ratio of the pixels which are lower than this
+            double error; // the value of the same iteration can be different by this, because it is rounded
         };
 
         constexpr static uint32_t MAX_POINTS = 257;
@@ -98,6 +79,7 @@ namespace merutilm::rff2 {
     private:
         std::vector<Point> points; // all of them are increasing, and the values are not duplicated
         double outerSlope = 0; // increment of the rank per iteration, outside the points
+        constexpr static double ROUNDING_ERROR = 4 * std::numeric_limits<double>::epsilon(); // relative to the value
 
     public:
         IterationDistribution() = default;
@@ -105,7 +87,8 @@ namespace merutilm::rff2 {
         explicit IterationDistribution(const std::span<const IterationSample> samples) {
             for (uint32_t i = 0; !samples.empty() && i < MAX_POINTS; ++i) {
                 const double rank = static_cast<double>(i) / (MAX_POINTS - 1);
-                points.push_back({.value = IterationSample::at(samples, rank).value, .rank = rank, .quantile = rank});
+                const double value = IterationSample::at(samples, rank).value;
+                points.push_back({.value = value, .rank = rank, .quantile = rank, .error = getRoundingError(value)});
             }
             mergeDuplicates();
         }
@@ -147,6 +130,7 @@ namespace merutilm::rff2 {
             IterationDistribution result = *this;
             for (Point &point: result.points) {
                 point.value += offset;
+                point.error = std::max(point.error, getRoundingError(point.value));
             }
             result.mergeDuplicates();
             return result;
@@ -243,7 +227,8 @@ namespace merutilm::rff2 {
                     const double value = point.value;
                     merged.push_back({.value = value,
                                       .rank = std::lerp(a.getRank(value), getRankB(value), ratio),
-                                      .quantile = std::lerp(a.getQuantile(value), b.getQuantile(value), ratio)});
+                                      .quantile = std::lerp(a.getQuantile(value), b.getQuantile(value), ratio),
+                                      .error = point.error});
                 }
             }
             std::ranges::sort(merged, {}, &Point::value);
@@ -256,7 +241,8 @@ namespace merutilm::rff2 {
                                                   static_cast<double>(i) / (MAX_POINTS - 1));
                 result.points.push_back({.value = interpolate(merged, quantile, &Point::quantile, &Point::value),
                                          .rank = interpolate(merged, quantile, &Point::quantile, &Point::rank),
-                                         .quantile = quantile});
+                                         .quantile = quantile,
+                                         .error = interpolate(merged, quantile, &Point::quantile, &Point::error)});
             }
             result.mergeDuplicates();
             return result;
@@ -272,24 +258,40 @@ namespace merutilm::rff2 {
             return interpolate(points, value, &Point::value, &Point::quantile);
         }
 
-        /** The points which have the same value are merged, and the others will be the average. */
+        [[nodiscard]] static double getRoundingError(const double value) { return std::abs(value) * ROUNDING_ERROR; }
+
+        /**
+         * The points which are not distinguishable by the rounding error are merged, and they will be the average.
+         * Otherwise, the same iteration of two maps can have totally different ranks.
+         */
         void mergeDuplicates() {
-            std::vector<Point> result;
-            for (auto begin = points.begin(); begin != points.end();) {
-                const auto end = std::find_if(begin, points.end(),
-                                              [&](const Point &point) { return point.value > begin->value; });
-                const auto getAverage = [&](double Point::*member) {
-                    const double sum = std::accumulate(begin, end, 0.0, [&](const double acc, const Point &point) {
-                        return acc + point.*member;
-                    });
-                    return sum / static_cast<double>(end - begin);
-                };
-                result.push_back({.value = begin->value,
-                                  .rank = getAverage(&Point::rank),
-                                  .quantile = getAverage(&Point::quantile)});
-                begin = end;
+            struct Group {
+                Point sum;
+                double count;
+                double end; // the largest value which is not distinguishable from this
+            };
+            std::vector<Group> groups;
+            for (const Point &point: points) {
+                Group group = {.sum = point, .count = 1, .end = point.value + point.error};
+                while (!groups.empty() && groups.back().end >= point.value - point.error) {
+                    const Group &last = groups.back();
+                    group.sum.value += last.sum.value;
+                    group.sum.rank += last.sum.rank;
+                    group.sum.quantile += last.sum.quantile;
+                    group.sum.error = std::max(group.sum.error, last.sum.error);
+                    group.count += last.count;
+                    group.end = std::max(group.end, last.end);
+                    groups.pop_back();
+                }
+                groups.push_back(group);
             }
-            points = std::move(result);
+            points.clear();
+            for (const auto &[sum, count, _]: groups) {
+                points.push_back({.value = sum.value / count,
+                                  .rank = sum.rank / count,
+                                  .quantile = sum.quantile / count,
+                                  .error = sum.error});
+            }
         }
 
         /** @param from it must be increasing */
@@ -374,7 +376,7 @@ namespace merutilm::rff2 {
             for (const double ratio: {source.trimRatio, 1 - source.trimRatio}) {
                 const size_t index = IterationSample::at(samples, ratio).index;
                 result.range.append(index, map.logIterations[index], map.logMaxIteration,
-                                    hasBase ? map.calcDifference(modularIteration, index) : std::nullopt);
+                                    hasBase ? modularIteration.calcDifference(map, index) : std::nullopt);
             }
             return result;
         }
@@ -393,7 +395,7 @@ namespace merutilm::rff2 {
                         map, [&](const size_t p) { return getLimitedDifference(modularIteration, map, p); });
                 if (samples.empty() || isPrecise(samples))
                     break;
-                const auto raw = map.iterations.subspan(IterationSample::at(samples, 0.5).index * map.levels, map.levels);
+                const auto raw = map.getIterations(IterationSample::at(samples, 0.5).index);
                 modularIteration.setBase({.iterations = {raw.begin(), raw.end()}, .offset = offset});
                 changed = true;
             }
@@ -424,7 +426,7 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] static std::optional<double> getLimitedDifference(const ModularIteration &modularIteration,
                                                                         const IterationMapView &map, const size_t index) {
-            const std::optional<dex> difference = map.calcDifference(modularIteration, index);
+            const std::optional<dex> difference = modularIteration.calcDifference(map, index);
             return difference ? std::optional(IterationRange::toLimitedDouble(*difference)) : std::nullopt;
         }
 

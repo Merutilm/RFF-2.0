@@ -20,16 +20,16 @@ namespace merutilm::rff2 {
     void VideoWindowRenderManager::applyKeyframe(std::shared_ptr<VideoKeyframe> newKeyframe) {
         wc.core.getLogicalDevice().waitDeviceIdle();
         keyframe = std::move(newKeyframe);
-        setMap(&keyframe->normal(), &keyframe->zoomed());
-        const std::vector<double> &normalI = keyframe->normal().logIterations;
+        setMap(keyframe->normal.map.get(), keyframe->zoomed.map.get());
+        const std::vector<double> &normalI = keyframe->normal.map->logIterations;
         renderer->computeCombine2Map->setAllLogIterations(normalI, keyframe->hasZoomed()
-                                                                           ? keyframe->zoomed().logIterations
+                                                                           ? keyframe->zoomed.map->logIterations
                                                                            : std::vector<double>(normalI.size()));
-        if (keyframe->normalModular.empty()) {
+        if (keyframe->normal.modular.empty()) {
             renderer->descriptorStorage->iteration->setModularLengths({});
         } else {
             const auto key = ModularIterationKey::from(targetSettings.shader);
-            renderer->computeCombine2Map->setAllModularIterations(keyframe->normalModular, keyframe->zoomedModular, key);
+            renderer->computeCombine2Map->setAllModularIterations(keyframe->normal.modular, keyframe->zoomed.modular, key);
             renderer->descriptorStorage->iteration->setModularLengths(key.lengths);
             keyframe->releaseModular();
         }
@@ -43,14 +43,14 @@ namespace merutilm::rff2 {
         const auto key = ModularIterationKey::from(targetSettings.shader);
         AutoIntervals intervals;
         for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
-            intervals[i] = AutoInterval::interpolate(sources[i].iterationColoring, keyframe->normalIntervals[i],
-                                                     keyframe->zoomedIntervals[i], ratio, key.lengths[i]);
+            intervals[i] = AutoInterval::interpolate(sources[i].iterationColoring, keyframe->normal.intervals[i],
+                                                     keyframe->zoomed.intervals[i], ratio, key.lengths[i]);
         }
         renderer->descriptorStorage->iteration->setAutoIntervals(intervals, sources, currentSec);
         renderer->descriptorStorage->iteration->setPaletteDistribution(
-                IterationDistribution::blend(keyframe->normalDistribution.ranks,
-                                             keyframe->zoomedDistribution.ranks.shifted(keyframe->zoomedOffset), ratio),
-                keyframe->normalDistribution.modular, targetSettings.shader.palette);
+                IterationDistribution::blend(keyframe->normal.distribution.ranks,
+                                             keyframe->zoomed.distribution.ranks.shifted(keyframe->zoomedOffset), ratio),
+                keyframe->normal.distribution.modular, targetSettings.shader.palette);
     }
 
     void VideoWindowRenderManager::setMaxIterationDynamic(const double logMaxIteration) const {

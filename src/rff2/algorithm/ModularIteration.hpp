@@ -19,6 +19,7 @@
 #include "../settings/ShaderSettings.h"
 #include "../util/FrtDecimalizeIterationMethodUtil.h"
 #include "HNREPeriodMat.hpp"
+#include "IterationMapView.hpp"
 #include "IterationRange.hpp"
 
 namespace merutilm::rff2 {
@@ -105,12 +106,9 @@ namespace merutilm::rff2 {
         }
 
         /** Uses the first available pixel, or empty if it does not exist. */
-        [[nodiscard]] static IterationBase from(const std::span<const double> logIterations,
-                                                const std::span<const itt::ptb> iterations, const size_t levels,
-                                                const double logMaxIteration) {
-            for (size_t i = 0; levels > 0 && i < logIterations.size(); ++i) {
-                if (const auto raw = iterations.subspan(i * levels, levels);
-                    isAvailable(raw, logIterations[i], logMaxIteration))
+        [[nodiscard]] static IterationBase from(const IterationMapView &map) {
+            for (size_t i = 0; map.levels > 0 && i < map.logIterations.size(); ++i) {
+                if (const auto raw = map.getIterations(i); isAvailable(raw, map.logIterations[i], map.logMaxIteration))
                     return {.iterations = {raw.begin(), raw.end()}};
             }
             return {};
@@ -181,6 +179,13 @@ namespace merutilm::rff2 {
             return difference + base.offset;
         }
 
+        /** Same as the other overload, but the decimal part of the pixel is included. */
+        [[nodiscard]] std::optional<dex> calcDifference(const IterationMapView &map, const size_t index) const {
+            const auto difference = calcDifference(map.getIterations(index), map.logIterations[index],
+                                                   map.logMaxIteration);
+            return difference ? std::optional(*difference + map.getDecIteration(index)) : std::nullopt;
+        }
+
         /**
          * @param iterations the iteration of each level. It is considered as unavailable if empty or all of them are
          * zero (e.g. unfinished pixels of the map file), and then restored from the log-iteration.
@@ -201,7 +206,7 @@ namespace merutilm::rff2 {
                 return 0;
 
             // the decimal part is not always in the range of 0 to 1
-            const double value = available ? decIteration : std::pow(10.0, std::min(logIteration, 300.0));
+            const double value = available ? decIteration : IterationRange::toLimitedIteration(logIteration);
             const double carry = std::floor(value);
             double decimal = value - carry;
 
@@ -237,33 +242,42 @@ namespace merutilm::rff2 {
         }
 
         /**
+         * Computes all channels of the pixel, except for the slope.
+         * @param out the inactive channels are not changed
+         * @return the difference from the base including the decimal part, or empty if it is unavailable
+         */
+        std::optional<dex> computePixel(const std::array<double *, REMAINDER_CHANNELS> &out,
+                                        const std::span<const itt::ptb> iterations, const double decIteration,
+                                        const double logIteration, const double logMaxIteration) const {
+            const std::optional<dex> difference = calcDifference(iterations, logIteration, logMaxIteration);
+            for (size_t c = 0; c < REMAINDER_CHANNELS; ++c) {
+                if (key.isActive(c))
+                    *out[c] = compute(c, iterations, decIteration, logIteration, logMaxIteration, difference);
+            }
+            return difference ? std::optional(*difference + decIteration) : std::nullopt;
+        }
+
+        /**
          * The length of all arrays must be width * height. out[channel] is skipped if the channel is inactive, or it is
          * the slope.
-         * @param levels length of iterations per pixel, 0 if it is unavailable
          * @return the range of the computed pixels
          */
-        IterationRange computeAll(const std::array<std::span<double>, MODULAR_CHANNELS> &out, const uint16_t width,
-                        const uint16_t height, const std::span<const double> logIterations,
-                        const std::span<const itt::ptb> iterations, const size_t levels,
-                        const std::span<const double> decIterations, const double logMaxIteration) const {
+        IterationRange computeAll(const std::array<std::span<double>, MODULAR_CHANNELS> &out,
+                                  const IterationMapView &map) const {
             std::mutex rangeMutex;
             IterationRange range;
             auto func = [&](const SIMDChunk &chunk) {
                 IterationRange chunkRange;
                 for (uint32_t k = 0; k < chunk.validLen; ++k) {
-                    const size_t i = static_cast<size_t>(chunk.data[k].y) * width + chunk.data[k].x;
-                    if (logIterations[i] < 0)
+                    const size_t i = map.getIndex(chunk.data[k].x, chunk.data[k].y);
+                    const double logIteration = map.logIterations[i];
+                    if (logIteration < 0)
                         continue; // not computed yet, keep the default value
 
-                    const auto raw = levels > 0 ? iterations.subspan(i * levels, levels) : std::span<const itt::ptb>();
-                    const double dec = levels > 0 ? decIterations[i] : 0;
-                    const std::optional<dex> difference = calcDifference(raw, logIterations[i], logMaxIteration);
-                    for (size_t c = 0; c < REMAINDER_CHANNELS; ++c) {
-                        if (key.isActive(c))
-                            out[c][i] = compute(c, raw, dec, logIterations[i], logMaxIteration, difference);
-                    }
-                    chunkRange.append(i, logIterations[i], logMaxIteration,
-                                      difference ? std::optional(*difference + dec) : std::nullopt);
+                    const std::optional<dex> difference =
+                            computePixel({&out[0][i], &out[1][i], &out[2][i]}, map.getIterations(i),
+                                         map.getDecIteration(i), logIteration, map.logMaxIteration);
+                    chunkRange.append(i, logIteration, map.logMaxIteration, difference);
                 }
                 std::scoped_lock lock(rangeMutex);
                 range.merge(chunkRange);
@@ -272,8 +286,8 @@ namespace merutilm::rff2 {
             // it must not be interrupted by the fractal calculation, so uses its own state
             ParallelRenderState state;
             constexpr uint32_t BLOCK_SIZE = 64;
-            ParallelDispatcher(state, width, height, std::max(1u, std::thread::hardware_concurrency()), BLOCK_SIZE,
-                               std::move(func))
+            ParallelDispatcher(state, static_cast<uint16_t>(map.width), static_cast<uint16_t>(map.height),
+                               std::max(1u, std::thread::hardware_concurrency()), BLOCK_SIZE, std::move(func))
                     .dispatch();
             return range;
         }

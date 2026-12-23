@@ -60,7 +60,7 @@ int main() {
                                       },
                               .optionalDeviceExtensions = {rff2::Constants::ExternalMemory::EXTENSION}},
                              {.framerate = rff2::Constants::Render::INIT_FPS,
-                              .name = "RFF 2.0",
+                              .name = "RFF2",
                               .icon = "../res/icon.png",
                               .widthInfo = {.min = rff2::Constants::Render::MIN_WINDOW_WIDTH,
                                             .max = GLFW_DONT_CARE,

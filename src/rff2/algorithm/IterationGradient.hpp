@@ -47,13 +47,7 @@ namespace merutilm::rff2 {
         constexpr static uint32_t BLOCK_SIZE = 64;
 
         const HNREPeriodMat &periodMat;
-        uint16_t width;
-        uint16_t height;
-        std::span<const double> logIterations;
-        std::span<const itt::ptb> iterations;
-        size_t levels;
-        std::span<const double> decIterations;
-        double logMaxIteration;
+        IterationMapView map;
         bool useDex;
 
     public:
@@ -61,17 +55,9 @@ namespace merutilm::rff2 {
         constexpr static double NOT_COMPUTED =
                 std::bit_cast<double>(std::array{NOT_COMPUTED_VALUE, NOT_COMPUTED_VALUE});
 
-        /**
-         * The arguments must be alive while using this.
-         * @param levels length of iterations per pixel, 0 if it is unavailable
-         */
-        explicit IterationGradient(const HNREPeriodMat &periodMat, const uint16_t width, const uint16_t height,
-                                   const std::span<const double> logIterations,
-                                   const std::span<const itt::ptb> iterations, const size_t levels,
-                                   const std::span<const double> decIterations, const double logMaxIteration) :
-            periodMat(periodMat), width(width), height(height), logIterations(logIterations), iterations(iterations),
-            levels(levels), decIterations(decIterations), logMaxIteration(logMaxIteration),
-            useDex(periodMat.isDexRequired()) {}
+        /** The arguments must be alive while using this. */
+        explicit IterationGradient(const HNREPeriodMat &periodMat, const IterationMapView &map) :
+            periodMat(periodMat), map(map), useDex(periodMat.isDexRequired()) {}
 
         /**
          * Generates the gradient of the columns xBegin to xEnd (exclusive). The right column of them must be computed.
@@ -85,37 +71,29 @@ namespace merutilm::rff2 {
                 for (uint32_t k = 0; k < chunk.validLen; ++k) {
                     const uint32_t x = xBegin + chunk.data[k].x;
                     const uint32_t y = chunk.data[k].y;
-                    out[getIndex(x, y)] = levels == 0 ? NOT_COMPUTED : compute(x, y);
+                    out[map.getIndex(x, y)] = map.levels == 0 ? NOT_COMPUTED : compute(x, y);
                 }
             };
             // it must not be interrupted by the fractal calculation, so uses its own state
             ParallelRenderState state;
-            ParallelDispatcher(state, static_cast<uint16_t>(xEnd - xBegin), height, threads, BLOCK_SIZE,
-                               std::move(func))
+            ParallelDispatcher(state, static_cast<uint16_t>(xEnd - xBegin), static_cast<uint16_t>(map.height),
+                               threads, BLOCK_SIZE, std::move(func))
                     .dispatch();
         }
 
     private:
-        [[nodiscard]] size_t getIndex(const uint32_t x, const uint32_t y) const {
-            return static_cast<size_t>(y) * width + x;
-        }
-
-        [[nodiscard]] std::span<const itt::ptb> getIterations(const size_t index) const {
-            return iterations.subspan(index * levels, levels);
-        }
-
         [[nodiscard]] double compute(const uint32_t x, const uint32_t y) const {
             std::array<size_t, OFFSETS.size()> pixels{};
             std::array<bool, OFFSETS.size()> available{};
             for (size_t i = 0; i < OFFSETS.size(); ++i) {
-                const int px = std::clamp(static_cast<int>(x) + OFFSETS[i][0], 0, width - 1);
-                const int py = std::clamp(static_cast<int>(y) + OFFSETS[i][1], 0, height - 1);
-                pixels[i] = getIndex(px, py);
+                const int px = std::clamp(static_cast<int>(x) + OFFSETS[i][0], 0, static_cast<int>(map.width) - 1);
+                const int py = std::clamp(static_cast<int>(y) + OFFSETS[i][1], 0, static_cast<int>(map.height) - 1);
+                pixels[i] = map.getIndex(px, py);
                 // the pixels not computed yet are considered as flat
-                if (logIterations[pixels[i]] < 0)
-                    pixels[i] = getIndex(x, y);
-                available[i] = IterationBase::isAvailable(getIterations(pixels[i]), logIterations[pixels[i]],
-                                                          logMaxIteration);
+                if (map.logIterations[pixels[i]] < 0)
+                    pixels[i] = map.getIndex(x, y);
+                available[i] = IterationBase::isAvailable(map.getIterations(pixels[i]), map.logIterations[pixels[i]],
+                                                          map.logMaxIteration);
             }
             const auto calc = [&](const Axis &axis) {
                 return useDex ? encode(calcDifference<dex>(axis, pixels, available))
@@ -129,29 +107,25 @@ namespace merutilm::rff2 {
         [[nodiscard]] Num calcDifference(const Axis &axis, const std::array<size_t, OFFSETS.size()> &pixels,
                                          const std::array<bool, OFFSETS.size()> &available) const {
             thread_local std::vector<int64_t> differences;
-            differences.assign(levels, 0);
+            differences.assign(map.levels, 0);
             double rest = 0;
             for (const auto &[positive, negative, weight]: axis) {
                 const size_t p = pixels[positive];
                 const size_t n = pixels[negative];
                 if (available[positive] && available[negative]) {
-                    const std::span<const itt::ptb> lhs = getIterations(p);
-                    const std::span<const itt::ptb> rhs = getIterations(n);
-                    for (size_t i = 0; i < levels; ++i) {
+                    const std::span<const itt::ptb> lhs = map.getIterations(p);
+                    const std::span<const itt::ptb> rhs = map.getIterations(n);
+                    for (size_t i = 0; i < map.levels; ++i) {
                         differences[i] += weight * static_cast<int64_t>(lhs[i] - rhs[i]);
                     }
-                    rest += static_cast<double>(weight) * (decIterations[p] - decIterations[n]);
+                    rest += static_cast<double>(weight) * (map.decIterations[p] - map.decIterations[n]);
                 } else {
                     rest += static_cast<double>(weight) *
-                            (toIteration(logIterations[p]) - toIteration(logIterations[n]));
+                            (IterationRange::toLimitedIteration(map.logIterations[p]) -
+                             IterationRange::toLimitedIteration(map.logIterations[n]));
                 }
             }
             return periodMat.expandDifference<Num>(differences) + Num(rest);
-        }
-
-        /** same as log_to_iteration() of the shader */
-        [[nodiscard]] static double toIteration(const double logIteration) {
-            return std::pow(10.0, std::min(logIteration, 300.0));
         }
 
         template<Number Num>

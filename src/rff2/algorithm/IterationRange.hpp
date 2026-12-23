@@ -4,6 +4,7 @@
 
 #pragma once
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <span>
@@ -58,6 +59,12 @@ namespace merutilm::rff2 {
             }
             logMin = std::min(logMin, other.logMin);
             logMax = std::max(logMax, other.logMax);
+        }
+
+        /** Restores the iteration from the logarithm without overflow. Same as log_to_iteration() of the shader. */
+        [[nodiscard]] static double toLimitedIteration(const double logIteration) {
+            constexpr double MAX_LOG = 300;
+            return std::pow(10.0, std::min(logIteration, MAX_LOG));
         }
 
         /** Converts the difference to double without overflow. */

@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-09-05.
+// Modified by Claude Opus 5.6 on 2026-12-24.
 //
 
 #pragma once
@@ -16,6 +17,7 @@ namespace merutilm::rff2 {
         std::mutex recomputeMutex;
         std::atomic<ComputeState> recomputeRequestedState = ComputeState::IDLE;
         std::atomic<RecomputeMode> recomputeMode = RecomputeMode::ALL;
+        std::atomic<uint64_t> recomputeRequestCount = 0; // the number of requests, to find the request of the others
 
         std::mutex resizeMutex;
         std::atomic<bool> resizeRequested = false;
@@ -43,6 +45,7 @@ namespace merutilm::rff2 {
         }
 
         void requestRecompute(const RecomputeMode mode = RecomputeMode::ALL) {
+            ++recomputeRequestCount;
             recomputeRequestedState = ComputeState::REQUESTED;
             recomputeMode = mode;
         }
