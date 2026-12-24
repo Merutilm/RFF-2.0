@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-05-14.
+// Modified by Claude Opus 5.6 on 2026-12-24.
 //
 
 #include "FnFile.hpp"
@@ -25,13 +26,17 @@ namespace merutilm::rff2 {
         }
     }
     void FnFile::saveMap(RFF2 &app) {
-        if (ImGui::Button("Save Map", ImVec2(-FLT_MIN, 0))) {
+        const auto data = app.getCurrentRenderData();
+        ImGui::BeginDisabled(!data);
+        const bool clicked = ImGui::Button("Save Map", ImVec2(-FLT_MIN, 0));
+        ImGui::EndDisabled();
+        if (clicked) {
             const auto path = IOUtilities::ioFileDialog(Constants::File::DESC_DYNAMIC_MAP, IOUtilities::SAVE_FILE,
                                                         Constants::File::EXT_DYNAMIC_MAP);
             if (path == nullptr) {
                 return;
             }
-            RFFBinary::exportFile(app.generateMap(), *path);
+            RFFBinary::exportFile(app.generateMap(*data), *path);
         }
     }
     void FnFile::saveImage(RFF2 &app) {
@@ -47,7 +52,7 @@ namespace merutilm::rff2 {
             if (path == nullptr) {
                 return;
             }
-            app.saveCurrentLocation(*path);
+            RFF2::saveCurrentLocation(*path, app.getSettings().fractal);
         }
     }
     void FnFile::loadShader(RFF2 &app) {

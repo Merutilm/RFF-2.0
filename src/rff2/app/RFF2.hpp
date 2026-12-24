@@ -46,7 +46,7 @@ namespace merutilm::rff2 {
         std::atomic<bool> updateFractalFrame = false;
 
         std::array<StatusBarInfo, Constants::Status::LENGTH> statusInfos = {};
-        std::unique_ptr<MB2RenderDataBase> renderData = nullptr;
+        std::shared_ptr<MB2RenderDataBase> renderData = nullptr;
         std::unique_ptr<CachedMemoryPool> memoryPool = nullptr;
         std::unique_ptr<CursorManager> cursorManager = nullptr;
         std::unique_ptr<ComputeShaderRenderManager> computeShaderManager = nullptr;
@@ -127,9 +127,9 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] static std::filesystem::path getBackupPath(const char *ext);
 
-        void saveBackup() const;
+        void saveBackup(const FractalSettings &frt) const;
 
-        void saveCurrentLocation(const std::filesystem::path &path) const;
+        static void saveCurrentLocation(const std::filesystem::path &path, const FractalSettings &frt);
 
         void saveCurrentShader(const std::filesystem::path &path) const;
 
@@ -146,7 +146,7 @@ namespace merutilm::rff2 {
 
         void moveCursorToCenter() const;
 
-        void beforeIterationFill(const Settings &s) const;
+        void beforeIterationFill(const Settings &s, const FractalSettings &requested) const;
 
         static void matchSettingsBeforeCreatingRenderData(Settings &s);
 
@@ -189,26 +189,34 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] ParallelRenderState &getState() { return state; }
 
-        [[nodiscard]] MB2RenderDataBase *getCurrentRenderData() const { return renderData.get(); }
+        /** The render thread can replace the data at any time, so it must be kept while it is used. */
+        [[nodiscard]] std::shared_ptr<MB2RenderDataBase> getCurrentRenderData() const {
+            std::scoped_lock lock(requests.recomputeMutex);
+            return renderData;
+        }
 
         [[nodiscard]] CachedMemoryPool &getApproxTableCache() const { return *memoryPool; }
 
         [[nodiscard]] UpdateRequests &getRequests() { return requests; }
 
 
-        void setCurrentPerturbator(std::unique_ptr<MB2RenderDataBase> data) { renderData = std::move(data); }
+        /** The previous data is destroyed after unlocking, if the other threads are not using it. */
+        void setCurrentRenderData(std::shared_ptr<MB2RenderDataBase> data) {
+            std::scoped_lock lock(requests.recomputeMutex);
+            renderData.swap(data);
+        }
 
         [[nodiscard]] BackgroundThreads &getBackgroundThreads() { return backgroundThreads; }
 
-        [[nodiscard]] RFFDynamicMapBinary generateMap() const {
+        [[nodiscard]] RFFDynamicMapBinary generateMap(const MB2RenderDataBase &data) const {
             const auto &buf = *renderer->pixelIterationBuffer;
             const bool raw = buf.isRawIterationValid();
             // the pixels not computed yet are saved as empty
             std::vector<double> logIterations = buf.logBuf().getData();
             std::ranges::replace(logIterations, LOG_ITERATION_NOT_COMPUTED, 0.0);
-            return RFFDynamicMapBinary{renderData->fractalSettings.general.logZoom,
-                                       renderData->getReference()->hnreMergedPeriod(),
-                                       renderData->fractalSettings.perturbation.logMaxIteration,
+            return RFFDynamicMapBinary{data.fractalSettings.general.logZoom,
+                                       data.getReference()->hnreMergedPeriod(),
+                                       data.fractalSettings.perturbation.logMaxIteration,
                                        std::move(logIterations),
                                        buf.getWidth(),
                                        buf.getHeight(),

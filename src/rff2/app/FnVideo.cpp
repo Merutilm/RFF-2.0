@@ -171,11 +171,12 @@ namespace merutilm::rff2 {
                             exportLocation(settings.fractal);
                         } else {
                             waitSaving();
+                            const auto data = app.getCurrentRenderData();
                             // the next calculation cannot start until the pixels are copied
                             std::scoped_lock lock(requests.recomputeMutex);
-                            if (isInterrupted())
+                            if (isInterrupted() || !data) // there is no reference if it was cancelled too early
                                 continue;
-                            saving = std::async(std::launch::async, [&dir, &exportLocation, map = app.generateMap(),
+                            saving = std::async(std::launch::async, [&dir, &exportLocation, map = app.generateMap(*data),
                                                                      fractal = settings.fractal] {
                                 map.exportAsKeyframe(dir);
                                 exportLocation(fractal);

@@ -128,11 +128,14 @@ namespace merutilm::rff2 {
     RFFResult RFF2::createAppropriateRenderData(const bool computeShader, const double logZoomTest,
                                                 const double startTime, const FractalSettings &frt, const dex dcMax,
                                                 const int64_t exp10, const size_t refInitialCapacity) {
+        const auto fnPublish = [this](std::shared_ptr<MB2RenderDataBase> data) {
+            setCurrentRenderData(std::move(data));
+        };
         if (computeShader) {
             if (logZoomTest <= Constants::Fractal::COMPUTESHADER_ZOOM_THRESHOLD) {
                 const RFFResult r = FloatMB2RenderData::createRenderData(
                         state, frt, computeShader, *memoryPool, dcMax, exp10, refInitialCapacity,
-                        getFnRefCalc(startTime), getFnCreatingTable(startTime), renderData);
+                        getFnRefCalc(startTime), getFnCreatingTable(startTime), fnPublish);
                 // the transform between the levels of HNRE can be larger than the zoom
                 if (r != RFFResults::SUCCESS || renderData->getReference()->hnreMaxLogTransform() <=
                                                         Constants::Fractal::COMPUTESHADER_ZOOM_THRESHOLD)
@@ -140,22 +143,25 @@ namespace merutilm::rff2 {
             }
             return FexMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
                                                       refInitialCapacity, getFnRefCalc(startTime),
-                                                      getFnCreatingTable(startTime), renderData);
+                                                      getFnCreatingTable(startTime), fnPublish);
         } else {
             if (logZoomTest > Constants::Fractal::MULTITHREAD_ZOOM_THRESHOLD) {
                 return DexMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
                                                           refInitialCapacity, getFnRefCalc(startTime),
-                                                          getFnCreatingTable(startTime), renderData);
+                                                          getFnCreatingTable(startTime), fnPublish);
             } else {
                 return DoubleMB2RenderData::createRenderData(state, frt, computeShader, *memoryPool, dcMax, exp10,
                                                              refInitialCapacity, getFnRefCalc(startTime),
-                                                             getFnCreatingTable(startTime), renderData);
+                                                             getFnCreatingTable(startTime), fnPublish);
             }
         }
     }
 
 
     RFFResult RFF2::locateMinibrot(const Settings &s, const double startTime, MB2LocateResult &result) {
+        if (!renderData)
+            return RFFResults::ERROR_NULL;
+
         const auto generateReference = [this, &s, startTime](const FractalSettings &frt) {
             const double logZoom = frt.general.logZoom;
             return createAppropriateRenderData(s.render.computeShader.use, logZoom, startTime, frt,
@@ -879,15 +885,14 @@ namespace merutilm::rff2 {
     }
 
 
-    void RFF2::saveBackup() const {
+    void RFF2::saveBackup(const FractalSettings &frt) const {
         auto path = getBackupPath(Constants::File::EXT_LOCATION);
-        saveCurrentLocation(path);
+        saveCurrentLocation(path, frt);
         path = getBackupPath(Constants::File::EXT_SHADER);
         saveCurrentShader(path);
     }
 
-    void RFF2::saveCurrentLocation(const std::filesystem::path &path) const {
-        const auto frt = settings.fractal; // clone the settings
+    void RFF2::saveCurrentLocation(const std::filesystem::path &path, const FractalSettings &frt) {
         const auto &center = frt.reference.center;
 
         RFFBinary::exportFile(RFFLocationBinary(frt.general.logZoom, center.real.to_string(), center.imag.to_string(),
@@ -953,8 +958,9 @@ namespace merutilm::rff2 {
 
     void RFF2::recomputeThreaded(RecomputeMode recomputeMode) {
 
-        state.createThread([this, recomputeMode] {
-            Settings s = this->settings; // clone the settings
+        // clone the settings here, because they are changed by this thread
+        state.createThread([this, recomputeMode, s = this->settings]() mutable {
+            const FractalSettings requested = s.fractal;
             const auto start = rootWindowContext->getWindow()->getTime();
             bool success = false;
 
@@ -987,21 +993,17 @@ namespace merutilm::rff2 {
                         }
 
                         renderData->fractalSettings.mpa = s.fractal.mpa;
-                        if (renderData->regenerateApprox(getFnCreatingTable(start)) != RFFResults::SUCCESS) {
-                            vkh::logger::log_err("Do not request \"recreate Approximation\" for incomplete reference!");
-                            success = false;
-                        } else {
-                            success = true;
-                        }
+                        // it can only be cancelled, because the reference is always completed
+                        success = renderData->regenerateApprox(getFnCreatingTable(start)) == RFFResults::SUCCESS;
                         break;
                     }
                     default:
                         throw vkh::exception_invalid_args("Unknown recompute mode");
                 }
-                loadSettingsFromRenderData(s);
 
                 if (success) {
-                    beforeIterationFill(s);
+                    loadSettingsFromRenderData(s);
+                    beforeIterationFill(s, requested);
                     success = fillIteration(start, s);
                 }
             } catch (allocation_cancelled &) {
@@ -1015,15 +1017,17 @@ namespace merutilm::rff2 {
     }
 
     void RFF2::moveCursorToCenter() const {
-        if (!renderData || !renderData->getReference())
+        const auto data = getCurrentRenderData();
+        if (!data)
             return;
 
-        const ReferenceDataBase &reference = *renderData->getReference();
+        const ReferenceDataBase &reference = *data->getReference();
         const int64_t exp10 =
                 Perturbator::getExp10WithSettings(settings.fractal.reference, settings.fractal.general.logZoom);
         auto offDex = static_cast<complex<dex>>(reference.hnreApproximateNucleusOffset(exp10));
-        if (renderData->getPerturbator()) {
-            offDex -= renderData->getPerturbator()->off;
+        {
+            std::scoped_lock lock(requests.recomputeMutex);
+            offDex -= data->offset;
         }
 
         const auto [width, height] = rootWindowContext->getSwapchain().getSwapchainExtent();
@@ -1037,7 +1041,7 @@ namespace merutilm::rff2 {
         }
     }
 
-    void RFF2::beforeIterationFill(const Settings &s) const {
+    void RFF2::beforeIterationFill(const Settings &s, const FractalSettings &requested) const {
         if (settings.explore.autoMoveCursorToCenter) {
             moveCursorToCenter();
         }
@@ -1045,7 +1049,7 @@ namespace merutilm::rff2 {
         renderer->descriptorStorage->iteration->setLogMaxIteration(s.fractal.perturbation.logMaxIteration);
 
         if (settings.file.autoSaveBackup)
-            saveBackup();
+            saveBackup(requested);
 
         assert(renderData->getReference());
         renderer->pixelIterationBuffer->reloadIterationBuf(renderData->getReference()->periodMat,
@@ -1099,13 +1103,19 @@ namespace merutilm::rff2 {
             if (!renderData || !renderData->getReference()) {
                 return RFFResults::ERROR_NULL;
             }
+            // the previous generation of the table was cancelled
+            if (!renderData->getPerturbator()) {
+                if (const RFFResult r = renderData->regenerateApprox(getFnCreatingTable(startTime));
+                    r != RFFResults::SUCCESS) {
+                    return r;
+                }
+            }
+            std::scoped_lock lock(requests.recomputeMutex);
             if (const RFFResult r = renderData->translate(frt.general.logZoom, frt.perturbation, frt.reference.center);
                 r != RFFResults::SUCCESS) {
                 return r;
             }
         } else {
-            renderData = nullptr;
-
             if (const RFFResult r = createAppropriateRenderData(s.render.computeShader.use, logZoom, startTime, frt,
                                                                 dcMax, exp10, capacity);
                 r != RFFResults::SUCCESS) {

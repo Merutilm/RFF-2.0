@@ -70,8 +70,7 @@ namespace merutilm::rff2 {
         }
         ImGuiUtils::HelpMarker("Sets the imaginary part of center.");
 
-        if (app.getCurrentRenderData() && app.getCurrentRenderData()->getReference() &&
-            app.getCurrentRenderData()->getReference()->hnreCount() > 1) {
+        if (const auto data = app.getCurrentRenderData(); data && data->getReference()->hnreCount() > 1) {
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.5, 0.5, 1));
             ImGui::TextUnformatted("  [!] HNRE has been activated. The location may be inaccurate!");
             ImGui::PopStyleColor();
@@ -241,7 +240,8 @@ namespace merutilm::rff2 {
         ImGuiUtils::BeginSettings("HNRE (Experimental)");
         auto &hnre = app.getSettings().fractal.hnre;
         auto &hnreRequests = hnre.hnrePeriodRequests;
-        const auto *ref = app.getCurrentRenderData() ? app.getCurrentRenderData()->getReference() : nullptr;
+        const auto data = app.getCurrentRenderData();
+        const auto *ref = data ? data->getReference() : nullptr;
         bool addCheck = ref && ref->hnreHighestData().logW4Norm < Constants::Fractal::HNRE_MAX_W4_LOG_RADIUS &&
                         ref->hnreHighestPeriodMultiplier() >= dex(Constants::Fractal::HNRE_MIN_PERIOD_MULTIPLIER) &&
                         ref->hnreCount() == hnreRequests.levels() + 1;

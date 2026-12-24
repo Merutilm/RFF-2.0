@@ -52,7 +52,7 @@ namespace merutilm::rff2 {
     }
 
     void FnExplore::moveToCenter(RFF2 &app) {
-        const MB2RenderDataBase *renderData = app.getCurrentRenderData();
+        const auto renderData = app.getCurrentRenderData();
         auto &frt = app.getSettings().fractal;
         const bool disable = !renderData || !renderData->getReference();
         if (disable)
@@ -72,7 +72,7 @@ namespace merutilm::rff2 {
 
     void FnExplore::goToOriginalReference(RFF2 &app) {
 
-        MB2RenderDataBase *renderData = app.getCurrentRenderData();
+        const auto renderData = app.getCurrentRenderData();
 
         auto &frt = app.getSettings().fractal;
 
@@ -83,12 +83,7 @@ namespace merutilm::rff2 {
             assert(renderData->getReference());
             frt.reference.center = renderData->getReference()->c;
             frt.general.logZoom = renderData->getReference()->generalSettings.logZoom;
-            if (renderData->translate(frt.general.logZoom, app.getSettings().fractal.perturbation,
-                                      frt.reference.center) == RFFResults::SUCCESS) {
-                app.getRequests().requestRecompute();
-            } else {
-                vkh::logger::log_err("Please do not try to use incomplete Reference.");
-            }
+            app.getRequests().requestRecompute(); // the render thread translates the reference
         }
         if (disable)
             ImGui::EndDisabled();
@@ -96,7 +91,7 @@ namespace merutilm::rff2 {
 
     void FnExplore::locateCenteredReference(RFF2 &app) {
 
-        auto data = app.getCurrentRenderData();
+        const auto data = app.getCurrentRenderData();
         Settings &settings = app.getSettings();
 
         const bool disable = !data || !data->getReference();
@@ -106,25 +101,25 @@ namespace merutilm::rff2 {
         if (!settings.fractal.reference.reuse && ImGui::Button("Locate Centered Reference", ImVec2(-FLT_MIN, 0))) {
             ParallelRenderState &state = app.getState();
 
-            state.createThread([&app, &settings] {
+            state.createThread([&app, &settings, s = settings] {
                 const double startTime = app.rootWindowContext->getWindow()->getTime();
 
                 MB2LocateResult locateResult;
-                if (const RFFResult result = app.locateMinibrot(settings, startTime, locateResult); result != RFFResults::SUCCESS) {
+                if (const RFFResult result = app.locateMinibrot(s, startTime, locateResult); result != RFFResults::SUCCESS) {
                     if (result != RFFResults::CANCELLED) {
                         vkh::logger::log_err("Failed to locate Minibrot! reason: {}", result.message);
                     }
                     return;
                 }
 
-                Settings matched = settings;
+                Settings matched = s;
                 RFF2::matchSettingsBeforeCreatingRenderData(matched);
                 FractalSettings &frt = matched.fractal;
                 frt.reference.center = locateResult.center;
                 frt.general.logZoom = locateResult.logZoom;
-                const dex dcMax = app.calcDcMax(frt.general.logZoom, settings.render.display.clarityMultiplier);
+                const dex dcMax = app.calcDcMax(frt.general.logZoom, s.render.display.clarityMultiplier);
                 const int64_t refExp10 = Perturbator::getExp10WithSettings(frt.reference, frt.general.logZoom);
-                if (app.createAppropriateRenderData(settings.render.computeShader.use, frt.general.logZoom, startTime,
+                if (app.createAppropriateRenderData(s.render.computeShader.use, frt.general.logZoom, startTime,
                                                     frt, dcMax,
                                                     refExp10, // TODO change calcTotalLength to matching period
                                                     app.getCurrentRenderData()->getReference()->calcTotalLength()) == RFFResults::SUCCESS) {
@@ -141,7 +136,7 @@ namespace merutilm::rff2 {
     void FnExplore::locateMinibrot(RFF2 &app) {
 
         Settings &settings = app.getSettings();
-        const MB2RenderDataBase *data = app.getCurrentRenderData();
+        const auto data = app.getCurrentRenderData();
         const bool disabled = !data || !data->getReference();
         if (disabled)
             ImGui::BeginDisabled();
@@ -155,19 +150,12 @@ namespace merutilm::rff2 {
             if (ImGui::Button("Locate Minibrot", ImVec2(-FLT_MIN, 0))) {
 
                 app.getState().cancel();
-                app.getState().createThread([&app, data, &settings] {
-                    const auto ref = data->getReference();
-
-                    if (ref == nullptr) {
-                        vkh::logger::log_err("Please wait until the calculation is complete.");
-                        return;
-                    }
-
+                app.getState().createThread([&app, &settings, s = settings] {
                     const double startTime = app.rootWindowContext->getWindow()->getTime();
 
                     MB2LocateResult locateResult;
 
-                    if (RFFResult result = app.locateMinibrot(settings, startTime, locateResult);
+                    if (RFFResult result = app.locateMinibrot(s, startTime, locateResult);
                         result != RFFResults::SUCCESS) {
                         if (result != RFFResults::CANCELLED) {
                             vkh::logger::log_err("Failed to locate Minibrot! reason: {}", result.message);
