@@ -324,7 +324,8 @@ namespace merutilm::rff2 {
             }
             if (key == shaderKey || !useModular) {
                 shaderKey = key;
-                return sourceChanged && !defaultRemained;
+                // it is called before the first resize() when the app starts
+                return sourceChanged && visibleLogIterationBuf && !defaultRemained;
             }
             shaderKey = key;
             // the gradient does not depend on the lengths

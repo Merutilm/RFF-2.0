@@ -134,6 +134,8 @@ namespace merutilm::rff2 {
 
 
                     while (logZoom > Constants::Fractal::ZOOM_MIN) {
+                        // the button pressed after the previous keyframe was finished must not complete this one
+                        app.getKeyframeProgressInfo().setCurrentframeAsCompleted = false;
                         if (nextFrame || requests.recomputeRequestedState == ComputeState::CANCELLED) {
                             // incomplete frame
                             requests.requestRecompute();
