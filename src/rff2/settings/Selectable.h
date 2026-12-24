@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-05-04.
+// Modified by Claude Opus 5.6 on 2026-12-24.
 //
 
 #pragma once
@@ -10,6 +11,7 @@
 #include "PerturbationMainIterator.hpp"
 #include "ShdIterationColoringMethod.hpp"
 #include "ShdPalSingleIterationColoringMethod.h"
+#include "ShdPaletteLevel.hpp"
 #include "ShdStripeType.h"
 
 
@@ -40,6 +42,30 @@ namespace merutilm::rff2 {
                     SINGLE_DIRECTION,
                     SMOOTH,
                     SQUARED
+                };
+            }
+            if constexpr (std::is_same_v<E, ShdPaletteColorSource>) {
+                using enum ShdPaletteColorSource;
+                return {
+                    COLOR_LIST,
+                    GRADIENT,
+                    WAVE
+                };
+            }
+            if constexpr (std::is_same_v<E, ShdGradientInterpolation>) {
+                using enum ShdGradientInterpolation;
+                return {
+                    LINEAR,
+                    SMOOTH,
+                    STEP
+                };
+            }
+            if constexpr (std::is_same_v<E, ShdGradientColorSpace>) {
+                using enum ShdGradientColorSpace;
+                return {
+                    SRGB,
+                    OKLAB,
+                    HSV
                 };
             }
             if constexpr (std::is_same_v<E, PerturbationMainIterator>) {
@@ -82,6 +108,33 @@ namespace merutilm::rff2 {
                     default: break;
                 }
             }
+            if constexpr (std::is_same_v<E, ShdPaletteColorSource>) {
+                switch (value) {
+                    using enum ShdPaletteColorSource;
+                    case COLOR_LIST: return "Color List";
+                    case GRADIENT: return "Gradient";
+                    case WAVE: return "Wave";
+                    default: break;
+                }
+            }
+            if constexpr (std::is_same_v<E, ShdGradientInterpolation>) {
+                switch (value) {
+                    using enum ShdGradientInterpolation;
+                    case LINEAR: return "Linear";
+                    case SMOOTH: return "Smooth";
+                    case STEP: return "Step";
+                    default: break;
+                }
+            }
+            if constexpr (std::is_same_v<E, ShdGradientColorSpace>) {
+                switch (value) {
+                    using enum ShdGradientColorSpace;
+                    case SRGB: return "sRGB";
+                    case OKLAB: return "Oklab";
+                    case HSV: return "HSV";
+                    default: break;
+                }
+            }
             if constexpr (std::is_same_v<E, PerturbationMainIterator>) {
                 switch (value) {
                     using enum PerturbationMainIterator;
@@ -94,4 +147,4 @@ namespace merutilm::rff2 {
             return "Unknown Symbol";
         }
     };
-}
+}

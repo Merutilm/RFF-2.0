@@ -99,9 +99,16 @@ namespace merutilm::rff2 {
         RFF2Renderer &operator=(RFF2Renderer &&) = delete;
 
 
-        /** Uploads the modular lengths. The staging buffers must be filled with the same key. */
+        /**
+         * Uploads the modular lengths, and reallocates the modular buffer if the number of the channels is changed.
+         * The staging buffers must be filled with the same key.
+         */
         void displayModular(const bool filled = true) {
             const ModularIterationKey key = filled ? pixelIterationBuffer->getModularKey() : ModularIterationKey{};
+            // all channels are empty after the buffer is reallocated
+            updateStagingBuffer |= descriptorStorage->iteration->resetModularBuffer(
+                    pixelIterationBuffer->getWidth(), pixelIterationBuffer->getHeight(),
+                    pixelIterationBuffer->getModularChannels());
             descriptorStorage->iteration->setModularLengths(key.lengths);
 
             // keep the previous range if no pixels are computed yet
@@ -127,6 +134,15 @@ namespace merutilm::rff2 {
                     wc.getWindow()->getTime());
             descriptorStorage->iteration->setPaletteDistribution(displayedDistribution.ranks,
                                                                  displayedDistribution.modular, settings.shader.palette);
+            descriptorStorage->iteration->setPaletteStrengths(displayedDistribution.createStrengths(
+                    settings.shader.palette, getPaletteIntervalLength()));
+        }
+
+        /** The interval of the lowest level of the palette. */
+        [[nodiscard]] double getPaletteIntervalLength() const {
+            const AutoInterval &interval =
+                    descriptorStorage->iteration->getAutoIntervals()[static_cast<size_t>(ModularChannel::PALETTE)];
+            return interval.isActive() ? interval.length : settings.shader.palette.iterationInterval;
         }
 
     protected:
@@ -243,7 +259,7 @@ namespace merutilm::rff2 {
                                                           ctx.buffer, 0, ctx.bufferSize, VK_PIPELINE_STAGE_TRANSFER_BIT,
                                                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
-                for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
+                for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
                     if (pixelIterationBuffer->getModularKey().isActive(i)) {
                         descriptorStorage->iteration->cmdRefreshModular(
                                 commandBuffer, pixelIterationBuffer->modularBuf(i).getContext(), i);

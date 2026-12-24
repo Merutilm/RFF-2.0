@@ -250,7 +250,7 @@ The video is encoded by `NVENC` if an NVIDIA GPU is available, otherwise by the 
 
 ### Since 3.0
 The code and some shaders have been rewritten based on `AI-generated code`. 
-This accounts for approximately `30.6%` of the total source code. All of the following were implemented with `Claude Opus 5.6`.
+This accounts for approximately `35.8%` of the total source code. All of the following were implemented with `Claude Opus 5.6`.
 
 #### Based on my theory, design or idea
 - `HNRE-General` : The period matrix, push/pop of the levels, and the conditions that detect interference and FPG escape are my own work.
@@ -259,6 +259,8 @@ and the extension of `Locate Minibrot`.
 - `Modular Iteration` : Based on my `HNRE` period matrix. It connects the renderer, shaders, map files and video, to get accurate colors at extremely high iterations.
 - Automatic interval of the palette, stripe and slope : Based on my idea of real-time min/max iteration and the difference of iteration vectors.
 - Color continuity of the video between the keyframes : Based on my ideas of using the minimum iteration of the next keyframe as the reference pixel, and changing the color itself instead of the iteration.
+- Palette with multiple levels : Based on my ideas of storing all levels in a single color list with offsets, using integer multiples of the lower period,
+weakening the higher levels if the range of the iterations is small, and repeating a palette with the powers of its period.
 - Lossless compression of `.rfm` : Includes my idea of storing the same iteration arrays only once.
 
 #### Proposed by the AI
@@ -266,6 +268,7 @@ and the extension of `Locate Minibrot`.
 - Palette that equalizes the area of the colors : It started from my idea of ignoring extreme iterations.
 
 #### Others
+- Gradient editor, wave and random generator of the palette.
 - Port of `HNRE` and `Modular Iteration` to the Compute Shader.
 - Exact gradient of the slope, calculated from the iterations of each level.
 

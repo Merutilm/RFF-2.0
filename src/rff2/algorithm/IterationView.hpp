@@ -12,8 +12,5 @@ namespace merutilm::rff2 {
         std::span<itt::ptb> iterationsArray;
         double *logIteration;
         double *decIteration;
-        double *paletteMod;
-        double *stripe1Mod;
-        double *stripe2Mod;
     };
 }

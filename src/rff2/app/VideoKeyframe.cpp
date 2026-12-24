@@ -23,8 +23,8 @@ namespace merutilm::rff2 {
             if (!settings.fractal.perturbation.modularIteration)
                 return {};
             ModularIterationKey key = ModularIterationKey::from(settings.shader);
-            for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
-                if ((i == PALETTE_CHANNEL) != palette) {
+            for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
+                if (ModularIterationKey::isPalette(i) != palette) {
                     key.lengths[i] = 0;
                     key.automatic[i] = false;
                 }
@@ -44,7 +44,9 @@ namespace merutilm::rff2 {
     }
 
     std::span<const double> VideoKeyframeMap::getChannel(const size_t channel) const {
-        const size_t len = modular.size() / VIDEO_MODULAR_CHANNELS;
+        if (modular.empty())
+            return {};
+        const size_t len = map->logIterations.size();
         return std::span(modular).subspan(channel * len, len);
     }
 
@@ -55,11 +57,14 @@ namespace merutilm::rff2 {
             return IterationRange::from(view.logIterations, view.logMaxIteration);
 
         const size_t len = view.logIterations.size();
+        const ModularIterationKey &key = modularIteration.getKey();
+        // the palette must be computed first, because the others do not have the groups
         if (modular.empty())
-            modular = ParallelRange::createArray<double>(len * VIDEO_MODULAR_CHANNELS);
-        std::array<std::span<double>, MODULAR_CHANNELS> out;
-        for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
-            out[i] = std::span(modular).subspan((i == PALETTE_CHANNEL ? paletteChannel : i) * len, len);
+            modular = ParallelRange::createArray<double>(len * key.countChannels(VIDEO_MODULAR_CHANNELS));
+        std::array<std::span<double>, ALL_MODULAR_CHANNELS> out;
+        for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
+            if (key.isRemainder(i))
+                out[i] = std::span(modular).subspan((i == PALETTE_CHANNEL ? paletteChannel : i) * len, len);
         }
         return modularIteration.computeAll(out, view);
     }
@@ -108,10 +113,11 @@ namespace merutilm::rff2 {
         result.zoomed.map = readMap(directory, id);
         result.generatePalettes(directory, settings, previous);
         result.generateIntervals(settings, previous);
-        if (createKey(settings, false).isActive(static_cast<size_t>(ModularChannel::SLOPE)))
-            result.generateGradients(previous);
+        // the gradient is also stored to this
         if (!result.hasZoomed())
             result.zoomed.modular = ParallelRange::createArray<double>(result.normal.modular.size());
+        if (createKey(settings, false).isActive(static_cast<size_t>(ModularChannel::SLOPE)))
+            result.generateGradients(previous);
         return result;
     }
 
@@ -172,7 +178,8 @@ namespace merutilm::rff2 {
         const bool finished = nextPalette.id == id + 1;
         if (finished) {
             palette = nextPalette;
-            palette.distribution.ranks = palette.distribution.ranks.withoutWholeCycles(shader.autoIntervalCycles);
+            palette.distribution.ranks = palette.distribution.ranks.withoutWholeCycles(
+                    shader.autoIntervalCycles / shader.calcTotalMultiplier());
         }
         const IterationRange range = normal.computeModular(palette.normalIteration, useModular);
         if (finished && hasZoomed()) {
@@ -220,7 +227,7 @@ namespace merutilm::rff2 {
                                           const VideoKeyframe *previous) {
         for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
             if (previous != nullptr)
-                normal.intervals[i].phase = std::fmod(previous->zoomed.intervals[i].phase, 1);
+                normal.intervals[i].phase = std::fmod(previous->zoomed.intervals[i].phase, sources[i].period);
             zoomed.intervals[i] =
                     zoomed.intervals[i].aligned(sources[i].iterationColoring, normal.intervals[i], modularLengths[i]);
         }

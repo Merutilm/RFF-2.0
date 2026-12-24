@@ -50,7 +50,7 @@ namespace merutilm::rff2 {
         initialize();
         applyShaderSettings(settings);
         refreshResizeParams(rootWindowContext->getSwapchain().getSwapchainExtent());
-        checkBackupLoad();
+        askBackupLoad();
         requests.requestRecompute();
     }
 
@@ -584,7 +584,6 @@ namespace merutilm::rff2 {
         // shared
         renderer->descriptorStorage->batchResult->resizeBatchResultBuffer(rootWindowContext->getCommandPool(), iw, ih);
         renderer->descriptorStorage->iteration->resetIterationBuffer(rootWindowContext->getCommandPool(), iw, ih);
-        renderer->descriptorStorage->iteration->resetModularBuffer(iw, ih, useModular);
 
         // unique
         renderer->rccDownsample->downsample->setRescaledResolution(GPCDownsampleForBlur::DESC_INDEX_RESAMPLE_IMAGE_FOG,
@@ -621,11 +620,8 @@ namespace merutilm::rff2 {
         state.cancel();
         rootWindowContext->core.getLogicalDevice().waitDeviceIdle();
 
-        const uint32_t w = buffer->getWidth();
-        const uint32_t h = buffer->getHeight();
         const bool filled = !buffer->isDefaultRemained();
         buffer->setUseModular(useModular);
-        renderer->descriptorStorage->iteration->resetModularBuffer(w, h, useModular);
         if (filled)
             buffer->fill();
 
@@ -940,7 +936,7 @@ namespace merutilm::rff2 {
                                     static_cast<float>(my) * multiplier);
     }
 
-    void RFF2::checkBackupLoad() {
+    void RFF2::askBackupLoad() {
         auto path = getBackupPath(Constants::File::EXT_LOCATION);
         if (std::filesystem::exists(path) &&
             vkh::logger::messagebox_yn("Info", "Last rendered data has been found. Do you want to load it?")) {

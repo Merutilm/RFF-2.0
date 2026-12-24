@@ -77,13 +77,41 @@ vec2 get_gradient_zoomed(ivec2 iter_coord, ivec2 offset) {
     return unpack_gradient(get_modular_zoomed(IMC_SLOPE, iter_coord, offset));
 }
 
-vec3 get_color_normal(double log_iteration, ivec2 iter_coord, ivec2 offset) {
-    return palette_get_color(log_iteration, get_modular_normal(IMC_PALETTE, iter_coord, offset), get_modular_normal(IMC_NEXT_PALETTE, iter_coord, offset)).rgb
+float get_log_rate_normal(ivec2 iter_coord, ivec2 offset, float scale) {
+    if (!palette_is_rate_used()) return PALETTE_RATE_UNAVAILABLE;
+    vec2 gradients[PALETTE_RATE_SAMPLES];
+    for (uint i = 0; i < PALETTE_RATE_SAMPLES; ++i) {
+        gradients[i] = get_gradient_normal(iter_coord, offset + palette_get_rate_offset(i));
+    }
+    return palette_get_log_rate(gradients, scale);
+}
+
+vec3 get_color_normal(double log_iteration, ivec2 iter_coord, ivec2 offset, float scale) {
+    double palette_iterations[PALETTE_GROUP_COUNT] = double[PALETTE_GROUP_COUNT](0, 0, 0, 0);
+    uint group_count = palette_get_group_count();
+    for (uint i = 0; i < group_count; ++i) {
+        palette_iterations[i] = get_modular_normal(palette_get_group_channel(i), iter_coord, offset);
+    }
+    return palette_get_color(log_iteration, palette_iterations, get_modular_normal(IMC_NEXT_PALETTE, iter_coord, offset), get_log_rate_normal(iter_coord, offset, scale)).rgb
     * stripe_get_multiplier(log_iteration, get_modular_normal(IMC_STRIPE1, iter_coord, offset), get_modular_normal(IMC_STRIPE2, iter_coord, offset));
 }
 
-vec3 get_color_zoomed(double log_iteration, ivec2 iter_coord, ivec2 offset) {
-    return palette_get_color(log_iteration, get_modular_zoomed(IMC_PALETTE, iter_coord, offset), get_modular_zoomed(IMC_NEXT_PALETTE, iter_coord, offset)).rgb
+float get_log_rate_zoomed(ivec2 iter_coord, ivec2 offset, float scale) {
+    if (!palette_is_rate_used()) return PALETTE_RATE_UNAVAILABLE;
+    vec2 gradients[PALETTE_RATE_SAMPLES];
+    for (uint i = 0; i < PALETTE_RATE_SAMPLES; ++i) {
+        gradients[i] = get_gradient_zoomed(iter_coord, offset + palette_get_rate_offset(i));
+    }
+    return palette_get_log_rate(gradients, scale);
+}
+
+vec3 get_color_zoomed(double log_iteration, ivec2 iter_coord, ivec2 offset, float scale) {
+    double palette_iterations[PALETTE_GROUP_COUNT] = double[PALETTE_GROUP_COUNT](0, 0, 0, 0);
+    uint group_count = palette_get_group_count();
+    for (uint i = 0; i < group_count; ++i) {
+        palette_iterations[i] = get_modular_zoomed(palette_get_group_channel(i), iter_coord, offset);
+    }
+    return palette_get_color(log_iteration, palette_iterations, get_modular_zoomed(IMC_NEXT_PALETTE, iter_coord, offset), get_log_rate_zoomed(iter_coord, offset, scale)).rgb
     * stripe_get_multiplier(log_iteration, get_modular_zoomed(IMC_STRIPE1, iter_coord, offset), get_modular_zoomed(IMC_STRIPE2, iter_coord, offset));
 }
 
@@ -114,13 +142,14 @@ bool is_cacheable(ColorRegion region) {
 }
 
 // calculates the colors of the region together with the other invocations of the workgroup
-void fill_color_cache(ColorRegion region, bool zoomed) {
+// scale : how much the map is magnified
+void fill_color_cache(ColorRegion region, bool zoomed, float scale) {
     barrier();
     uint count = is_cacheable(region) ? region.size.x * region.size.y : 0;
     for (uint i = gl_LocalInvocationIndex; i < count; i += gl_WorkGroupSize.x * gl_WorkGroupSize.y) {
         ivec2 map_coord = region.begin + ivec2(i % region.size.x, i / region.size.x);
-        color_cache[i] = zoomed ? get_color_zoomed(get_log_iteration_zoomed(map_coord, ivec2(0)), map_coord, ivec2(0))
-        : get_color_normal(get_log_iteration_normal(map_coord, ivec2(0)), map_coord, ivec2(0));
+        color_cache[i] = zoomed ? get_color_zoomed(get_log_iteration_zoomed(map_coord, ivec2(0)), map_coord, ivec2(0), scale)
+        : get_color_normal(get_log_iteration_normal(map_coord, ivec2(0)), map_coord, ivec2(0), scale);
     }
     barrier();
 }
@@ -167,12 +196,12 @@ void main() {
 
     ColorRegion nregion = get_color_region(center, nsr);
     bool ncached = is_cacheable(nregion);
-    fill_color_cache(nregion, false);
+    fill_color_cache(nregion, false, nsr);
 
-    vec3 nc00 = ncached ? get_cached_color(nregion, ntx_i, ivec2(0, 0)) : get_color_normal(n00, ntx_i, ivec2(0, 0));
-    vec3 nc10 = ncached ? get_cached_color(nregion, ntx_i, ivec2(1, 0)) : get_color_normal(n10, ntx_i, ivec2(1, 0));
-    vec3 nc01 = ncached ? get_cached_color(nregion, ntx_i, ivec2(0, 1)) : get_color_normal(n01, ntx_i, ivec2(0, 1));
-    vec3 nc11 = ncached ? get_cached_color(nregion, ntx_i, ivec2(1, 1)) : get_color_normal(n11, ntx_i, ivec2(1, 1));
+    vec3 nc00 = ncached ? get_cached_color(nregion, ntx_i, ivec2(0, 0)) : get_color_normal(n00, ntx_i, ivec2(0, 0), nsr);
+    vec3 nc10 = ncached ? get_cached_color(nregion, ntx_i, ivec2(1, 0)) : get_color_normal(n10, ntx_i, ivec2(1, 0), nsr);
+    vec3 nc01 = ncached ? get_cached_color(nregion, ntx_i, ivec2(0, 1)) : get_color_normal(n01, ntx_i, ivec2(0, 1), nsr);
+    vec3 nc11 = ncached ? get_cached_color(nregion, ntx_i, ivec2(1, 1)) : get_color_normal(n11, ntx_i, ivec2(1, 1), nsr);
 
     vec3 nc0 = nc00 - (nc00 - nc10) * nrt.x;
     vec3 nc1 = nc01 - (nc01 - nc11) * nrt.x;
@@ -188,7 +217,7 @@ void main() {
 
     ColorRegion zregion = get_color_region(center, zsr);
     bool zcached = is_cacheable(zregion);
-    fill_color_cache(zregion, true);
+    fill_color_cache(zregion, true, zsr);
 
     if (ztx.x >= iteration_info_settings.extent.x - 1 || ztx.y >= iteration_info_settings.extent.y - 1 || ztx.x < 0 || ztx.y < 0 || z00 == 0) {
         set_iteration_output(ivec2(gl_GlobalInvocationID.xy), n, interpolate_gradient(
@@ -198,10 +227,10 @@ void main() {
         imageStore(merged_image_output, ivec2(gl_GlobalInvocationID.xy), vec4(nc, 1));
 
     } else {
-        vec3 zc00 = zcached ? get_cached_color(zregion, ztx_i, ivec2(0, 0)) : get_color_zoomed(z00, ztx_i, ivec2(0, 0));
-        vec3 zc10 = zcached ? get_cached_color(zregion, ztx_i, ivec2(1, 0)) : get_color_zoomed(z10, ztx_i, ivec2(1, 0));
-        vec3 zc01 = zcached ? get_cached_color(zregion, ztx_i, ivec2(0, 1)) : get_color_zoomed(z01, ztx_i, ivec2(0, 1));
-        vec3 zc11 = zcached ? get_cached_color(zregion, ztx_i, ivec2(1, 1)) : get_color_zoomed(z11, ztx_i, ivec2(1, 1));
+        vec3 zc00 = zcached ? get_cached_color(zregion, ztx_i, ivec2(0, 0)) : get_color_zoomed(z00, ztx_i, ivec2(0, 0), zsr);
+        vec3 zc10 = zcached ? get_cached_color(zregion, ztx_i, ivec2(1, 0)) : get_color_zoomed(z10, ztx_i, ivec2(1, 0), zsr);
+        vec3 zc01 = zcached ? get_cached_color(zregion, ztx_i, ivec2(0, 1)) : get_color_zoomed(z01, ztx_i, ivec2(0, 1), zsr);
+        vec3 zc11 = zcached ? get_cached_color(zregion, ztx_i, ivec2(1, 1)) : get_color_zoomed(z11, ztx_i, ivec2(1, 1), zsr);
 
         vec3 zc0 = zc00 - (zc00 - zc10) * zrt.x;
         vec3 zc1 = zc01 - (zc01 - zc11) * zrt.x;

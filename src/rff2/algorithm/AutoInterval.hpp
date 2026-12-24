@@ -22,12 +22,13 @@ namespace merutilm::rff2 {
         ShdIterationColoringMethod iterationColoring;
         double cycles; // how many times it is repeated from the minimum to the maximum
         double animationSpeed;
+        double period = 1; // the colors are the same if it is repeated this many times
 
         /** The order is the same as ModularChannel. */
         [[nodiscard]] static std::array<AutoIntervalSource, MODULAR_CHANNELS> from(const ShaderSettings &shader) {
             const auto &[palette, stripe, surface] = std::tie(shader.palette, shader.stripe, shader.surface);
             return {{{palette.autoInterval, palette.iterationColoring, palette.autoIntervalCycles,
-                      palette.animationSpeed},
+                      palette.animationSpeed, palette.calcTotalMultiplier()},
                      {stripe.autoInterval, stripe.iterationColoring, stripe.firstIntervalCycles, stripe.animationSpeed},
                      {stripe.autoInterval, stripe.iterationColoring, stripe.secondIntervalCycles,
                       stripe.animationSpeed},
@@ -120,6 +121,23 @@ namespace merutilm::rff2 {
             }
         }
 
+        /** log10(max - min) in the unit of the coloring method, available even if the iteration is not representable. */
+        [[nodiscard]] static double calcLogLength(const ShdIterationColoringMethod method,
+                                                  const IterationRange &range) {
+            if (method == ShdIterationColoringMethod::LINEAR && range.hasDifference) {
+                const dex length = range.maxDifference - range.minDifference;
+                return length > dex::ZERO ? rff_math::log10(length) : -Constants::Fractal::MAX_LOG_INTERVAL;
+            }
+            const double logMin = range.logMin;
+            const double logMax = range.logMax;
+            if (logMax <= logMin)
+                return -Constants::Fractal::MAX_LOG_INTERVAL; // it will be replaced by the minimum length
+            if (method == ShdIterationColoringMethod::LOG)
+                return std::log10(logMax - logMin);
+            const double scale = method == ShdIterationColoringMethod::SQUARE_ROOT ? 0.5 : 1;
+            return logMax * scale + std::log10(-std::expm1((logMin - logMax) * scale * std::numbers::ln10));
+        }
+
     private:
         /** (start of b) - (start of a) in the unit of the coloring method. */
         [[nodiscard]] static double calcStartDifference(const ShdIterationColoringMethod method, const AutoInterval &a,
@@ -136,23 +154,6 @@ namespace merutilm::rff2 {
             const bool logAvailable = std::max(startA, startB) * LOG_ERROR < modularLength * 0.25;
             const double expected = logAvailable ? startB - startA : 0;
             return difference + modularLength * std::round((expected - difference) / modularLength);
-        }
-
-        /** log10(max - min) in the unit of the coloring method, available even if the iteration is not representable. */
-        [[nodiscard]] static double calcLogLength(const ShdIterationColoringMethod method,
-                                                  const IterationRange &range) {
-            if (method == ShdIterationColoringMethod::LINEAR && range.hasDifference) {
-                const dex length = range.maxDifference - range.minDifference;
-                return length > dex::ZERO ? rff_math::log10(length) : -Constants::Fractal::MAX_LOG_INTERVAL;
-            }
-            const double logMin = range.logMin;
-            const double logMax = range.logMax;
-            if (logMax <= logMin)
-                return -Constants::Fractal::MAX_LOG_INTERVAL; // it will be replaced by the minimum length
-            if (method == ShdIterationColoringMethod::LOG)
-                return std::log10(logMax - logMin);
-            const double scale = method == ShdIterationColoringMethod::SQUARE_ROOT ? 0.5 : 1;
-            return logMax * scale + std::log10(-std::expm1((logMin - logMax) * scale * std::numbers::ln10));
         }
 
         [[nodiscard]] static double toLogIteration(const ShdIterationColoringMethod method, const double value) {
@@ -187,7 +188,7 @@ namespace merutilm::rff2 {
             for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
                 const bool trimmed = i == static_cast<size_t>(ModularChannel::PALETTE) && !paletteRange.isEmpty();
                 result.ranges[i] = trimmed ? paletteRange : wholeRange;
-                result.modularStarts[i] = i < REMAINDER_CHANNELS && key.isActive(i)
+                result.modularStarts[i] = key.isRemainder(i)
                                                   ? getModular(i, result.ranges[i].minIndex)
                                                   : AutoInterval::MODULAR_UNAVAILABLE;
             }

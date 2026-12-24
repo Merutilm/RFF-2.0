@@ -140,7 +140,7 @@ namespace merutilm::rff2 {
         [[nodiscard]] int16_t getMouseXOnIterationBuffer(int mx) const;
 
         [[nodiscard]] int16_t getMouseYOnIterationBuffer(int my) const;
-        void checkBackupLoad();
+        void askBackupLoad();
 
         void recomputeThreaded(RecomputeMode recomputeMode);
 
@@ -231,6 +231,11 @@ namespace merutilm::rff2 {
         /** The interval of the current image, 0 if the automatic interval is not used. */
         [[nodiscard]] double getAutoIntervalLength(const ModularChannel channel) const {
             return renderer->descriptorStorage->iteration->getAutoIntervals()[static_cast<size_t>(channel)].length;
+        }
+
+        /** The current strength of each layer of the palette, see ShdPaletteSettings::createLayers() */
+        [[nodiscard]] const std::vector<float> &getPaletteStrengths() const {
+            return renderer->descriptorStorage->iteration->getPaletteStrengths();
         }
 
 
@@ -557,9 +562,13 @@ namespace merutilm::rff2 {
         if constexpr (std::is_base_of_v<Presets::ShaderPreset, P>) {
             if constexpr (std::is_base_of_v<Presets::ShaderPresets::PalettePreset, P>) {
                 ShdPaletteSettings palette = preset.genPalette();
-                // the preset does not determine them
+                // the preset does not determine them, except for the palette which has specific periods
                 palette.autoInterval = settings.shader.palette.autoInterval;
-                palette.autoIntervalCycles = settings.shader.palette.autoIntervalCycles;
+                if (preset.isIntervalFixed())
+                    palette.autoInterval.use = false;
+                // the higher levels are not visible if it is too small, so the preset determines it
+                if (palette.levels.size() == 1 && palette.levels.front().powerCount == 0)
+                    palette.autoIntervalCycles = settings.shader.palette.autoIntervalCycles;
                 palette.equalize = settings.shader.palette.equalize;
                 palette.trimRatio = settings.shader.palette.trimRatio;
                 settings.shader.palette = std::move(palette);

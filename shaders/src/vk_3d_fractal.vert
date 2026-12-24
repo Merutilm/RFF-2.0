@@ -89,6 +89,6 @@ void main() {
     fragIterationLo = float(log_iteration - double(fragIterationHi));
 
     fragNormal = normalize(vec3((left - right) * depth * multiplier, (bottom - top) * depth * multiplier, 1.0));
-    fragColor = palette_get_color(log_iteration, get_modular_iteration(IMC_PALETTE, iter_coord)).rgb;
+    fragColor = palette_get_color(log_iteration, iter_coord).rgb;
     fragTexcoord = inTexcoord;
 }

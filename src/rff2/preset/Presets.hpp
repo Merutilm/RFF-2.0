@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-05-28.
+// Modified by Claude Opus 5.6 on 2026-12-24.
 //
 
 #pragma once
@@ -81,6 +82,9 @@ namespace merutilm::rff2 {
                 ~PalettePreset() override = default;
 
                 [[nodiscard]] virtual ShdPaletteSettings genPalette() const = 0;
+
+                /** Whether the periods are determined by the preset, so that the automatic interval is turned off. */
+                [[nodiscard]] virtual bool isIntervalFixed() const { return false; }
             };
 
             struct StripePreset : ShaderPreset {

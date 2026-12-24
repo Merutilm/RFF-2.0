@@ -12,6 +12,10 @@
 
 // Same as IterationDistribution::MAX_TABLE_SIZE of the CPU
 #define PALETTE_RANK_COUNT 259
+// Same as MAX_PALETTE_LAYERS of the CPU
+#define PALETTE_LAYER_COUNT 32
+// Same as MAX_PALETTE_GROUPS of the CPU
+#define PALETTE_GROUP_COUNT 4
 
 struct AutoInterval {
     // 0 if the automatic interval is not used
@@ -41,6 +45,10 @@ layout (set = DESC_ITERATION, binding = 0) uniform IterUBO {
     uint next_palette_rank_points;
     // (iteration, rank), the next palette starts from PALETTE_RANK_COUNT
     dvec2 palette_ranks[2 * PALETTE_RANK_COUNT];
+    // the strengths of the layers, 4 layers for each vector. The next palette starts from PALETTE_LAYER_COUNT / 4
+    vec4 palette_strengths[2 * PALETTE_LAYER_COUNT / 4];
+    // the modular lengths from IMC_PALETTE_GROUP, the last element is unused
+    dvec4 palette_group_lengths;
 } iteration_info_settings;
 
 layout (set = DESC_ITERATION, binding = 1) DESC_ITERATION_BUFFER_ACCESS buffer IterSSBO {

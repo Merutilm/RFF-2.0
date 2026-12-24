@@ -18,6 +18,26 @@ namespace merutilm::rff2::Constants::Fractal {
     constexpr int64_t EXP10_ADDITION = 15;
     constexpr float BAILOUT_THRESHOLD_ITERATION_SMOOTHING_METHOD = 64;
     constexpr size_t MAX_PALETTE_LEN = 1000000;
+    constexpr size_t MAX_PALETTE_LEVELS = 8;
+    // the levels and their powers
+    constexpr size_t MAX_PALETTE_LAYERS = 32; // Same as PALETTE_LAYER_COUNT of the shader
+    constexpr size_t MAX_PALETTE_GROUPS = 4; // Same as PALETTE_GROUP_COUNT of the shader
+    // The periods of the single group. The shorter one is found from the remainder of the longest one, so it must be
+    // precise enough. It is also the maximum multiplier, so two adjacent layers can always be in the same group.
+    constexpr uint32_t MAX_PALETTE_GROUP_RANGE = 1000000000;
+    // Power Count is initialized to the largest one which does not exceed this
+    constexpr uint32_t DEFAULT_PALETTE_POWER_RANGE = 1000000;
+    // The palette is filled by the intermediate periods if two adjacent periods are farther than this. Otherwise, there
+    // are pixels where the shorter one is noise and the longer one is a single color
+    constexpr uint32_t MAX_PALETTE_PERIOD_GAP = 20;
+    // the lower levels are not visible at all if the level is opaque
+    constexpr float DEFAULT_PALETTE_OPACITY = 0.5f;
+    // the product of this and the 64-bit iteration is representable
+    constexpr double MAX_MODULAR_LENGTH = 1e288;
+    constexpr size_t MAX_GRADIENT_KEYS = 64;
+    constexpr size_t GRADIENT_COLORS = 2048;
+    // the lowest and the highest pixels are ignored to find how many times the palette is repeated in the image
+    constexpr double PALETTE_FADE_TRIM_RATIO = 0.1;
     constexpr double DEFAULT_MIN_LOG_INTERVAL = 0;
     // the product of the modular length and the 64-bit iteration must be representable
     constexpr double MAX_LOG_INTERVAL = 280;

@@ -8,15 +8,21 @@
 #include "imgui.h"
 
 #include "../io/KFRColorLoader.hpp"
+#include "../preset/shader/palette/ShdPalettePresets.hpp"
+#include "../util/PaletteGenerator.hpp"
 
 namespace merutilm::rff2 {
+    namespace {
+        constexpr float MAX_KEY_POSITION = 0.999f; // 1 is the same as 0
+    }
 
     void FnShader::palette(RFF2 &app) {
 
         ImGuiUtils::BeginSettings("Palette");
 
+        ShdPaletteSettings &palette = app.getSettings().shader.palette;
         auto &[colors, interiorColor, iterationColoring, singleIterationColoring, iterationInterval, offsetRatio,
-               animationSpeed, autoInterval, intervalCycles, equalize, trimRatio] = app.getSettings().shader.palette;
+               animationSpeed, autoInterval, intervalCycles, equalize, trimRatio, levels, fadeHighLevels] = palette;
 
         // the callbacks of this frame must be paired even if the checkbox is changed
         const bool intervalDisabled = autoInterval.use;
@@ -30,7 +36,8 @@ namespace merutilm::rff2 {
         }
         if (intervalDisabled)
             ImGui::EndDisabled();
-        ImGuiUtils::HelpMarker("Required iterations for the palette to cycle once");
+        ImGuiUtils::HelpMarker("Required iterations for the palette to cycle once.\n"
+                               "It is the period of the level 1 if the palette has multiple levels.");
 
         autoIntervalUsage(app, autoInterval, "Auto Iteration Interval",
                           "Uses the difference between the minimum and the maximum iteration of the image as the "
@@ -70,151 +77,10 @@ namespace merutilm::rff2 {
             }
         }
 
-        ImGuiUtils::BeginSettings("Colors");
-        static int selected = -1;
-        static int selectRequest = -1;
-        static int page = 0;
-
-        if (selected >= 0)
-            selected = std::clamp(selected, 0, static_cast<int>(colors.size()) - 1);
-
-        const bool addCheck = colors.size() < Constants::Fractal::MAX_PALETTE_LEN;
-        const bool removeCheck = selected != -1 && colors.size() > 1;
-        const bool clearCheck = colors.size() > 1;
-
-        if (ImGui::BeginTable("##table", 3)) {
-            ImGui::TableNextColumn();
-            if (!addCheck) {
-                ImGui::BeginDisabled();
-            }
-
-            if (ImGui::Button("Add", ImVec2(-FLT_MIN, 0))) {
-                colors.emplace_back(1, 1, 1, 1);
-                page = (static_cast<int>(colors.size()) - 1) / Constants::UI::LIST_ELEMENTS_PER_PAGE;
-                selectRequest = static_cast<int>(colors.size()) - 1;
-                app.getRequests().requestShader();
-            }
-            if (!addCheck) {
-                ImGui::EndDisabled();
-            }
-            ImGui::TableNextColumn();
-            if (!removeCheck) {
-                ImGui::BeginDisabled();
-            }
-
-
-            if (ImGui::Button("Remove", ImVec2(-FLT_MIN, 0))) {
-                colors.erase(colors.begin() + selected);
-                app.getRequests().requestShader();
-
-                if (selected >= colors.size())
-                    selectRequest = static_cast<int>(colors.size()) - 1;
-            }
-
-            if (!removeCheck) {
-                ImGui::EndDisabled();
-            }
-            ImGui::TableNextColumn();
-            if (!clearCheck) {
-                ImGui::BeginDisabled();
-            }
-
-
-            if (ImGui::Button("Clear", ImVec2(-FLT_MIN, 0))) {
-                colors.clear();
-                colors.emplace_back(1, 1, 1, 1);
-                selectRequest = 0;
-                app.getRequests().requestShader();
-            }
-            if (!clearCheck) {
-                ImGui::EndDisabled();
-            }
-
-            ImGui::EndTable();
-        }
-
-        const int pageCount = (static_cast<int>(colors.size()) - 1) / Constants::UI::LIST_ELEMENTS_PER_PAGE + 1;
-
-        if (ImGui::ArrowButton("##prev", ImGuiDir_Left)) {
-            if (ImGui::GetIO().KeyCtrl) {
-                page -= 10;
-            } else {
-                --page;
-            }
-        }
-        ImGui::SameLine();
-        ImGui::Text("Page %d / %d", page + 1, pageCount);
-        ImGui::SameLine();
-
-        if (ImGui::ArrowButton("##next", ImGuiDir_Right)) {
-            if (ImGui::GetIO().KeyCtrl) {
-                page += 10;
-            } else {
-                ++page;
-            }
-        }
-        page = std::clamp(page, 0, pageCount - 1);
-
-        int jump = page + 1;
-
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(100);
-        if (ImGui::InputInt("##page", &jump, 0, 0)) {
-            jump = std::clamp(jump, 1, pageCount);
-            page = jump - 1;
-        }
-
-        ImGui::Separator();
-
-        ImGuiUtils::BeginSmoothScrollableChild("##ColorList", ImVec2(-FLT_MIN, Constants::UI::LIST_HEIGHT));
-
-        const int begin = page * Constants::UI::LIST_ELEMENTS_PER_PAGE;
-        const int end = std::min(begin + Constants::UI::LIST_ELEMENTS_PER_PAGE, static_cast<int>(colors.size()));
-
-        if (selectRequest >= 0) {
-            selected = -1;
-        }
-        if (ImGui::BeginTable("##ColorTable", 4)) {
-            for (int i = begin; i < end; ++i) {
-                ImGui::TableNextColumn();
-                ImGui::PushID(i);
-
-                glm::vec4 &col = colors[i];
-
-                std::array colRaw = {col.r, col.g, col.b};
-                if (ImGui::ColorEdit3("##color", colRaw.data(),
-                                      ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) {
-
-                    col = {colRaw[0], colRaw[1], colRaw[2], 1};
-                    app.getRequests().requestShader();
-                                      }
-
-                if (ImGui::IsItemClicked())
-                    selected = i;
-
-                if (selectRequest == i) {
-                    selected = selectRequest;
-                    selectRequest = -1;
-                    ImGui::SetScrollHereY(0.5f);
-                }
-
-                if (selected == i) {
-
-                    ImDrawList *draw = ImGui::GetWindowDrawList();
-                    draw->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), Constants::UI::SELECTED_COLOR_HIGHLIGHT,
-                                  0.0f, 0, Constants::UI::SELECTED_COLOR_THICKNESS);
-                }
-
-                ImGui::SameLine();
-                ImGui::Text("%d", i + 1);
-
-                ImGui::PopID();
-            }
-            ImGui::EndTable();
-        }
-
-        ImGui::EndChild();
-        ImGuiUtils::EndSettings();
+        static size_t selectedLevel = 0;
+        selectedLevel = std::min(selectedLevel, levels.size() - 1);
+        paletteLevels(app, selectedLevel);
+        paletteLevel(app, selectedLevel);
 
         std::array interiorRaw = {interiorColor.r, interiorColor.g, interiorColor.b};
         if (ImGui::ColorEdit3("Interior Color", interiorRaw.data(),
@@ -228,7 +94,8 @@ namespace merutilm::rff2 {
             if (loaded.empty()) {
                 vkh::logger::log_err("No colors found");
             } else {
-                app.getSettings().shader.palette.colors = loaded;
+                levels[selectedLevel].source = ShdPaletteColorSource::COLOR_LIST;
+                palette.setLevelColors(selectedLevel, loaded);
                 app.getRequests().requestShader();
             }
         }
@@ -238,7 +105,7 @@ namespace merutilm::rff2 {
             offsetRatio = std::clamp(offsetRatio, 0.0f, 1.0f);
             app.getRequests().requestShader();
         }
-        ImGuiUtils::HelpMarker("Start offset ratio of cycling palette.");
+        ImGuiUtils::HelpMarker("Start offset ratio of cycling palette. It is the ratio of the longest period.");
 
 
         if (ImGui::DragFloat("Animation Speed", &animationSpeed, Constants::UI::UNLIMITED_DRAG_SPEED,
@@ -531,6 +398,584 @@ namespace merutilm::rff2 {
         ImGuiUtils::EndSettings();
     }
 #endif
+
+    void FnShader::paletteLevels(RFF2 &app, size_t &selected) {
+        ShdPaletteSettings &palette = app.getSettings().shader.palette;
+        auto &levels = palette.levels;
+        const std::vector<ShdPaletteLayer> layers = palette.createLayers();
+        const std::vector<float> &strengths = app.getPaletteStrengths();
+        const bool fadedByPixel =
+                palette.isFadedByPixel() && app.getSettings().fractal.perturbation.modularIteration;
+        const size_t remainedColors = Constants::Fractal::MAX_PALETTE_LEN - std::min(palette.colors.size(),
+                                                                                     Constants::Fractal::MAX_PALETTE_LEN);
+        const bool insertable = levels.size() < Constants::Fractal::MAX_PALETTE_LEVELS &&
+                                palette.countLayers() < Constants::Fractal::MAX_PALETTE_LAYERS;
+
+        ImGuiUtils::BeginSettings("Levels");
+        std::optional<size_t> moved; // the lower one of two levels to be swapped
+        if (ImGui::BeginTable("##LevelButtons", 5)) {
+            const auto button = [](const char *label, const bool enabled) {
+                ImGui::TableNextColumn();
+                ImGui::BeginDisabled(!enabled);
+                const bool clicked = ImGui::Button(label, ImVec2(-FLT_MIN, 0));
+                ImGui::EndDisabled();
+                return clicked;
+            };
+            if (button("Add", insertable && remainedColors >= Constants::Fractal::GRADIENT_COLORS)) {
+                constexpr uint32_t DEFAULT_MULTIPLIER = 10;
+                static int seed = 0;
+                const ShdPaletteLevel level = {.periodMultiplier = DEFAULT_MULTIPLIER,
+                                               .opacity = Constants::Fractal::DEFAULT_PALETTE_OPACITY,
+                                               .source = ShdPaletteColorSource::GRADIENT,
+                                               .gradient = {.keys = PaletteGenerator::createRandomKeys({.seed = seed++})}};
+                palette.insertLevel(levels.size(), level, PaletteGenerator::createColors(level));
+                selected = levels.size() - 1;
+                app.getRequests().requestShader();
+            }
+            if (button("Duplicate", insertable && remainedColors >= palette.getLevelColorCount(selected))) {
+                ShdPaletteLevel level = levels[selected];
+                level.powerCount = 0;
+                palette.insertLevel(selected + 1, level, palette.getLevelColors(selected));
+                ++selected;
+                app.getRequests().requestShader();
+            }
+            if (button("Remove", levels.size() > 1)) {
+                palette.removeLevel(selected);
+                selected = std::min(selected, levels.size() - 1);
+                app.getRequests().requestShader();
+            }
+            if (button("Up", selected + 1 < levels.size()))
+                moved = selected++;
+            if (button("Down", selected > 0))
+                moved = --selected;
+            ImGui::EndTable();
+        }
+        if (moved) {
+            ShdPaletteLevel level = levels[*moved];
+            const auto span = palette.getLevelColors(*moved);
+            const std::vector colors(span.begin(), span.end());
+            // the periods are not moved
+            std::swap(level.periodMultiplier, levels[*moved + 1].periodMultiplier);
+            palette.removeLevel(*moved);
+            palette.insertLevel(*moved + 1, std::move(level), colors);
+            app.getRequests().requestShader();
+        }
+
+        for (size_t i = levels.size(); i-- > 0;) {
+            ShdPaletteLevel &level = levels[i];
+            ImGui::PushID(static_cast<int>(i));
+            const auto colors = palette.getLevelColors(i);
+            ImGuiUtils::ColorBar("##bar", {Constants::UI::PALETTE_BAR_WIDTH, ImGui::GetFrameHeight()},
+                                 [&](const float position) { return PaletteGenerator::getColor(colors, position); });
+            if (ImGui::IsItemClicked())
+                selected = i;
+            if (selected == i)
+                ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                                    Constants::UI::SELECTED_COLOR_HIGHLIGHT, 0, 0,
+                                                    Constants::UI::SELECTED_COLOR_THICKNESS);
+            ImGui::SameLine();
+            float strength = 0;
+            for (size_t k = 0; k < std::min(layers.size(), strengths.size()); ++k) {
+                if (layers[k].level == i)
+                    strength = std::max(strength, strengths[k]);
+            }
+            if (i == 0)
+                ImGui::Text("1");
+            else if (fadedByPixel)
+                ImGui::Text("%zu  x%u  %.2f", i + 1, level.periodMultiplier, level.opacity);
+            else
+                ImGui::Text("%zu  x%u  %.2f / %.2f", i + 1, level.periodMultiplier, strength, level.opacity);
+            if (level.powerCount > 0) {
+                ImGui::SameLine();
+                ImGui::Text("(x%u^1..%u)", level.powerBase, level.powerCount);
+            }
+            ImGui::PopID();
+        }
+        // the layers can be changed by the buttons above
+        const std::vector<ShdPaletteLayer> newLayers = palette.createLayers();
+        ImGui::Text("Longest Period : level 1 x %.4g", newLayers.back().period);
+        const auto displayed = static_cast<size_t>(std::ranges::count(newLayers, 0u, &ShdPaletteLayer::intermediate));
+        if (const size_t ignored = palette.countLayers() - displayed; ignored > 0) {
+            ImGui::SameLine();
+            ImGui::Text("(%zu periods are ignored)", ignored);
+        }
+        ImGuiUtils::HelpMarker("Up to 32 periods including the powers are available.");
+        if (ImGui::Checkbox("Fade High Levels", &palette.fadeHighLevels))
+            app.getRequests().requestShader();
+        ImGuiUtils::HelpMarker("The level becomes transparent if its period is too long, because it is almost a single "
+                               "color. The lower level is hidden if its period is too short, because it is only noise.\n"
+                               "This is determined for each pixel by the difference of the adjacent iterations.\n"
+                               "If the Period Multiplier is greater than 20, the colors of the lower level are repeated "
+                               "with the intermediate periods.\n"
+                               "If Equalize is used or Modular Iteration is not used, the whole image has the same "
+                               "opacity, and the numbers of the level are the current opacity and its maximum.");
+        ImGuiUtils::EndSettings();
+    }
+
+    void FnShader::paletteLevel(RFF2 &app, const size_t index) {
+        ShdPaletteSettings &palette = app.getSettings().shader.palette;
+        ShdPaletteLevel &level = palette.levels[index];
+        const size_t layerCount = palette.countLayers();
+        // the powers of this level can be replaced
+        const size_t maxPowerCount = Constants::Fractal::MAX_PALETTE_LAYERS -
+                                     std::min(layerCount - level.getPowerCount(), Constants::Fractal::MAX_PALETTE_LAYERS);
+        bool changed = false;
+
+        ImGuiUtils::BeginSettings("Selected Level");
+        ImGui::Text("Level %zu", index + 1);
+        if (index > 0) {
+            int multiplier = static_cast<int>(level.periodMultiplier);
+            if (ImGui::InputInt("Period Multiplier", &multiplier)) {
+                level.periodMultiplier = static_cast<uint32_t>(
+                        std::clamp(multiplier, 1, static_cast<int>(Constants::Fractal::MAX_PALETTE_GROUP_RANGE)));
+                changed = true;
+            }
+            ImGuiUtils::HelpMarker("How many times the period is longer than the lower level.");
+        }
+        changed |= palettePowers(level, static_cast<uint32_t>(maxPowerCount));
+
+        if (index > 0 || level.powerCount > 0) {
+            changed |= ImGui::SliderFloat("Opacity", &level.opacity, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        }
+        changed |= ImGui::SliderFloat("Level Offset Ratio", &level.offsetRatio, 0, 1, "%.3f",
+                                      ImGuiSliderFlags_AlwaysClamp);
+        changed |= ImGui::DragFloat("Animation Ratio", &level.animationRatio, 0.01f, -10, 10, "%.2f");
+        ImGuiUtils::HelpMarker("How much the level follows the Animation Speed.\n"
+                               "It is not animated if it is 0, and reversed if it is negative.");
+
+        if (ImGuiUtils::Dropdown("Color Source", &level.source)) {
+            if (level.source == ShdPaletteColorSource::GRADIENT && level.gradient.keys.empty())
+                level.gradient = PaletteGenerator::toGradient(palette.getLevelColors(index), 4 / 255.0f).gradient;
+            changed = true;
+            regenerateColors(palette, index);
+        }
+        ImGuiUtils::HelpMarker("The current colors are replaced if it is changed to the Gradient or the Wave.");
+        changed |= paletteLevelPreset(palette, index);
+        ImGuiUtils::EndSettings();
+
+        switch (level.source) {
+            using enum ShdPaletteColorSource;
+            case GRADIENT:
+                changed |= paletteGradient(palette, index);
+                break;
+            case WAVE:
+                changed |= paletteWave(palette, index);
+                break;
+            default:
+                paletteColorList(app, index);
+                break;
+        }
+        // the reference of the level is still valid, because the levels are not added
+        if (level.source != ShdPaletteColorSource::GRADIENT)
+            changed |= paletteConversion(palette, index);
+        if (changed)
+            app.getRequests().requestShader();
+    }
+
+    bool FnShader::palettePowers(ShdPaletteLevel &level, const uint32_t maxCount) {
+        bool changed = false;
+        bool use = level.powerCount > 0;
+        ImGui::BeginDisabled(maxCount == 0);
+        if (ImGui::Checkbox("Repeat with Powers", &use)) {
+            level.powerBase = std::max(level.powerBase, 2u);
+            level.powerCount = 0;
+            for (uint32_t remained = Constants::Fractal::DEFAULT_PALETTE_POWER_RANGE / level.powerBase;
+                 use && remained > 0; remained /= level.powerBase) {
+                ++level.powerCount;
+            }
+            level.powerCount = use ? std::clamp(level.powerCount, 1u, maxCount) : 0;
+            // the lower ones are not visible at all if it is opaque
+            if (use && level.opacity == 1)
+                level.opacity = Constants::Fractal::DEFAULT_PALETTE_OPACITY;
+            changed = true;
+        }
+        ImGui::EndDisabled();
+        ImGuiUtils::HelpMarker("The same colors are repeated again, and the period is multiplied by the powers of the "
+                               "Power Base.\n"
+                               "The image has a similar structure of the colors at any scale of the iteration.");
+        if (level.powerCount > 0) {
+            int base = static_cast<int>(level.powerBase);
+            if (ImGui::InputInt("Power Base", &base)) {
+                level.powerBase = static_cast<uint32_t>(
+                        std::clamp(base, 2, static_cast<int>(Constants::Fractal::MAX_PALETTE_GROUP_RANGE)));
+                changed = true;
+            }
+            int count = static_cast<int>(level.powerCount);
+            if (ImGui::SliderInt("Power Count", &count, 1, static_cast<int>(maxCount), "%d",
+                                 ImGuiSliderFlags_AlwaysClamp)) {
+                level.powerCount = static_cast<uint32_t>(count);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    bool FnShader::paletteLevelPreset(ShdPaletteSettings &palette, const size_t level) {
+        if (ImGui::Button("Load Preset..."))
+            ImGui::OpenPopup("##levelPreset");
+        ImGuiUtils::HelpMarker("Replaces the colors of this level with the lowest level of the preset.\n"
+                               "The period, the powers and the opacity are not changed.\n"
+                               "It is not loaded if all levels have more than 1,000,000 colors in total.");
+        if (!ImGui::BeginPopup("##levelPreset"))
+            return false;
+        bool changed = false;
+        ShdPalettePresets::forEach([&](const auto &preset) {
+            if (!ImGui::Selectable(preset.getName().data()))
+                return;
+            const ShdPaletteSettings source = preset.genPalette();
+            const auto colors = source.getLevelColors(0);
+            if (palette.colors.size() - palette.getLevelColorCount(level) + colors.size() >
+                Constants::Fractal::MAX_PALETTE_LEN) {
+                vkh::logger::log_err("Too many colors : {} is not loaded", preset.getName());
+                return;
+            }
+            const ShdPaletteLevel &sourceLevel = source.levels.front();
+            palette.levels[level].source = sourceLevel.source;
+            palette.levels[level].gradient = sourceLevel.gradient;
+            palette.levels[level].wave = sourceLevel.wave;
+            palette.setLevelColors(level, colors);
+            changed = true;
+        });
+        ImGui::EndPopup();
+        return changed;
+    }
+
+    bool FnShader::paletteGradient(ShdPaletteSettings &palette, const size_t level) {
+        ShdPaletteGradient &gradient = palette.levels[level].gradient;
+        auto &keys = gradient.keys;
+        static size_t selected = 0;
+        selected = std::min(selected, keys.size() - 1);
+        const bool removable = keys.size() > 2;
+        const auto sort = [&] {
+            const float position = keys[selected].position;
+            const size_t order = std::ranges::count(keys.begin(), keys.begin() + static_cast<std::ptrdiff_t>(selected),
+                                                    position, &ShdGradientKey::position);
+            std::ranges::stable_sort(keys, {}, &ShdGradientKey::position);
+            selected = static_cast<size_t>(std::ranges::lower_bound(keys, position, {}, &ShdGradientKey::position) -
+                                           keys.begin()) + order;
+        };
+
+        ImGuiUtils::BeginSettings("Gradient");
+        bool changed = ImGuiUtils::Dropdown("Color Space", &gradient.colorSpace);
+        bool removed = false;
+
+        ImGuiUtils::ColorBar("##gradient", {-FLT_MIN, Constants::UI::GRADIENT_BAR_HEIGHT},
+                             [&](const float position) { return PaletteGenerator::getColor(gradient, position); });
+        const ImVec2 barMin = ImGui::GetItemRectMin();
+        const ImVec2 barMax = ImGui::GetItemRectMax();
+        const float width = barMax.x - barMin.x;
+        const float mouse = std::clamp((ImGui::GetIO().MousePos.x - barMin.x) / width, 0.0f, MAX_KEY_POSITION);
+        const bool leftClicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
+        const bool rightClicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+        if (leftClicked || rightClicked) {
+            const auto nearest = std::ranges::min_element(
+                    keys, {}, [mouse](const ShdGradientKey &key) { return std::abs(key.position - mouse); });
+            const bool hit = std::abs(nearest->position - mouse) * width <= Constants::UI::GRADIENT_KEY_RADIUS;
+            if (hit) {
+                selected = static_cast<size_t>(nearest - keys.begin());
+                removed = rightClicked && removable;
+            } else if (leftClicked && keys.size() < Constants::Fractal::MAX_GRADIENT_KEYS) {
+                const ShdGradientKey key = {.position = mouse, .color = PaletteGenerator::getColor(gradient, mouse)};
+                selected = static_cast<size_t>(
+                        keys.insert(std::ranges::upper_bound(keys, mouse, {}, &ShdGradientKey::position), key) -
+                        keys.begin());
+                changed = true;
+            }
+        } else if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+            keys[selected].position = mouse;
+            sort();
+            changed = true;
+        }
+        for (size_t i = 0; i < keys.size(); ++i) {
+            const float x = barMin.x + keys[i].position * width;
+            const ImVec2 center = {x, barMax.y - Constants::UI::GRADIENT_KEY_RADIUS};
+            const glm::vec4 &color = keys[i].color;
+            ImDrawList *draw = ImGui::GetWindowDrawList();
+            draw->AddCircleFilled(center, Constants::UI::GRADIENT_KEY_RADIUS,
+                                  ImGui::ColorConvertFloat4ToU32({color.r, color.g, color.b, 1}));
+            draw->AddCircle(center, Constants::UI::GRADIENT_KEY_RADIUS,
+                            i == selected ? Constants::UI::SELECTED_COLOR_HIGHLIGHT : IM_COL32_WHITE, 0,
+                            Constants::UI::SELECTED_COLOR_THICKNESS);
+        }
+        ImGuiUtils::HelpMarker("Drag the key to move it. Click the empty space to add a new key, and right click the key "
+                               "to remove it.");
+
+        ShdGradientKey &key = keys[selected];
+        if (ImGui::SliderFloat("Position", &key.position, 0, MAX_KEY_POSITION, "%.3f", ImGuiSliderFlags_AlwaysClamp)) {
+            sort();
+            changed = true;
+        }
+        // the key can be moved by sorting
+        changed |= ImGui::ColorEdit4("Color", &keys[selected].color.r, ImGuiColorEditFlags_AlphaBar);
+        changed |= ImGuiUtils::Dropdown("Interpolation", &keys[selected].interpolation);
+        ImGuiUtils::HelpMarker("How the color is changed until the next key.");
+
+        ImGui::BeginDisabled(!removable);
+        removed |= ImGui::Button("Remove Key") ||
+                   (removable && ImGui::IsWindowFocused() && !ImGui::IsAnyItemActive() &&
+                    ImGui::IsKeyPressed(ImGuiKey_Delete, false));
+        ImGui::EndDisabled();
+        if (removed) {
+            keys.erase(keys.begin() + static_cast<std::ptrdiff_t>(selected));
+            selected = std::min(selected, keys.size() - 1);
+            changed = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Even Spacing")) {
+            for (size_t i = 0; i < keys.size(); ++i) {
+                keys[i].position = static_cast<float>(i) / static_cast<float>(keys.size());
+            }
+            changed = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Reverse")) {
+            reverseKeys(keys);
+            changed = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Randomize..."))
+            ImGui::OpenPopup("##randomize");
+        changed |= paletteRandomPopup(keys);
+        ImGuiUtils::EndSettings();
+
+        if (changed)
+            regenerateColors(palette, level);
+        return changed;
+    }
+
+    void FnShader::reverseKeys(std::vector<ShdGradientKey> &keys) {
+        std::ranges::reverse(keys);
+        const ShdGradientInterpolation first = keys.front().interpolation;
+        for (size_t i = 0; i < keys.size(); ++i) {
+            keys[i].position = keys[i].position > 0 ? std::min(1 - keys[i].position, MAX_KEY_POSITION) : 0;
+            // it is about the space after the key, and the next key was the previous key
+            keys[i].interpolation = i + 1 < keys.size() ? keys[i + 1].interpolation : first;
+        }
+        std::ranges::stable_sort(keys, {}, &ShdGradientKey::position);
+    }
+
+    bool FnShader::paletteRandomPopup(std::vector<ShdGradientKey> &keys) {
+        if (!ImGui::BeginPopup("##randomize"))
+            return false;
+        static PaletteGenerator::RandomKeys random;
+        ImGui::SliderInt("Keys", &random.count, 2, Constants::Fractal::MAX_GRADIENT_KEYS, "%d",
+                         ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat2("Hue", &random.hue.x, 0, 360, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+        ImGuiUtils::HelpMarker("The minimum and the maximum. It goes through the red if the minimum is greater.");
+        ImGui::SliderFloat2("Saturation", &random.saturation.x, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat2("Brightness", &random.brightness.x, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::Checkbox("Even Spacing", &random.evenSpacing);
+        ImGui::InputInt("Seed", &random.seed);
+        const bool clicked = ImGui::Button("Generate", ImVec2(-FLT_MIN, 0));
+        if (clicked) {
+            keys = PaletteGenerator::createRandomKeys(random);
+            ++random.seed;
+        }
+        ImGui::EndPopup();
+        return clicked;
+    }
+
+    bool FnShader::paletteWave(ShdPaletteSettings &palette, const size_t level) {
+        ShdPaletteWave &wave = palette.levels[level].wave;
+        ImGuiUtils::BeginSettings("Wave");
+        const auto colors = palette.getLevelColors(level);
+        ImGuiUtils::ColorBar("##wave", {-FLT_MIN, Constants::UI::GRADIENT_BAR_HEIGHT},
+                             [&](const float position) { return PaletteGenerator::getColor(colors, position); });
+        bool changed = ImGui::SliderFloat3("Center", &wave.center.r, 0, 1, "%.2f");
+        changed |= ImGui::SliderFloat3("Amplitude", &wave.amplitude.r, 0, 1, "%.2f");
+        changed |= ImGui::SliderInt3("Frequency", &wave.frequency.r, 0, 16);
+        changed |= ImGui::SliderFloat3("Phase", &wave.phase.r, 0, 1, "%.2f");
+        ImGuiUtils::HelpMarker("Color = Center + Amplitude * sin(2 * PI * (Frequency * Position + Phase))\n"
+                               "The values are for the red, the green, and the blue.");
+        ImGuiUtils::EndSettings();
+        if (changed)
+            regenerateColors(palette, level);
+        return changed;
+    }
+
+    bool FnShader::paletteConversion(ShdPaletteSettings &palette, const size_t level) {
+        static float tolerance = 4;
+        const bool clicked = ImGui::Button("Convert to Gradient", ImVec2(-FLT_MIN, 0));
+        if (clicked) {
+            auto [gradient, error] = PaletteGenerator::toGradient(palette.getLevelColors(level), tolerance / 255);
+            vkh::logger::log("Converted to gradient : {} keys, maximum error {:.1f} / 255", gradient.keys.size(),
+                             error * 255);
+            palette.levels[level].gradient = std::move(gradient);
+            palette.levels[level].source = ShdPaletteColorSource::GRADIENT;
+            regenerateColors(palette, level);
+        }
+        ImGui::SliderFloat("Tolerance", &tolerance, 1, 32, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+        ImGuiUtils::HelpMarker("The maximum error of the color, 255 is the full brightness.\n"
+                               "The noise of the colors is lost if it requires more than 64 keys.");
+        return clicked;
+    }
+
+    void FnShader::regenerateColors(ShdPaletteSettings &palette, const size_t level) {
+        if (const auto colors = PaletteGenerator::createColors(palette.levels[level]); !colors.empty())
+            palette.setLevelColors(level, colors);
+    }
+
+    void FnShader::paletteColorList(RFF2 &app, const size_t level) {
+        ShdPaletteSettings &palette = app.getSettings().shader.palette;
+        ImGuiUtils::BeginSettings("Colors");
+        const std::span<glm::vec4> colors = std::span(palette.colors)
+                                                    .subspan(palette.levels[level].colorOffset,
+                                                             palette.getLevelColorCount(level));
+        static size_t lastLevel = level;
+        static int selected = -1;
+        static int selectRequest = -1;
+        static int page = 0;
+        // the span is not available after the colors are replaced
+        std::optional<std::vector<glm::vec4>> replaced;
+
+        if (lastLevel != level) {
+            lastLevel = level;
+            selected = -1;
+            page = 0;
+        }
+        if (selected >= 0)
+            selected = std::clamp(selected, 0, static_cast<int>(colors.size()) - 1);
+
+        const bool addCheck = palette.colors.size() < Constants::Fractal::MAX_PALETTE_LEN;
+        const bool removeCheck = selected != -1 && colors.size() > 1;
+        const bool clearCheck = colors.size() > 1;
+
+        if (ImGui::BeginTable("##table", 3)) {
+            ImGui::TableNextColumn();
+            if (!addCheck) {
+                ImGui::BeginDisabled();
+            }
+
+            if (ImGui::Button("Add", ImVec2(-FLT_MIN, 0))) {
+                replaced = std::vector(colors.begin(), colors.end());
+                replaced->emplace_back(1, 1, 1, 1);
+                page = (static_cast<int>(replaced->size()) - 1) / Constants::UI::LIST_ELEMENTS_PER_PAGE;
+                selectRequest = static_cast<int>(replaced->size()) - 1;
+            }
+            if (!addCheck) {
+                ImGui::EndDisabled();
+            }
+            ImGui::TableNextColumn();
+            if (!removeCheck) {
+                ImGui::BeginDisabled();
+            }
+
+
+            if (ImGui::Button("Remove", ImVec2(-FLT_MIN, 0))) {
+                replaced = std::vector(colors.begin(), colors.end());
+                replaced->erase(replaced->begin() + selected);
+
+                if (selected >= replaced->size())
+                    selectRequest = static_cast<int>(replaced->size()) - 1;
+            }
+
+            if (!removeCheck) {
+                ImGui::EndDisabled();
+            }
+            ImGui::TableNextColumn();
+            if (!clearCheck) {
+                ImGui::BeginDisabled();
+            }
+
+
+            if (ImGui::Button("Clear", ImVec2(-FLT_MIN, 0))) {
+                replaced = {{1, 1, 1, 1}};
+                selectRequest = 0;
+            }
+            if (!clearCheck) {
+                ImGui::EndDisabled();
+            }
+
+            ImGui::EndTable();
+        }
+
+        const int pageCount = (static_cast<int>(colors.size()) - 1) / Constants::UI::LIST_ELEMENTS_PER_PAGE + 1;
+
+        if (ImGui::ArrowButton("##prev", ImGuiDir_Left)) {
+            if (ImGui::GetIO().KeyCtrl) {
+                page -= 10;
+            } else {
+                --page;
+            }
+        }
+        ImGui::SameLine();
+        ImGui::Text("Page %d / %d", page + 1, pageCount);
+        ImGui::SameLine();
+
+        if (ImGui::ArrowButton("##next", ImGuiDir_Right)) {
+            if (ImGui::GetIO().KeyCtrl) {
+                page += 10;
+            } else {
+                ++page;
+            }
+        }
+        page = std::clamp(page, 0, pageCount - 1);
+
+        int jump = page + 1;
+
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(100);
+        if (ImGui::InputInt("##page", &jump, 0, 0)) {
+            jump = std::clamp(jump, 1, pageCount);
+            page = jump - 1;
+        }
+
+        ImGui::Separator();
+
+        ImGuiUtils::BeginSmoothScrollableChild("##ColorList", ImVec2(-FLT_MIN, Constants::UI::LIST_HEIGHT));
+
+        const int begin = page * Constants::UI::LIST_ELEMENTS_PER_PAGE;
+        const int end = std::min(begin + Constants::UI::LIST_ELEMENTS_PER_PAGE, static_cast<int>(colors.size()));
+
+        if (selectRequest >= 0) {
+            selected = -1;
+        }
+        if (ImGui::BeginTable("##ColorTable", 4)) {
+            for (int i = begin; i < end; ++i) {
+                ImGui::TableNextColumn();
+                ImGui::PushID(i);
+
+                glm::vec4 &col = colors[i];
+
+                std::array colRaw = {col.r, col.g, col.b};
+                if (ImGui::ColorEdit3("##color", colRaw.data(),
+                                      ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) {
+
+                    col = {colRaw[0], colRaw[1], colRaw[2], 1};
+                    app.getRequests().requestShader();
+                                      }
+
+                if (ImGui::IsItemClicked())
+                    selected = i;
+
+                if (selectRequest == i) {
+                    selected = selectRequest;
+                    selectRequest = -1;
+                    ImGui::SetScrollHereY(0.5f);
+                }
+
+                if (selected == i) {
+
+                    ImDrawList *draw = ImGui::GetWindowDrawList();
+                    draw->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), Constants::UI::SELECTED_COLOR_HIGHLIGHT,
+                                  0.0f, 0, Constants::UI::SELECTED_COLOR_THICKNESS);
+                }
+
+                ImGui::SameLine();
+                ImGui::Text("%d", i + 1);
+
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+
+        ImGui::EndChild();
+        ImGuiUtils::EndSettings();
+        if (replaced) {
+            palette.setLevelColors(level, *replaced);
+            app.getRequests().requestShader();
+        }
+    }
 
     void FnShader::autoIntervalUsage(RFF2 &app, ShdAutoIntervalSettings &autoInterval, const char *label,
                                      const char *description) {

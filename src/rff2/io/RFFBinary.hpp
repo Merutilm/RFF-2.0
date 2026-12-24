@@ -24,7 +24,7 @@ namespace merutilm::rff2 {
 
     struct RFFBinary {
 
-        static constexpr uint32_t VERSION = 14;
+        static constexpr uint32_t VERSION = 15;
 
         static uint32_t readVersion(std::ifstream &in, std::byte *raw = nullptr) {
 

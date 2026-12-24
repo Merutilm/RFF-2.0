@@ -52,8 +52,24 @@ namespace merutilm::rff2 {
         renderer->descriptorStorage->iteration->setAutoIntervals(intervals, sources, currentSec);
         renderer->descriptorStorage->iteration->setPaletteDistribution(
                 palette.distribution.ranks, palette.distribution.modular, targetSettings.shader.palette);
+        const double paletteRatio = keyframe->getPaletteRatio(currentFrame);
         renderer->descriptorStorage->iteration->setNextPalette(nextPalette.distribution.ranks, nextPalette.interval,
-                                                               keyframe->getPaletteRatio(currentFrame));
+                                                               paletteRatio,
+                                                               sources[static_cast<size_t>(ModularChannel::PALETTE)].period);
+
+        const auto createStrengths = [this](const VideoPalette &target) {
+            const ShdPaletteSettings &shader = targetSettings.shader.palette;
+            return target.distribution.createStrengths(shader, target.interval.isActive()
+                                                                       ? target.interval.length
+                                                                       : shader.iterationInterval);
+        };
+        std::vector<float> strengths = createStrengths(palette);
+        const std::vector<float> nextStrengths = createStrengths(nextPalette);
+        // the colors of the manual interval are not mixed, because both of them are the same except for the strengths
+        for (size_t i = 0; i < strengths.size() && !palette.interval.isActive(); ++i) {
+            strengths[i] = std::lerp(strengths[i], nextStrengths[i], static_cast<float>(paletteRatio));
+        }
+        renderer->descriptorStorage->iteration->setPaletteStrengths(std::move(strengths), nextStrengths);
     }
 
     void VideoWindowRenderManager::setMaxIterationDynamic(const double logMaxIteration) const {
@@ -74,8 +90,12 @@ namespace merutilm::rff2 {
 
         //unique
         const bool useModular = targetSettings.fractal.perturbation.modularIteration;
-        renderer->computeCombine2Map->set2MapSize(videoExtent, useModular);
-        renderer->descriptorStorage->iteration->resetModularBuffer(videoExtent.width, videoExtent.height, useModular);
+        const auto key = ModularIterationKey::from(targetSettings.shader);
+        renderer->computeCombine2Map->set2MapSize(videoExtent,
+                                                  useModular ? key.countChannels(VIDEO_MODULAR_CHANNELS) : 0);
+        // the palette is already applied to the combined image
+        renderer->descriptorStorage->iteration->resetModularBuffer(videoExtent.width, videoExtent.height,
+                                                                   useModular ? MODULAR_CHANNELS : 0);
     }
 
     void VideoWindowRenderManager::setTime(const double currentSec) const { renderer->currentSec = currentSec; }

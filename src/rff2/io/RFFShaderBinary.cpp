@@ -78,6 +78,49 @@ namespace merutilm::rff2 {
             palette.equalize = false;
             palette.trimRatio = 0;
         }
+        // the older version has only one level
+        if (version >= 15)
+            readPaletteLevels(in, palette);
+    }
+
+    void RFFShaderBinary::readPaletteLevels(std::ifstream &in, ShdPaletteSettings &palette) {
+        IOUtilities::readAndDecode(in, &palette.fadeHighLevels);
+        uint64_t count = 0;
+        IOUtilities::readAndDecode(in, &count);
+        std::vector<ShdPaletteLevel> levels(std::min<uint64_t>(count, Constants::Fractal::MAX_PALETTE_LEVELS));
+        bool valid = !levels.empty() && count == levels.size();
+        for (size_t i = 0; i < levels.size(); ++i) {
+            ShdPaletteLevel &level = levels[i];
+            IOUtilities::readAndDecode(in, &level.colorOffset);
+            IOUtilities::readAndDecode(in, &level.periodMultiplier);
+            IOUtilities::readAndDecode(in, &level.powerBase);
+            IOUtilities::readAndDecode(in, &level.powerCount);
+            IOUtilities::readAndDecode(in, &level.opacity);
+            IOUtilities::readAndDecode(in, &level.offsetRatio);
+            IOUtilities::readAndDecode(in, &level.animationRatio);
+            IOUtilities::readAndDecode(in, &level.source);
+            IOUtilities::readAndDecode(in, &level.wave.center);
+            IOUtilities::readAndDecode(in, &level.wave.amplitude);
+            IOUtilities::readAndDecode(in, &level.wave.frequency);
+            IOUtilities::readAndDecode(in, &level.wave.phase);
+            IOUtilities::readAndDecode(in, &level.gradient.colorSpace);
+            uint64_t keys = 0;
+            IOUtilities::readAndDecode(in, &keys);
+            valid &= keys <= Constants::Fractal::MAX_GRADIENT_KEYS;
+            level.gradient.keys.resize(valid ? keys : 0);
+            for (ShdGradientKey &key: level.gradient.keys) {
+                IOUtilities::readAndDecode(in, &key.position);
+                IOUtilities::readAndDecode(in, &key.color);
+                IOUtilities::readAndDecode(in, &key.interpolation);
+            }
+            // every level must have its own colors
+            valid &= level.colorOffset < palette.colors.size() &&
+                     (i == 0 ? level.colorOffset == 0 : level.colorOffset > levels[i - 1].colorOffset);
+        }
+        if (valid)
+            palette.levels = std::move(levels);
+        else
+            vkh::logger::log_err("The levels of the palette are broken");
     }
 
     void RFFShaderBinary::readStripeSettings(std::ifstream &in, ShdStripeSettings &stripe, uint32_t version) {
@@ -204,6 +247,7 @@ namespace merutilm::rff2 {
         IOUtilities::encodeAndWrite(out, palette.autoIntervalCycles);
         IOUtilities::encodeAndWrite(out, palette.equalize);
         IOUtilities::encodeAndWrite(out, palette.trimRatio);
+        writePaletteLevels(out, palette);
 
         const auto &stripe = shaderSettings.stripe;
         IOUtilities::encodeAndWrite(out, stripe.stripeType);
@@ -264,6 +308,32 @@ namespace merutilm::rff2 {
         IOUtilities::encodeAndWrite(out, fractal3d.distance);
         IOUtilities::encodeAndWrite(out, fractal3d.baseIteration);
         IOUtilities::encodeAndWrite(out, fractal3d.depthDivisor);
+    }
+
+    void RFFShaderBinary::writePaletteLevels(std::ofstream &out, const ShdPaletteSettings &palette) {
+        IOUtilities::encodeAndWrite(out, palette.fadeHighLevels);
+        IOUtilities::encodeAndWrite(out, static_cast<uint64_t>(palette.levels.size()));
+        for (const ShdPaletteLevel &level: palette.levels) {
+            IOUtilities::encodeAndWrite(out, level.colorOffset);
+            IOUtilities::encodeAndWrite(out, level.periodMultiplier);
+            IOUtilities::encodeAndWrite(out, level.powerBase);
+            IOUtilities::encodeAndWrite(out, level.powerCount);
+            IOUtilities::encodeAndWrite(out, level.opacity);
+            IOUtilities::encodeAndWrite(out, level.offsetRatio);
+            IOUtilities::encodeAndWrite(out, level.animationRatio);
+            IOUtilities::encodeAndWrite(out, level.source);
+            IOUtilities::encodeAndWrite(out, level.wave.center);
+            IOUtilities::encodeAndWrite(out, level.wave.amplitude);
+            IOUtilities::encodeAndWrite(out, level.wave.frequency);
+            IOUtilities::encodeAndWrite(out, level.wave.phase);
+            IOUtilities::encodeAndWrite(out, level.gradient.colorSpace);
+            IOUtilities::encodeAndWrite(out, static_cast<uint64_t>(level.gradient.keys.size()));
+            for (const ShdGradientKey &key: level.gradient.keys) {
+                IOUtilities::encodeAndWrite(out, key.position);
+                IOUtilities::encodeAndWrite(out, key.color);
+                IOUtilities::encodeAndWrite(out, key.interpolation);
+            }
+        }
     }
 
     void RFFShaderBinary::writeAutoIntervalSettings(std::ofstream &out, const ShdAutoIntervalSettings &autoInterval) {

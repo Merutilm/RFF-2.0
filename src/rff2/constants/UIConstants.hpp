@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 7/14/26.
+// Modified by Claude Opus 5.6 on 2026-12-24.
 //
 
 #pragma once
@@ -20,6 +21,9 @@ namespace merutilm::rff2::Constants::UI {
     constexpr int LIST_HEIGHT = 300;
     constexpr auto SELECTED_COLOR_HIGHLIGHT = IM_COL32(255, 255, 0, 255);
     constexpr float SELECTED_COLOR_THICKNESS = 2.0f;
+    constexpr float PALETTE_BAR_WIDTH = 160;
+    constexpr float GRADIENT_BAR_HEIGHT = 48;
+    constexpr float GRADIENT_KEY_RADIUS = 6;
 
 
     constexpr float CLARITY_MULTIPLIER_UNIT = 0.125f;

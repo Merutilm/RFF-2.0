@@ -18,7 +18,7 @@ namespace merutilm::rff2 {
     /** The map of the keyframe, and the values generated from it. */
     struct VideoKeyframeMap {
         std::shared_ptr<const RFFDynamicMapBinary> map; // no data if the id is 0
-        std::vector<double> modular; // VIDEO_MODULAR_CHANNELS, empty if the modular iteration is not used
+        std::vector<double> modular; // all channels of the key, empty if the modular iteration is not used
         AutoIntervals intervals;
 
         /** The original map must be alive while using this. */

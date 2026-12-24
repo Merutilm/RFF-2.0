@@ -59,7 +59,8 @@ namespace merutilm::rff2 {
         void setAllModularIterations(const std::vector<double> &normal, const std::vector<double> &zoomed,
                                      const ModularIterationKey &key);
 
-        void set2MapSize(const VkExtent2D &extent, bool useModular);
+        /** @param modularChannels the number of the channels, 0 if the modular iteration is not used */
+        void set2MapSize(const VkExtent2D &extent, size_t modularChannels);
 
     protected:
         void configurePushConstant(vkh::PipelineLayoutManager &pipelineLayoutManager) override;

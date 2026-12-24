@@ -70,6 +70,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
         vkh::BufferContext modularBuffer = {};
         AutoIntervals autoIntervals = {};
         std::array<double, MODULAR_CHANNELS> autoIntervalPhases = {};
+        std::vector<float> paletteStrengths = {};
 
     public:
         explicit DescManagerIteration(vkh::WindowContext &wc, vkh::Descriptor &desc) :
@@ -139,15 +140,17 @@ namespace merutilm::rff2::SharedDescriptorManager {
             writeBinding(DescIteration::BINDING_SSBO_ITERATION_MATRIX);
         }
 
-        /** The log-iterations are kept. The dummy buffer is bound if useModular is false. */
-        void resetModularBuffer(const uint32_t width, const uint32_t height, const bool useModular) {
+        /**
+         * The log-iterations are kept. The dummy buffer is bound if there are no channels.
+         * @return true if the buffer is reallocated, all channels must be uploaded again
+         */
+        bool resetModularBuffer(const uint32_t width, const uint32_t height, const size_t channels) {
             using namespace SharedDescriptorTemplate;
-            const VkDeviceSize size =
-                    useModular ? static_cast<VkDeviceSize>(width) * height * MODULAR_CHANNELS * sizeof(double) : 0;
-            if (modularBuffer.bufferSize == size) return;
+            const VkDeviceSize size = static_cast<VkDeviceSize>(width) * height * channels * sizeof(double);
+            if (modularBuffer.bufferSize == size) return false;
 
             destroyModularBuffer();
-            if (useModular) {
+            if (size > 0) {
                 modularBuffer = vkh::BufferContext::createContext(
                         wc.core, {.size = size,
                                   .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
@@ -156,6 +159,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
                 getModularStorage().context = modularBuffer;
             }
             writeBinding(DescIteration::BINDING_SSBO_MODULAR_ITERATION);
+            return true;
         }
 
         /** The shader uses the modular iterations only if the length is the same as its own setting. */
@@ -167,6 +171,12 @@ namespace merutilm::rff2::SharedDescriptorManager {
                 iterUBO.getHostObject().set<double>(target, lengths[i]);
                 iterUBO.update(target);
             }
+            glm::dvec4 groupLengths(0);
+            for (size_t i = PALETTE_GROUP_CHANNEL; i < ALL_MODULAR_CHANNELS; ++i) {
+                groupLengths[static_cast<int>(i - PALETTE_GROUP_CHANNEL)] = lengths[i];
+            }
+            iterUBO.getHostObject().set<glm::dvec4>(DescIteration::TARGET_UBO_ITERATION_GROUP_LENGTHS, groupLengths);
+            iterUBO.update(DescIteration::TARGET_UBO_ITERATION_GROUP_LENGTHS);
         }
 
         [[nodiscard]] const AutoIntervals &getAutoIntervals() const { return autoIntervals; }
@@ -188,10 +198,10 @@ namespace merutilm::rff2::SharedDescriptorManager {
                 if (sources[i].animationSpeed == 0 || !interval.isActive()) {
                     phase = 0;
                 } else if (autoIntervals[i].isActive() && interval.length != previousLength) {
-                    phase = std::fmod(phase + offset / interval.length - offset / previousLength, 1);
+                    phase = std::fmod(phase + offset / interval.length - offset / previousLength, sources[i].period);
                 }
 
-                setAutoInterval(iterUBOHost, i, interval, phase);
+                setAutoInterval(iterUBOHost, i, interval, phase, sources[i].period);
             }
             autoIntervals = intervals;
             iterUBO.update();
@@ -210,7 +220,8 @@ namespace merutilm::rff2::SharedDescriptorManager {
             iterUBOHost.set<uint32_t>(DescIteration::TARGET_UBO_ITERATION_RANK_POINTS,
                                       palette.isEqualized() ? static_cast<uint32_t>(points.size()) : 0);
             iterUBOHost.set<uint32_t>(DescIteration::TARGET_UBO_ITERATION_RANK_MODULAR, modular ? 1 : 0);
-            iterUBOHost.set<double>(DescIteration::TARGET_UBO_ITERATION_RANK_CYCLES, palette.autoIntervalCycles);
+            iterUBOHost.set<double>(DescIteration::TARGET_UBO_ITERATION_RANK_CYCLES,
+                                    palette.autoIntervalCycles);
             iterUBOHost.set<glm::dvec2>(DescIteration::TARGET_UBO_ITERATION_RANKS, points);
             iterUBO.update();
         }
@@ -219,20 +230,44 @@ namespace merutilm::rff2::SharedDescriptorManager {
          * The color of the palette is mixed with the color of the next one. Must be called after setAutoIntervals() and
          * setPaletteDistribution(), because the settings of them are shared.
          * @param ratio only the next palette is displayed if it is 1
+         * @param period see AutoIntervalSource
          */
         void setNextPalette(const IterationDistribution &distribution, const AutoInterval &interval,
-                            const double ratio) const {
+                            const double ratio, const double period) const {
             using namespace SharedDescriptorTemplate;
             auto &iterUBO = desc.get<vkh::Uniform>(0, DescIteration::BINDING_UBO_ITERATION_INFO);
             auto &iterUBOHost = iterUBO.getHostObject();
             const auto points = distribution.getTable();
             setAutoInterval(iterUBOHost, NEXT_PALETTE_CHANNEL, interval,
-                            autoIntervalPhases[static_cast<size_t>(ModularChannel::PALETTE)]);
+                            autoIntervalPhases[static_cast<size_t>(ModularChannel::PALETTE)], period);
             iterUBOHost.set<double>(DescIteration::TARGET_UBO_ITERATION_NEXT_PALETTE_RATIO, ratio);
             iterUBOHost.set<uint32_t>(DescIteration::TARGET_UBO_ITERATION_NEXT_RANK_POINTS,
                                       static_cast<uint32_t>(points.size()));
             iterUBOHost.set<glm::dvec2>(DescIteration::TARGET_UBO_ITERATION_NEXT_RANKS, points);
             iterUBO.update();
+        }
+
+        [[nodiscard]] const std::vector<float> &getPaletteStrengths() const { return paletteStrengths; }
+
+        /**
+         * Sets how strongly each layer of the palette is mixed. See PaletteDistribution::createStrengths()
+         * @param nextStrengths used by the next palette, empty if it is not used
+         */
+        void setPaletteStrengths(std::vector<float> strengths, const std::vector<float> &nextStrengths = {}) {
+            using namespace SharedDescriptorTemplate;
+            auto &iterUBO = desc.get<vkh::Uniform>(0, DescIteration::BINDING_UBO_ITERATION_INFO);
+            auto &iterUBOHost = iterUBO.getHostObject();
+            const auto set = [&iterUBOHost](const uint32_t target, const std::vector<float> &values) {
+                std::vector<glm::vec4> packed(Constants::Fractal::MAX_PALETTE_LAYERS / 4);
+                for (size_t i = 0; i < values.size(); ++i) {
+                    packed[i / 4][static_cast<int>(i % 4)] = values[i];
+                }
+                iterUBOHost.set<glm::vec4>(target, packed);
+            };
+            set(DescIteration::TARGET_UBO_ITERATION_STRENGTHS, strengths);
+            set(DescIteration::TARGET_UBO_ITERATION_NEXT_STRENGTHS, nextStrengths);
+            iterUBO.update();
+            paletteStrengths = std::move(strengths);
         }
 
         void applyLogMaxIteration() const {
@@ -251,14 +286,14 @@ namespace merutilm::rff2::SharedDescriptorManager {
 
     private:
         static void setAutoInterval(vkh::HostDataObject &iterUBOHost, const size_t channel, const AutoInterval &interval,
-                                    const double phase) {
+                                    const double phase, const double period) {
             using namespace SharedDescriptorTemplate;
             const uint32_t target = DescIteration::TARGET_UBO_ITERATION_AUTO_INTERVALS +
                                     static_cast<uint32_t>(channel) * DescIteration::AUTO_ELEMENTS;
             iterUBOHost.set<double>(target + DescIteration::AUTO_LENGTH, interval.length);
             iterUBOHost.set<double>(target + DescIteration::AUTO_LOG_START, interval.logStart);
             iterUBOHost.set<double>(target + DescIteration::AUTO_MODULAR_START, interval.modularStart);
-            iterUBOHost.set<double>(target + DescIteration::AUTO_PHASE, std::fmod(phase + interval.phase, 1));
+            iterUBOHost.set<double>(target + DescIteration::AUTO_PHASE, std::fmod(phase + interval.phase, period));
         }
 
         [[nodiscard]] vkh::ExternShaderStorage &getModularStorage() const {
@@ -292,14 +327,22 @@ namespace merutilm::rff2::SharedDescriptorManager {
 
             const auto paletteLength = static_cast<uint32_t>(palette.colors.size());
 
-            paletteSSBOHost.set<uint32_t>(DescPalette::TARGET_PALETTE_SIZE, paletteLength);
+            std::vector<ShdPaletteLayer> layers = palette.createLayers();
+            for (size_t i = 0; i < layers.size(); ++i) {
+                // the powers of the same level are consecutive
+                const bool shared = i > 0 && layers[i].level == layers[i - 1].level;
+                layers[i].averageColor = shared ? layers[i - 1].averageColor : palette.calcAverageColor(layers[i].level);
+            }
+
+            paletteSSBOHost.set<uint32_t>(DescPalette::TARGET_PALETTE_LAYER_COUNT, static_cast<uint32_t>(layers.size()));
+            paletteSSBOHost.set<ShdPaletteLayer>(DescPalette::TARGET_PALETTE_LAYERS, layers);
             paletteSSBOHost.set<float>(DescPalette::TARGET_PALETTE_INTERVAL, palette.iterationInterval);
-            paletteSSBOHost.set<double>(DescPalette::TARGET_PALETTE_OFFSET, palette.offsetRatio);
             paletteSSBOHost.set<uint32_t>(DescPalette::TARGET_PALETTE_SMOOTHING,
                                           static_cast<uint32_t>(palette.iterationColoring));
             paletteSSBOHost.set<uint32_t>(DescPalette::TARGET_PALETTE_SINGLE_SMOOTHING,
                                           static_cast<uint32_t>(palette.singleIterationColoring));
             paletteSSBOHost.set<float>(DescPalette::TARGET_PALETTE_ANIMATION_SPEED, palette.animationSpeed);
+            paletteSSBOHost.set<uint32_t>(DescPalette::TARGET_PALETTE_FADED_BY_PIXEL, palette.isFadedByPixel() ? 1 : 0);
             paletteSSBOHost.set<glm::vec4>(DescPalette::TARGET_PALETTE_INTERIOR, palette.interiorColor);
             paletteSSBOHost.resizeArray<glm::vec4>(DescPalette::TARGET_PALETTE_COLORS, paletteLength);
             paletteSSBOHost.set<glm::vec4>(DescPalette::TARGET_PALETTE_COLORS, palette.colors);

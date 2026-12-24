@@ -88,6 +88,9 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_UBO_ITERATION_NEXT_RANK_POINTS = TARGET_UBO_ITERATION_NEXT_PALETTE_RATIO + 1;
         static constexpr uint32_t TARGET_UBO_ITERATION_RANKS = TARGET_UBO_ITERATION_NEXT_RANK_POINTS + 1;
         static constexpr uint32_t TARGET_UBO_ITERATION_NEXT_RANKS = TARGET_UBO_ITERATION_RANKS + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_STRENGTHS = TARGET_UBO_ITERATION_NEXT_RANKS + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_NEXT_STRENGTHS = TARGET_UBO_ITERATION_STRENGTHS + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_GROUP_LENGTHS = TARGET_UBO_ITERATION_NEXT_STRENGTHS + 1;
 
         static constexpr uint32_t TARGET_SSBO_LOG_ITERATION_BUFFER = 0;
 
@@ -114,6 +117,12 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             for (const uint32_t target: {TARGET_UBO_ITERATION_RANKS, TARGET_UBO_ITERATION_NEXT_RANKS}) {
                 infoManager.reserveArray<glm::dvec2>(target, IterationDistribution::MAX_TABLE_SIZE, 16);
             }
+            // the strengths of the palette layers, 4 layers for each vector
+            for (const uint32_t target: {TARGET_UBO_ITERATION_STRENGTHS, TARGET_UBO_ITERATION_NEXT_STRENGTHS}) {
+                infoManager.reserveArray<glm::vec4>(target, Constants::Fractal::MAX_PALETTE_LAYERS / 4, 16);
+            }
+            // the modular lengths of the palette groups, except for the first one. The last element is unused
+            infoManager.reserve<glm::dvec4>(TARGET_UBO_ITERATION_GROUP_LENGTHS, 32);
 
             auto bufferManager = vkh::HostDataObjectManager();
             bufferManager.reserveArray<double>(TARGET_SSBO_LOG_ITERATION_BUFFER, 1);
@@ -142,24 +151,26 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
 
         static constexpr uint32_t BINDING_SSBO_PALETTE = 0;
 
-        static constexpr uint32_t TARGET_PALETTE_SIZE = 0;
+        static constexpr uint32_t TARGET_PALETTE_LAYER_COUNT = 0;
         static constexpr uint32_t TARGET_PALETTE_INTERVAL = 1;
-        static constexpr uint32_t TARGET_PALETTE_OFFSET = 2;
-        static constexpr uint32_t TARGET_PALETTE_SMOOTHING = 3;
-        static constexpr uint32_t TARGET_PALETTE_SINGLE_SMOOTHING = 4;
-        static constexpr uint32_t TARGET_PALETTE_ANIMATION_SPEED = 5;
-        static constexpr uint32_t TARGET_PALETTE_INTERIOR = 6;
-        static constexpr uint32_t TARGET_PALETTE_COLORS = 7;
+        static constexpr uint32_t TARGET_PALETTE_SMOOTHING = 2;
+        static constexpr uint32_t TARGET_PALETTE_SINGLE_SMOOTHING = 3;
+        static constexpr uint32_t TARGET_PALETTE_ANIMATION_SPEED = 4;
+        static constexpr uint32_t TARGET_PALETTE_FADED_BY_PIXEL = 5;
+        static constexpr uint32_t TARGET_PALETTE_LAYERS = 6;
+        static constexpr uint32_t TARGET_PALETTE_INTERIOR = 7;
+        static constexpr uint32_t TARGET_PALETTE_COLORS = 8;
 
         void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
                        std::vector<vkh::DescriptorManager> &managers) override {
             auto bufferManager = vkh::HostDataObjectManager();
-            bufferManager.reserve<uint32_t>(TARGET_PALETTE_SIZE);
+            bufferManager.reserve<uint32_t>(TARGET_PALETTE_LAYER_COUNT);
             bufferManager.reserve<float>(TARGET_PALETTE_INTERVAL);
-            bufferManager.reserve<double>(TARGET_PALETTE_OFFSET);
             bufferManager.reserve<uint32_t>(TARGET_PALETTE_SMOOTHING);
             bufferManager.reserve<uint32_t>(TARGET_PALETTE_SINGLE_SMOOTHING);
             bufferManager.reserve<float>(TARGET_PALETTE_ANIMATION_SPEED);
+            bufferManager.reserve<uint32_t>(TARGET_PALETTE_FADED_BY_PIXEL);
+            bufferManager.reserveArray<ShdPaletteLayer>(TARGET_PALETTE_LAYERS, Constants::Fractal::MAX_PALETTE_LAYERS);
             bufferManager.reserve<glm::vec4>(TARGET_PALETTE_INTERIOR, 16);
             bufferManager.reserveArray<glm::vec4>(TARGET_PALETTE_COLORS, 0, 16);
 

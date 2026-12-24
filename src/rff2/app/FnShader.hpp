@@ -20,6 +20,27 @@ namespace merutilm::rff2 {
 #endif
 
     private:
+        /** The list of the levels. Adds, removes and moves the levels. */
+        static void paletteLevels(RFF2 &app, size_t &selected);
+        /** The settings and the colors of the single level. */
+        static void paletteLevel(RFF2 &app, size_t index);
+
+        // these methods return true if the shader has to be updated
+        /** @param maxCount the maximum number of the powers, 0 if there are no layers for them */
+        static bool palettePowers(ShdPaletteLevel &level, uint32_t maxCount);
+        /** Loads the colors of the preset to the level. The other levels and the period are not changed. */
+        static bool paletteLevelPreset(ShdPaletteSettings &palette, size_t level);
+        static bool paletteGradient(ShdPaletteSettings &palette, size_t level);
+        static bool paletteRandomPopup(std::vector<ShdGradientKey> &keys);
+        static bool paletteWave(ShdPaletteSettings &palette, size_t level);
+        static bool paletteConversion(ShdPaletteSettings &palette, size_t level);
+
+        static void paletteColorList(RFF2 &app, size_t level);
+        /** The keys are reversed, including the interpolation between them. */
+        static void reverseKeys(std::vector<ShdGradientKey> &keys);
+        /** Generates the colors from the gradient or the wave. */
+        static void regenerateColors(ShdPaletteSettings &palette, size_t level);
+
         static void autoIntervalUsage(RFF2 &app, ShdAutoIntervalSettings &autoInterval, const char *label,
                                       const char *description);
         static void autoIntervalCycles(RFF2 &app, const char *label, double &cycles);

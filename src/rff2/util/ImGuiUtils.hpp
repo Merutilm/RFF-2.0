@@ -1,10 +1,13 @@
 //
 // Created by Merutilm on 10/7/26.
+// Modified by Claude Opus 5.6 on 2026-12-24.
 //
 
 #pragma once
 
 #include <algorithm>
+#include <glm/glm.hpp>
+#include <numbers>
 #include <unordered_map>
 
 
@@ -67,6 +70,36 @@ namespace merutilm::rff2::ImGuiUtils {
         }
     }
 
+
+    /**
+     * Draws the colors in a single line. It can be clicked and dragged as an item. The color of each pixel is the
+     * average, because the colors can be much more than the pixels.
+     * @param getColor returns the color of the position, 0 to 1
+     */
+    template<typename F>
+        requires std::is_invocable_r_v<glm::vec4, F, float>
+    static void ColorBar(const char *id, const ImVec2 &size, F &&getColor) {
+        constexpr int SAMPLES = 16; // per pixel
+        // the samples are not evenly spaced, or the repeated colors generate a pattern which does not exist
+        constexpr float JITTER = std::numbers::phi_v<float> - 1;
+        ImGui::InvisibleButton(id, {size.x < 0 ? ImGui::GetContentRegionAvail().x : size.x, size.y},
+                               ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+        const ImVec2 min = ImGui::GetItemRectMin();
+        const ImVec2 max = ImGui::GetItemRectMax();
+        const int width = ImGui::IsItemVisible() ? static_cast<int>(max.x - min.x) : 0;
+        for (int i = 0; i < width; ++i) {
+            glm::vec4 color(0);
+            for (int k = 0; k < SAMPLES; ++k) {
+                const float jitter = glm::fract(static_cast<float>(i * SAMPLES + k) * JITTER);
+                const float x = static_cast<float>(i) + (static_cast<float>(k) + jitter) / SAMPLES;
+                color += glm::clamp(getColor(x / static_cast<float>(width)), 0.0f, 1.0f) / static_cast<float>(SAMPLES);
+            }
+            const float x = min.x + static_cast<float>(i);
+            ImGui::GetWindowDrawList()->AddRectFilled(
+                    {x, min.y}, {x + 1, max.y},
+                    ImGui::ColorConvertFloat4ToU32({color.r, color.g, color.b, color.a}));
+        }
+    }
 
     static void BeginSmoothScrollableChild(const char *id, const ImVec2 &size = ImVec2(0, 0), const ImGuiChildFlags flags = 0) {
         ImGui::BeginChild(id, size, flags, ImGuiWindowFlags_NoScrollWithMouse);
