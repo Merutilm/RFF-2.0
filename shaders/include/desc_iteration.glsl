@@ -30,14 +30,17 @@ layout (set = DESC_ITERATION, binding = 0) uniform IterUBO {
     double stripe1_length;
     double stripe2_length;
     double slope_length;
-    AutoInterval auto_intervals[IMC_COUNT];
+    AutoInterval auto_intervals[IMC_VIDEO_COUNT];
     // 0 if the rank is not used
     uint palette_rank_points;
     // 1 if the values are compared with the modular iteration
     uint palette_rank_modular;
     double palette_rank_cycles;
-    // (iteration, rank)
-    dvec2 palette_ranks[PALETTE_RANK_COUNT];
+    // the color is mixed with the color of the next palette. 0 if it is not used
+    double next_palette_ratio;
+    uint next_palette_rank_points;
+    // (iteration, rank), the next palette starts from PALETTE_RANK_COUNT
+    dvec2 palette_ranks[2 * PALETTE_RANK_COUNT];
 } iteration_info_settings;
 
 layout (set = DESC_ITERATION, binding = 1) DESC_ITERATION_BUFFER_ACCESS buffer IterSSBO {

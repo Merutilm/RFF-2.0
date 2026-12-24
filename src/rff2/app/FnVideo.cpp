@@ -54,8 +54,8 @@ namespace merutilm::rff2 {
         if (ImGui::InputScalar("Palette Smoothing", ImGuiDataType_U32, &paletteSmoothing)) {
             paletteSmoothing = std::clamp(paletteSmoothing, 1u, Constants::Fractal::MAX_PALETTE_SMOOTHING);
         }
-        ImGuiUtils::HelpMarker("Number of Map(.rfm) data to replace the color distribution, used by Equalize Colors.\n"
-                               "The colors move slowly if this is large, but they are less evenly distributed.");
+        ImGuiUtils::HelpMarker("Number of Map(.rfm) data to change the color of the same point, used by the automatic interval.\n"
+                               "The colors change slowly if this is large, but they are less evenly distributed.");
         ImGuiUtils::EndSettings();
     }
     void FnVideo::exportSettings(RFF2 &app) {

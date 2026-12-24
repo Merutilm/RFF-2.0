@@ -191,12 +191,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
                     phase = std::fmod(phase + offset / interval.length - offset / previousLength, 1);
                 }
 
-                const uint32_t target =
-                        DescIteration::TARGET_UBO_ITERATION_AUTO_INTERVALS + i * DescIteration::AUTO_ELEMENTS;
-                iterUBOHost.set<double>(target + DescIteration::AUTO_LENGTH, interval.length);
-                iterUBOHost.set<double>(target + DescIteration::AUTO_LOG_START, interval.logStart);
-                iterUBOHost.set<double>(target + DescIteration::AUTO_MODULAR_START, interval.modularStart);
-                iterUBOHost.set<double>(target + DescIteration::AUTO_PHASE, std::fmod(phase + interval.phase, 1));
+                setAutoInterval(iterUBOHost, i, interval, phase);
             }
             autoIntervals = intervals;
             iterUBO.update();
@@ -220,6 +215,26 @@ namespace merutilm::rff2::SharedDescriptorManager {
             iterUBO.update();
         }
 
+        /**
+         * The color of the palette is mixed with the color of the next one. Must be called after setAutoIntervals() and
+         * setPaletteDistribution(), because the settings of them are shared.
+         * @param ratio only the next palette is displayed if it is 1
+         */
+        void setNextPalette(const IterationDistribution &distribution, const AutoInterval &interval,
+                            const double ratio) const {
+            using namespace SharedDescriptorTemplate;
+            auto &iterUBO = desc.get<vkh::Uniform>(0, DescIteration::BINDING_UBO_ITERATION_INFO);
+            auto &iterUBOHost = iterUBO.getHostObject();
+            const auto points = distribution.getTable();
+            setAutoInterval(iterUBOHost, NEXT_PALETTE_CHANNEL, interval,
+                            autoIntervalPhases[static_cast<size_t>(ModularChannel::PALETTE)]);
+            iterUBOHost.set<double>(DescIteration::TARGET_UBO_ITERATION_NEXT_PALETTE_RATIO, ratio);
+            iterUBOHost.set<uint32_t>(DescIteration::TARGET_UBO_ITERATION_NEXT_RANK_POINTS,
+                                      static_cast<uint32_t>(points.size()));
+            iterUBOHost.set<glm::dvec2>(DescIteration::TARGET_UBO_ITERATION_NEXT_RANKS, points);
+            iterUBO.update();
+        }
+
         void applyLogMaxIteration() const {
             using namespace SharedDescriptorTemplate;
             const auto &iterUBO = desc.get<vkh::Uniform>(0, DescIteration::BINDING_UBO_ITERATION_INFO);
@@ -235,6 +250,17 @@ namespace merutilm::rff2::SharedDescriptorManager {
         }
 
     private:
+        static void setAutoInterval(vkh::HostDataObject &iterUBOHost, const size_t channel, const AutoInterval &interval,
+                                    const double phase) {
+            using namespace SharedDescriptorTemplate;
+            const uint32_t target = DescIteration::TARGET_UBO_ITERATION_AUTO_INTERVALS +
+                                    static_cast<uint32_t>(channel) * DescIteration::AUTO_ELEMENTS;
+            iterUBOHost.set<double>(target + DescIteration::AUTO_LENGTH, interval.length);
+            iterUBOHost.set<double>(target + DescIteration::AUTO_LOG_START, interval.logStart);
+            iterUBOHost.set<double>(target + DescIteration::AUTO_MODULAR_START, interval.modularStart);
+            iterUBOHost.set<double>(target + DescIteration::AUTO_PHASE, std::fmod(phase + interval.phase, 1));
+        }
+
         [[nodiscard]] vkh::ExternShaderStorage &getModularStorage() const {
             using namespace SharedDescriptorTemplate;
             return desc.get<vkh::ExternShaderStorage>(0, DescIteration::BINDING_SSBO_MODULAR_ITERATION);

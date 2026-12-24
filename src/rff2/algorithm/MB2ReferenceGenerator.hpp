@@ -111,6 +111,17 @@ namespace merutilm::rff2 {
         std::unique_ptr<ReferenceData<Num>> extract() &&;
 
     private:
+        [[nodiscard]] RFFResult generateRows();
+
+        /**
+         * Whether the last captured period is not repeated, and the view is much larger than the captured Minibrot. It
+         * has no advantage, and the image is distorted.
+         */
+        [[nodiscard]] bool isLastCaptureTooDeep() const;
+
+        /** Generates the last captured row again as the highest row. The other rows are not changed. */
+        [[nodiscard]] RFFResult regenerateWithoutLastCapture();
+
         [[nodiscard]] RFFResult generateRow(std::span<const itt::ref> request, size_t initialCapacity);
 
         [[nodiscard]] RFFResult processRow(std::span<const itt::ref> request, size_t initialCapacity,
@@ -330,12 +341,50 @@ namespace merutilm::rff2 {
     RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::generate() {
         cOrig = refSettings.center.create_variant(exp10);
         cTrans = cOrig;
+        if (const RFFResult result = generateRows(); result != RFFResults::SUCCESS)
+            return result;
+        while (isLastCaptureTooDeep()) {
+            if (const RFFResult result = regenerateWithoutLastCapture(); result != RFFResults::SUCCESS)
+                return result;
+        }
+        return RFFResults::SUCCESS;
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::generateRows() {
         for (size_t i = 0; i < hnrePeriodRequests.levels(); ++i) {
             const std::span request = std::as_const(hnrePeriodRequests).getLevelPeriod(i);
             if (const RFFResult result = generateRow(request, request.back()); result != RFFResults::SUCCESS)
                 return result;
             if (HNREPeriodMat::isSmaller(rowPeriod, request))
                 return RFFResults::SUCCESS;
+        }
+        return generateRow({}, highestHNRERefInitialCapacity);
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    bool MB2ReferenceGenerator<Num, FnRefCalc>::isLastCaptureTooDeep() const {
+        if (hnreRows.size() < 2)
+            return false;
+        const HNRERowData &highest = hnreRows.back();
+        return highest.mergedPeriod == hnreRows[hnreRows.size() - 2].mergedPeriod &&
+               highest.dcMaxAdjusted > dex(Constants::Fractal::HNRE_MAX_DC_RADIUS);
+    }
+
+    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
+    RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::regenerateWithoutLastCapture() {
+        hnreRows.pop_back();
+        periodMat.removeLast();
+
+        // restore the state before the captured row
+        const HNRERowData &captured = hnreRows.back();
+        cTrans = captured.inputC;
+        dcMaxAdjusted = captured.dcMaxAdjusted;
+        hnreList.erase(hnreList.begin() + static_cast<int64_t>(captured.firstSegment), hnreList.end());
+        hnreRows.pop_back();
+        periodMat.removeLast();
+        while (hnrePeriodRequests.levels() > hnreRows.size()) {
+            hnrePeriodRequests.removeLast();
         }
         return generateRow({}, highestHNRERefInitialCapacity);
     }

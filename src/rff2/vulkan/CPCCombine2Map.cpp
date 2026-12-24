@@ -40,9 +40,10 @@ namespace merutilm::rff2 {
 
     void CPCCombine2Map::setAllModularIterations(const std::vector<double> &normal, const std::vector<double> &zoomed,
                                                  const ModularIterationKey &key) {
-        const size_t len = normal.size() / MODULAR_CHANNELS;
-        for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
-            if (key.isActive(i)) {
+        const size_t len = normal.size() / VIDEO_MODULAR_CHANNELS;
+        for (size_t i = 0; i < VIDEO_MODULAR_CHANNELS; ++i) {
+            // the next palette is active if the palette is active
+            if (key.isActive(i == NEXT_PALETTE_CHANNEL ? static_cast<size_t>(ModularChannel::PALETTE) : i)) {
                 upload(std::span(normal).subspan(i * len, len), mapBuffers[BINDING_I2MAP_SSBO_NORMAL_MODULAR], i * len);
                 upload(std::span(zoomed).subspan(i * len, len), mapBuffers[BINDING_I2MAP_SSBO_ZOOMED_MODULAR], i * len);
             }
@@ -87,7 +88,7 @@ namespace merutilm::rff2 {
             const bool isModular = i >= BINDING_I2MAP_SSBO_NORMAL_MODULAR;
             if (!isModular || useModular) {
                 mapBuffers[i] = vkh::BufferContext::createContext(
-                        wc.core, {.size = isModular ? size * MODULAR_CHANNELS : size,
+                        wc.core, {.size = isModular ? size * VIDEO_MODULAR_CHANNELS : size,
                                   .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                   .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
             }

@@ -34,6 +34,9 @@ namespace merutilm::rff2::Constants::Fractal {
     constexpr uint32_t HNRE_MAX_LOCATE_ATTEMPTS = 3;
     constexpr uint8_t HNRE_INTERFERENCE_TOLERANCE_POWER = 2;
     constexpr double HNRE_MAX_W4_LOG_RADIUS = -4;
+    // The radius of the view in the coordinates where the captured Minibrot is normalized, its own radius is about 2.
+    // The approximation of the captured period is not valid if the view is much larger than that.
+    constexpr double HNRE_MAX_DC_RADIUS = 10;
     // |z| of the higher levels can be larger than the root of the maximum double, so |z|^2 is limited to avoid overflow
     constexpr double HNRE_MAX_DISTANCE = 1e150;
     constexpr double HNRE_MAX_LEVEL_RADIUS2 = 1e290; // must be smaller than HNRE_MAX_DISTANCE^2

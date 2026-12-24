@@ -50,6 +50,14 @@ namespace merutilm::rff2 {
             return rff_math::try_normalized_value(hnreRows.back().mergedPeriod / prevPeriod);
         }
 
+        /**
+         * The radius of the view in the coordinates of the last row.
+         * @param viewDcMax maximum dc of the view, it can be different from the generated one if the reference is reused
+         */
+        [[nodiscard]] dex calcHighestDcMax(const dex viewDcMax) const {
+            return rff_math::try_normalized_value(hnreRows.back().dcMaxAdjusted * (viewDcMax / dcMax));
+        }
+
         /** The number of rows. */
         [[nodiscard]] size_t hnreCount() const { return hnreRows.size(); }
 

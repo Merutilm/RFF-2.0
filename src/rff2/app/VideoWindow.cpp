@@ -108,8 +108,8 @@ namespace merutilm::rff2 {
         const auto getKeyframeID = [](const double frame) { return frame < 1 ? 0 : static_cast<uint32_t>(frame); };
         RFFStaticMapBinary zoomedStatic = RFFStaticMapBinary::DEFAULT;
         RFFStaticMapBinary normalStatic = RFFStaticMapBinary::DEFAULT;
-        cv::Mat zoomedStaticImage = cv::Mat::zeros(static_cast<int>(imgHeight), static_cast<int>(imgWidth), CV_16UC4);
-        cv::Mat normalStaticImage = cv::Mat::zeros(static_cast<int>(imgHeight), static_cast<int>(imgWidth), CV_16UC4);
+        cv::Mat zoomedStaticImage = isStatic ? cv::Mat::zeros(static_cast<int>(imgHeight), static_cast<int>(imgWidth), CV_16UC4) : cv::Mat{};
+        cv::Mat normalStaticImage = isStatic ? zoomedStaticImage : cv::Mat{};
 
         manager.setStatic(isStatic);
 

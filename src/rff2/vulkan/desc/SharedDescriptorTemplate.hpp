@@ -71,7 +71,7 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_UBO_ITERATION_LOG_MAX = 1;
         static constexpr uint32_t TARGET_UBO_ITERATION_MODULAR_LENGTHS = 2; // ~ 2 + MODULAR_CHANNELS
 
-        // each channel has all elements below. It is the array of the structure in the shader.
+        // each channel of the video has all elements below. It is the array of the structure in the shader.
         static constexpr uint32_t TARGET_UBO_ITERATION_AUTO_INTERVALS =
                 TARGET_UBO_ITERATION_MODULAR_LENGTHS + MODULAR_CHANNELS; // + channel * AUTO_ELEMENTS + AUTO_*
         static constexpr uint32_t AUTO_LENGTH = 0;
@@ -81,10 +81,13 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t AUTO_ELEMENTS = 4;
 
         static constexpr uint32_t TARGET_UBO_ITERATION_RANK_POINTS =
-                TARGET_UBO_ITERATION_AUTO_INTERVALS + MODULAR_CHANNELS * AUTO_ELEMENTS;
+                TARGET_UBO_ITERATION_AUTO_INTERVALS + VIDEO_MODULAR_CHANNELS * AUTO_ELEMENTS;
         static constexpr uint32_t TARGET_UBO_ITERATION_RANK_MODULAR = TARGET_UBO_ITERATION_RANK_POINTS + 1;
         static constexpr uint32_t TARGET_UBO_ITERATION_RANK_CYCLES = TARGET_UBO_ITERATION_RANK_MODULAR + 1;
-        static constexpr uint32_t TARGET_UBO_ITERATION_RANKS = TARGET_UBO_ITERATION_RANK_CYCLES + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_NEXT_PALETTE_RATIO = TARGET_UBO_ITERATION_RANK_CYCLES + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_NEXT_RANK_POINTS = TARGET_UBO_ITERATION_NEXT_PALETTE_RATIO + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_RANKS = TARGET_UBO_ITERATION_NEXT_RANK_POINTS + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_NEXT_RANKS = TARGET_UBO_ITERATION_RANKS + 1;
 
         static constexpr uint32_t TARGET_SSBO_LOG_ITERATION_BUFFER = 0;
 
@@ -99,15 +102,18 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
                 infoManager.reserve<double>(TARGET_UBO_ITERATION_MODULAR_LENGTHS + i);
             }
             // 48 bytes are already used, so the array of the structure is aligned
-            for (uint32_t i = 0; i < MODULAR_CHANNELS * AUTO_ELEMENTS; ++i) {
+            for (uint32_t i = 0; i < VIDEO_MODULAR_CHANNELS * AUTO_ELEMENTS; ++i) {
                 infoManager.reserve<double>(TARGET_UBO_ITERATION_AUTO_INTERVALS + i);
             }
             infoManager.reserve<uint32_t>(TARGET_UBO_ITERATION_RANK_POINTS);
             infoManager.reserve<uint32_t>(TARGET_UBO_ITERATION_RANK_MODULAR);
             infoManager.reserve<double>(TARGET_UBO_ITERATION_RANK_CYCLES);
-            // x : iteration, y : rank
-            infoManager.reserveArray<glm::dvec2>(TARGET_UBO_ITERATION_RANKS, IterationDistribution::MAX_TABLE_SIZE,
-                                                 16);
+            infoManager.reserve<double>(TARGET_UBO_ITERATION_NEXT_PALETTE_RATIO);
+            infoManager.reserve<uint32_t>(TARGET_UBO_ITERATION_NEXT_RANK_POINTS);
+            // x : iteration, y : rank. Two tables are consecutive, so they are a single array in the shader.
+            for (const uint32_t target: {TARGET_UBO_ITERATION_RANKS, TARGET_UBO_ITERATION_NEXT_RANKS}) {
+                infoManager.reserveArray<glm::dvec2>(target, IterationDistribution::MAX_TABLE_SIZE, 16);
+            }
 
             auto bufferManager = vkh::HostDataObjectManager();
             bufferManager.reserveArray<double>(TARGET_SSBO_LOG_ITERATION_BUFFER, 1);

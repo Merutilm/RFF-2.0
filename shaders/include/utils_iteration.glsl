@@ -31,6 +31,7 @@ uint get_modular_index(uint channel, uint index) {
 double get_modular_length(uint channel) {
     switch (channel) {
         case IMC_PALETTE:
+        case IMC_NEXT_PALETTE:
             return iteration_info_settings.palette_length;
         case IMC_STRIPE1:
             return iteration_info_settings.stripe1_length;

@@ -69,7 +69,8 @@ These options are in `HNRE` in `Fractal` menu.
 
 1. Find a Minibrot with `Locate Minibrot`, and press `Capture Period`. \
 The period must be at least `1000`, and at least `1000` times longer than the previous captured period.
-2. Keep zooming **inside the area of the captured Minibrot**. The matrix is generated automatically.
+2. Keep zooming **inside the area of the captured Minibrot**. The matrix is generated automatically. \
+If you zoom out far from the captured Minibrot, the last captured period is ignored automatically, and `Reuse Reference` is turned off.
 3. `HNRE Interference Tolerance Power` is the strictness of the interference check. `2` means `1e-2`, and it is the default value. \
 `0` disables the check, which means `HNRE-Special`.
 
@@ -249,7 +250,7 @@ The video is encoded by `NVENC` if an NVIDIA GPU is available, otherwise by the 
 
 ### Since 3.0
 The code and some shaders have been rewritten based on `AI-generated code`. 
-This accounts for approximately `29.6%` of the total source code. All of the following were implemented with `Claude Opus 5.6`.
+This accounts for approximately `30.3%` of the total source code. All of the following were implemented with `Claude Opus 5.6`.
 
 #### Based on my theory, design or idea
 - `HNRE-General` : The period matrix, push/pop of the levels, and the conditions that detect interference and FPG escape are my own work.
@@ -257,7 +258,7 @@ The AI wrote the code and filled in the parts that my design had left open, such
 and the extension of `Locate Minibrot`.
 - `Modular Iteration` : Based on my `HNRE` period matrix. It connects the renderer, shaders, map files and video, to get accurate colors at extremely high iterations.
 - Automatic interval of the palette, stripe and slope : Based on my idea of real-time min/max iteration and the difference of iteration vectors.
-- Color continuity of the video between the keyframes : Based on my idea of using the minimum iteration of the next keyframe as the reference pixel.
+- Color continuity of the video between the keyframes : Based on my ideas of using the minimum iteration of the next keyframe as the reference pixel, and changing the color itself instead of the iteration.
 - Lossless compression of `.rfm` : Includes my idea of storing the same iteration arrays only once.
 
 #### Proposed by the AI

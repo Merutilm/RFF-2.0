@@ -178,17 +178,34 @@ namespace merutilm::rff2 {
         }
 
         /**
-         * Moves the ranks, so the lowest value has the same rank as the reference. The values of them must have the same
-         * base. It is not changed if one of them is empty.
+         * Moves the ranks, so the lowest value has the same rank as the reference. The values lower than it have the same
+         * ranks as the reference. The values of them must have the same base.
+         * @param visibleValue the points of the reference are not required if they are lower than this
          */
-        [[nodiscard]] IterationDistribution aligned(const IterationDistribution &reference) const {
+        [[nodiscard]] IterationDistribution continued(const IterationDistribution &reference,
+                                                      const double visibleValue) const {
             if (isEmpty() || reference.isEmpty())
-                return *this;
-            IterationDistribution result = *this;
-            const double offset = reference.getRank(points.front().value) - points.front().rank;
-            for (Point &point: result.points) {
-                point.rank += offset;
+                return isEmpty() ? reference : *this;
+            const Point &lowest = points.front();
+            const double offset = reference.getRank(lowest.value) - lowest.rank;
+            std::vector<Point> merged;
+            for (Point point: reference.points) {
+                point.quantile = 0; // there are no pixels lower than the lowest value
+                if (point.value >= visibleValue && point.value < lowest.value)
+                    merged.push_back(point);
             }
+            for (Point point: points) {
+                point.rank += offset;
+                merged.push_back(point);
+            }
+
+            IterationDistribution result;
+            result.outerSlope = outerSlope;
+            const size_t count = std::min<size_t>(merged.size(), MAX_POINTS);
+            for (size_t i = 0; i < count; ++i) {
+                result.points.push_back(merged[i * (merged.size() - 1) / std::max<size_t>(count - 1, 1)]);
+            }
+            result.mergeDuplicates();
             return result;
         }
 
@@ -204,58 +221,10 @@ namespace merutilm::rff2 {
             return result;
         }
 
-        /**
-         * Interpolates the ranks of two distributions. The values of them must have the same base.
-         * The pixels lower than b are not changed by b, except for the difference at the lowest value of b.
-         * @param ratio 0 to 1, the result is same as b if it is 1
-         */
-        [[nodiscard]] static IterationDistribution blend(const IterationDistribution &a, const IterationDistribution &b,
-                                                         const double ratio) {
-            if (b.isEmpty() || (ratio <= 0 && !a.isEmpty()))
-                return a;
-            if (a.isEmpty() || ratio >= 1)
-                return b;
-
-            const Point &lowest = b.points.front();
-            const auto getRankB = [&](const double value) {
-                return value < lowest.value ? lowest.rank + (a.getRank(value) - a.getRank(lowest.value))
-                                            : b.getRank(value);
-            };
-            std::vector<Point> merged;
-            for (const IterationDistribution *distribution: {&a, &b}) {
-                for (const Point &point: distribution->points) {
-                    const double value = point.value;
-                    merged.push_back({.value = value,
-                                      .rank = std::lerp(a.getRank(value), getRankB(value), ratio),
-                                      .quantile = std::lerp(a.getQuantile(value), b.getQuantile(value), ratio),
-                                      .error = point.error});
-                }
-            }
-            std::ranges::sort(merged, {}, &Point::value);
-
-            // the rank is not uniform if it is limited, so the points are chosen by the quantile
-            IterationDistribution result;
-            result.outerSlope = std::lerp(a.outerSlope, b.outerSlope, ratio);
-            for (uint32_t i = 0; i < MAX_POINTS; ++i) {
-                const double quantile = std::lerp(merged.front().quantile, merged.back().quantile,
-                                                  static_cast<double>(i) / (MAX_POINTS - 1));
-                result.points.push_back({.value = interpolate(merged, quantile, &Point::quantile, &Point::value),
-                                         .rank = interpolate(merged, quantile, &Point::quantile, &Point::rank),
-                                         .quantile = quantile,
-                                         .error = interpolate(merged, quantile, &Point::quantile, &Point::error)});
-            }
-            result.mergeDuplicates();
-            return result;
-        }
-
     private:
         [[nodiscard]] const Point &getMiddle() const {
             const auto middle = std::ranges::lower_bound(points, 0.5, {}, &Point::quantile);
             return middle == points.end() ? points.back() : *middle;
-        }
-
-        [[nodiscard]] double getQuantile(const double value) const {
-            return interpolate(points, value, &Point::value, &Point::quantile);
         }
 
         [[nodiscard]] static double getRoundingError(const double value) { return std::abs(value) * ROUNDING_ERROR; }
@@ -343,7 +312,6 @@ namespace merutilm::rff2 {
         IterationDistribution ranks; // empty if it is not equalized
         IterationRange range; // the range without the extreme pixels, empty if it is not trimmed
         bool modular = false; // whether the values of ranks are generated by ModularIteration
-        bool difference = false; // whether the values of ranks are the difference from the base
         bool precise = true; // false if the base is too far from the most of the pixels, see refineBase()
 
         [[nodiscard]] bool isEmpty() const { return ranks.isEmpty() && range.isEmpty(); }
@@ -361,7 +329,6 @@ namespace merutilm::rff2 {
                 });
                 return {.ranks = IterationDistribution(samples).limited(source.minInterval, source.maxInterval, source.cycles),
                         .modular = modular,
-                        .difference = modular && hasBase,
                         .precise = isPrecise(samples)};
             }
             if (source.trimRatio <= 0)

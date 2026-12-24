@@ -26,6 +26,9 @@
 #define IMC_STRIPE2 2
 #define IMC_SLOPE 3
 #define IMC_COUNT 4
+// only the video has this channel
+#define IMC_NEXT_PALETTE 4
+#define IMC_VIDEO_COUNT 5
 
 // Perturbation Main Iterator
 #define PMI_CPU 0

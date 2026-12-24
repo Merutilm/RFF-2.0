@@ -46,11 +46,14 @@ namespace merutilm::rff2 {
             intervals[i] = AutoInterval::interpolate(sources[i].iterationColoring, keyframe->normal.intervals[i],
                                                      keyframe->zoomed.intervals[i], ratio, key.lengths[i]);
         }
+        // the palette is not interpolated, because all colors between two maps would be displayed
+        const auto &[palette, nextPalette] = std::tie(keyframe->palette, keyframe->nextPalette);
+        intervals[static_cast<size_t>(ModularChannel::PALETTE)] = palette.interval;
         renderer->descriptorStorage->iteration->setAutoIntervals(intervals, sources, currentSec);
         renderer->descriptorStorage->iteration->setPaletteDistribution(
-                IterationDistribution::blend(keyframe->normal.distribution.ranks,
-                                             keyframe->zoomed.distribution.ranks.shifted(keyframe->zoomedOffset), ratio),
-                keyframe->normal.distribution.modular, targetSettings.shader.palette);
+                palette.distribution.ranks, palette.distribution.modular, targetSettings.shader.palette);
+        renderer->descriptorStorage->iteration->setNextPalette(nextPalette.distribution.ranks, nextPalette.interval,
+                                                               keyframe->getPaletteRatio(currentFrame));
     }
 
     void VideoWindowRenderManager::setMaxIterationDynamic(const double logMaxIteration) const {

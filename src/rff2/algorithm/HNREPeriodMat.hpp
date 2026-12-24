@@ -110,6 +110,36 @@ namespace merutilm::rff2 {
         }
 
         /**
+         * Whether the iterations of each level have the same meaning in both matrices. The last period is only the total
+         * length of the reference, so it is not used by them.
+         */
+        [[nodiscard]] bool isCompatible(const HNREPeriodMat &other) const {
+            const size_t shared = std::min(generatedLevels, other.generatedLevels);
+            return shared > 0 && std::ranges::equal(std::span(periodMat).first(offset(shared - 1)),
+                                                    std::span(other.periodMat).first(offset(shared - 1)));
+        }
+
+        /**
+         * Changes the number of the levels without changing the total iterations. The result can be not normalized.
+         * @param iterations iterations of each level
+         * @param target the number of the levels
+         */
+        [[nodiscard]] std::vector<itt::ptb> toLevels(const std::span<const itt::ptb> iterations,
+                                                     const size_t target) const {
+            std::vector<itt::ptb> result(iterations.begin(), iterations.end());
+            while (result.size() > target) {
+                const itt::ptb upper = result.back();
+                result.pop_back();
+                const std::span<const itt::ref> period = getLevelPeriod(result.size() - 1);
+                for (size_t i = 0; i < result.size(); ++i) {
+                    result[i] += upper * period[i];
+                }
+            }
+            result.resize(target, 0);
+            return result;
+        }
+
+        /**
          * The difference of the total iterations, lhs - rhs. Unlike mergedPeriodArray(), each level is expanded to the
          * lower levels from the top. The large values are cancelled first, so the small difference is always exact.
          * @param lhs iterations of each level, it does not have to be normalized

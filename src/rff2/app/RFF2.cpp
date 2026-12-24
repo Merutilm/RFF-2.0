@@ -964,6 +964,11 @@ namespace merutilm::rff2 {
                 switch (recomputeMode) {
                     using enum RecomputeMode;
                     case ALL: {
+                        if (s.fractal.reference.reuse && isReferenceTooDeep(s)) {
+                            this->settings.fractal.reference.reuse = false;
+                            s.fractal.reference.reuse = false;
+                            vkh::logger::log("The reference is too deep to reuse, so it is generated again.");
+                        }
                         const RFFResult r = prepareRenderData(start, s);
                         if (r == RFFResults::ERROR_NULL) {
                             this->settings.fractal.reference.reuse = false;
@@ -1057,6 +1062,15 @@ namespace merutilm::rff2 {
     }
 
     void RFF2::loadSettingsFromRenderData(Settings &s) const { s.fractal = renderData->fractalSettings; }
+
+    bool RFF2::isReferenceTooDeep(const Settings &s) const {
+        if (!renderData || !renderData->getReference())
+            return false;
+        const ReferenceDataBase &reference = *renderData->getReference();
+        const dex dcMax = calcDcMax(s.fractal.general.logZoom, s.render.display.clarityMultiplier);
+        return reference.hnreCount() > 1 && dcMax > reference.dcMax &&
+               reference.calcHighestDcMax(dcMax) > dex(Constants::Fractal::HNRE_MAX_DC_RADIUS);
+    }
 
     RFFResult RFF2::prepareRenderData(const double startTime, const Settings &s) {
 

@@ -152,6 +152,12 @@ namespace merutilm::rff2 {
 
         void loadSettingsFromRenderData(Settings &s) const;
 
+        /**
+         * Whether the reused reference is made for a much deeper zoom than the given settings. The last captured period
+         * is not valid there.
+         */
+        [[nodiscard]] bool isReferenceTooDeep(const Settings &s) const;
+
         RFFResult prepareRenderData(double startTime, const Settings &s);
 
 

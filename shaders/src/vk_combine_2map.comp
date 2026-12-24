@@ -78,12 +78,12 @@ vec2 get_gradient_zoomed(ivec2 iter_coord, ivec2 offset) {
 }
 
 vec3 get_color_normal(double log_iteration, ivec2 iter_coord, ivec2 offset) {
-    return palette_get_color(log_iteration, get_modular_normal(IMC_PALETTE, iter_coord, offset)).rgb
+    return palette_get_color(log_iteration, get_modular_normal(IMC_PALETTE, iter_coord, offset), get_modular_normal(IMC_NEXT_PALETTE, iter_coord, offset)).rgb
     * stripe_get_multiplier(log_iteration, get_modular_normal(IMC_STRIPE1, iter_coord, offset), get_modular_normal(IMC_STRIPE2, iter_coord, offset));
 }
 
 vec3 get_color_zoomed(double log_iteration, ivec2 iter_coord, ivec2 offset) {
-    return palette_get_color(log_iteration, get_modular_zoomed(IMC_PALETTE, iter_coord, offset)).rgb
+    return palette_get_color(log_iteration, get_modular_zoomed(IMC_PALETTE, iter_coord, offset), get_modular_zoomed(IMC_NEXT_PALETTE, iter_coord, offset)).rgb
     * stripe_get_multiplier(log_iteration, get_modular_zoomed(IMC_STRIPE1, iter_coord, offset), get_modular_zoomed(IMC_STRIPE2, iter_coord, offset));
 }
 

@@ -31,6 +31,9 @@ namespace merutilm::rff2 {
     enum class ModularChannel : uint32_t { PALETTE, STRIPE1, STRIPE2, SLOPE };
 
     constexpr static size_t MODULAR_CHANNELS = 4;
+    // the video has one more channel after the others. See VideoPalette
+    constexpr static size_t NEXT_PALETTE_CHANNEL = MODULAR_CHANNELS; // Same as IMC_NEXT_PALETTE of the shader
+    constexpr static size_t VIDEO_MODULAR_CHANNELS = MODULAR_CHANNELS + 1;
     // the slope is the last channel, and it has IterationGradient instead of the remainder
     constexpr static size_t REMAINDER_CHANNELS = 3;
     using ModularLengths = std::array<double, MODULAR_CHANNELS>;
@@ -144,7 +147,17 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] const IterationBase &getBase() const { return base; }
 
+        [[nodiscard]] const HNREPeriodMat &getPeriodMat() const { return periodMat; }
+
         [[nodiscard]] const dex &getBaseIteration() const { return baseIteration; }
+
+        /** (the difference from this base) - (the difference from the other base), it is the same for all pixels. */
+        [[nodiscard]] dex calcBaseOffset(const ModularIteration &other) const {
+            if (base.iterations.size() != other.base.iterations.size() || !periodMat.isCompatible(other.periodMat))
+                return other.baseIteration - baseIteration;
+            return periodMat.calcDifference<dex>(other.base.iterations, base.iterations) + base.offset -
+                   other.base.offset;
+        }
 
         /** The pixels which are computed before must be computed again. */
         void setBase(IterationBase newBase) {
