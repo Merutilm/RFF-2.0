@@ -104,8 +104,8 @@ namespace merutilm::rff2 {
         [[nodiscard]] std::vector<glm::dvec2> getTable() const {
             if (isEmpty())
                 return {};
-            constexpr double INFINITE = 1e300;
-            const double distance = outerSlope > 1 ? INFINITE / outerSlope : INFINITE;
+            constexpr double SLOPE_INFINITY = 1e300;
+            const double distance = outerSlope > 1 ? SLOPE_INFINITY / outerSlope : SLOPE_INFINITY;
             const Point &first = points.front();
             const Point &last = points.back();
 

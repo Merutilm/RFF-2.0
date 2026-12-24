@@ -543,7 +543,7 @@ namespace merutilm::rff2::ShdPalettePresets {
         for (const ShdPaletteLevel &level: levels) {
             p.insertLevel(p.levels.size(), level, PaletteGenerator::createColors(level));
         }
-        p.animationSpeed = 90;
+        p.animationSpeed = 0;
         return p;
     }
 }

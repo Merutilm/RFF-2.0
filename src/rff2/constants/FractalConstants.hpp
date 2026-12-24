@@ -24,7 +24,7 @@ namespace merutilm::rff2::Constants::Fractal {
     constexpr size_t MAX_PALETTE_GROUPS = 4; // Same as PALETTE_GROUP_COUNT of the shader
     // The periods of the single group. The shorter one is found from the remainder of the longest one, so it must be
     // precise enough. It is also the maximum multiplier, so two adjacent layers can always be in the same group.
-    constexpr uint32_t MAX_PALETTE_GROUP_RANGE = 1000000000;
+    constexpr uint32_t MAX_PALETTE_GROUP_RANGE = 10000000;
     // Power Count is initialized to the largest one which does not exceed this
     constexpr uint32_t DEFAULT_PALETTE_POWER_RANGE = 1000000;
     // The palette is filled by the intermediate periods if two adjacent periods are farther than this. Otherwise, there
