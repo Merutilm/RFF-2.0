@@ -34,7 +34,10 @@ namespace merutilm::rff2 {
 
         VideoWindowRenderManager &operator=(VideoWindowRenderManager &&) = delete;
 
-        /** Uploads the maps, and releases the modular iterations of the keyframe because the GPU has them. */
+        /**
+         * Uploads the maps, and releases the modular iterations which are not used by the next keyframe. The normal map is
+         * not uploaded if it is the zoomed map of the current keyframe.
+         */
         void applyKeyframe(std::shared_ptr<VideoKeyframe> newKeyframe);
 
         /** Interpolates the automatic intervals of two maps. */

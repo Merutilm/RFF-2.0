@@ -19,20 +19,32 @@ namespace merutilm::rff2 {
 
     void VideoWindowRenderManager::applyKeyframe(std::shared_ptr<VideoKeyframe> newKeyframe) {
         wc.core.getLogicalDevice().waitDeviceIdle();
-        keyframe = std::move(newKeyframe);
-        setMap(keyframe->normal.map.get(), keyframe->zoomed.map.get());
-        const std::vector<double> &normalI = keyframe->normal.map->logIterations;
-        renderer->computeCombine2Map->setAllLogIterations(normalI, keyframe->hasZoomed()
-                                                                           ? keyframe->zoomed.map->logIterations
-                                                                           : std::vector<double>(normalI.size()));
-        if (keyframe->normal.modular.empty()) {
-            renderer->descriptorStorage->iteration->setModularLengths({});
-        } else {
-            const auto key = ModularIterationKey::from(targetSettings.shader);
-            renderer->computeCombine2Map->setAllModularIterations(keyframe->normal.modular, keyframe->zoomed.modular, key);
-            renderer->descriptorStorage->iteration->setModularLengths(key.lengths);
-            keyframe->releaseModular();
+        const std::shared_ptr<VideoKeyframe> previous = std::exchange(keyframe, std::move(newKeyframe));
+        const auto &[normalMap, zoomedMap] = std::tie(keyframe->normal, keyframe->zoomed);
+        setMap(normalMap.map.get(), zoomedMap.map.get());
+
+        CPCCombine2Map &combine = *renderer->computeCombine2Map;
+        const bool continued = previous != nullptr && previous->zoomed.map == normalMap.map;
+        if (continued)
+            combine.moveZoomedToNormal();
+        else
+            combine.setLogIterations(false, normalMap.map->logIterations);
+        combine.setLogIterations(true, keyframe->hasZoomed() ? std::span(zoomedMap.map->logIterations)
+                                                             : std::span<const double>());
+
+        const bool useModular = targetSettings.fractal.perturbation.modularIteration;
+        const auto key = useModular ? ModularIterationKey::from(targetSettings.shader) : ModularIterationKey{};
+        for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
+            // the shader uses the next palette only if the interval of the palette is automatic
+            if (i == NEXT_PALETTE_CHANNEL ? key.isDifference(static_cast<size_t>(ModularChannel::PALETTE))
+                                          : key.isActive(i)) {
+                if (!continued || previous->zoomed.modular[i] != normalMap.modular[i])
+                    combine.setModularIterations(false, i, normalMap.getChannel(i));
+                combine.setModularIterations(true, i, zoomedMap.getChannel(i));
+            }
         }
+        renderer->descriptorStorage->iteration->setModularLengths(key.lengths);
+        keyframe->releaseModular();
         setMaxIterationDynamic(keyframe->getLogMaxIteration());
     }
 

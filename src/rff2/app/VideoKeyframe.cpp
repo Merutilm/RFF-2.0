@@ -44,10 +44,7 @@ namespace merutilm::rff2 {
     }
 
     std::span<const double> VideoKeyframeMap::getChannel(const size_t channel) const {
-        if (modular.empty())
-            return {};
-        const size_t len = map->logIterations.size();
-        return std::span(modular).subspan(channel * len, len);
+        return modular[channel] == nullptr ? std::span<const double>() : std::span(*modular[channel]);
     }
 
     IterationRange VideoKeyframeMap::computeModular(const ModularIteration &modularIteration, const bool useModular,
@@ -58,22 +55,55 @@ namespace merutilm::rff2 {
 
         const size_t len = view.logIterations.size();
         const ModularIterationKey &key = modularIteration.getKey();
-        // the palette must be computed first, because the others do not have the groups
-        if (modular.empty())
-            modular = ParallelRange::createArray<double>(len * key.countChannels(VIDEO_MODULAR_CHANNELS));
         std::array<std::span<double>, ALL_MODULAR_CHANNELS> out;
         for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
-            if (key.isRemainder(i))
-                out[i] = std::span(modular).subspan((i == PALETTE_CHANNEL ? paletteChannel : i) * len, len);
+            if (key.isRemainder(i)) {
+                const auto values = std::make_shared<std::vector<double>>(ParallelRange::createArray<double>(len));
+                out[i] = *values;
+                modular[i == PALETTE_CHANNEL ? paletteChannel : i] = values;
+            }
         }
         return modularIteration.computeAll(out, view);
     }
 
+    void VideoKeyframeMap::computeNextPalette(const ModularIteration &modularIteration, const bool useModular) {
+        // the values depend on the base only if the interval is automatic, otherwise all palettes have the same values
+        if (modularIteration.getKey().isDifference(PALETTE_CHANNEL)) {
+            nextPaletteRange = computeModular(modularIteration, useModular, NEXT_PALETTE_CHANNEL);
+        } else {
+            modular[NEXT_PALETTE_CHANNEL] = modular[PALETTE_CHANNEL];
+            nextPaletteRange = paletteRange;
+        }
+    }
+
+    void VideoKeyframeMap::continuePalettes(const VideoKeyframeMap &previous, const bool finished) {
+        for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
+            if (ModularIterationKey::isPalette(i))
+                modular[i] = previous.modular[i];
+        }
+        modular[NEXT_PALETTE_CHANNEL] = previous.modular[NEXT_PALETTE_CHANNEL];
+        paletteRange = previous.paletteRange;
+        nextPaletteRange = previous.nextPaletteRange;
+        if (finished) {
+            modular[PALETTE_CHANNEL] = modular[NEXT_PALETTE_CHANNEL];
+            paletteRange = nextPaletteRange;
+        }
+    }
+
+    void VideoKeyframeMap::continueStripe(const VideoKeyframeMap &previous) {
+        for (const ModularChannel channel: {ModularChannel::STRIPE1, ModularChannel::STRIPE2}) {
+            modular[static_cast<size_t>(channel)] = previous.modular[static_cast<size_t>(channel)];
+        }
+        range = previous.range;
+    }
+
     void VideoKeyframeMap::generateIntervals(const ShaderSettings &shader, const ModularIterationKey &key,
-                                             const IterationRange &range, const IterationRange &paletteRange) {
-        intervals = AutoIntervalRanges::from(key, range, paletteRange,
+                                             const IterationRange &wholeRange, const IterationRange &trimmedRange) {
+        intervals = AutoIntervalRanges::from(key, wholeRange, trimmedRange,
                                              [this](const size_t channel, const size_t index) {
-                                                 return getChannel(channel)[index];
+                                                 const std::span<const double> values = getChannel(channel);
+                                                 return values.empty() ? AutoInterval::MODULAR_UNAVAILABLE
+                                                                       : values[index];
                                              })
                             .createIntervals(AutoIntervalSource::from(shader));
     }
@@ -91,8 +121,9 @@ namespace merutilm::rff2 {
         if (!iteration.getBase().isEmpty() && source.isRequired())
             PaletteDistribution::refineBase(iteration, view);
 
-        const IterationRange range =
-                target.computeModular(iteration, settings.fractal.perturbation.modularIteration);
+        // the values of the manual interval are not used by the distribution, so only the range is required
+        const bool useModular = settings.fractal.perturbation.modularIteration && key.isDifference(PALETTE_CHANNEL);
+        const IterationRange range = target.computeModular(iteration, useModular);
         VideoPalette result = {
                 .id = id,
                 .distribution = PaletteDistribution::from(source, iteration, view, target.getChannel(PALETTE_CHANNEL))};
@@ -104,18 +135,17 @@ namespace merutilm::rff2 {
 
     VideoKeyframe VideoKeyframe::create(const std::filesystem::path &directory, const uint32_t id,
                                         const Settings &settings, const VideoKeyframe *previous) {
-        if (previous != nullptr && previous->id != id + 1)
+        // the normal map must be the zoomed map of the previous keyframe
+        if (previous != nullptr && (previous->id != id + 1 || !previous->hasZoomed()))
             previous = nullptr;
 
         VideoKeyframe result;
         result.id = id;
         result.normal.map = previous != nullptr ? previous->zoomed.map : readMap(directory, id + 1);
-        result.zoomed.map = readMap(directory, id);
+        result.zoomed.map = previous != nullptr && previous->nextPalette.id == id ? previous->nextPaletteMap
+                                                                                  : readMap(directory, id);
         result.generatePalettes(directory, settings, previous);
         result.generateIntervals(settings, previous);
-        // the gradient is also stored to this
-        if (!result.hasZoomed())
-            result.zoomed.modular = ParallelRange::createArray<double>(result.normal.modular.size());
         if (createKey(settings, false).isActive(static_cast<size_t>(ModularChannel::SLOPE)))
             result.generateGradients(previous);
         return result;
@@ -133,10 +163,7 @@ namespace merutilm::rff2 {
         return std::clamp((palette.id - frame) / (palette.id - nextPalette.id), 0.0, 1.0);
     }
 
-    void VideoKeyframe::releaseModular() {
-        normal.modular = {};
-        zoomed.modular = {};
-    }
+    void VideoKeyframe::releaseModular() { normal.modular = {}; }
 
     std::shared_ptr<const RFFDynamicMapBinary> VideoKeyframe::readMap(const std::filesystem::path &directory,
                                                                       const uint32_t mapID) {
@@ -154,10 +181,15 @@ namespace merutilm::rff2 {
         if (key.usesDifference())
             iteration.setBase(IterationBase::from(normal.createView()));
 
-        normal.generateIntervals(shader, key, normal.computeModular(iteration, useModular), {});
+        // the automatic intervals are based on the other pixel for each keyframe, so the values are not the same
+        if (previous != nullptr && !key.usesDifference())
+            normal.continueStripe(previous->zoomed);
+        else
+            normal.range = normal.computeModular(iteration, useModular);
+        normal.generateIntervals(shader, key, normal.range, {});
         if (hasZoomed()) {
-            const IterationRange range = zoomed.computeModular(changeMap(iteration, normal, zoomed), useModular);
-            zoomed.generateIntervals(shader, key, range, {});
+            zoomed.range = zoomed.computeModular(changeMap(iteration, normal, zoomed), useModular);
+            zoomed.generateIntervals(shader, key, zoomed.range, {});
         }
         continueIntervals(AutoIntervalSource::from(shader), key.lengths, previous);
     }
@@ -169,10 +201,12 @@ namespace merutilm::rff2 {
         if (previous != nullptr) {
             palette = previous->palette;
             nextPalette = previous->nextPalette;
+            nextPaletteMap = previous->nextPaletteMap;
             palette.normalIteration = palette.zoomedIteration;
             nextPalette.normalIteration = nextPalette.zoomedIteration;
         } else {
             nextPalette = VideoPalette::create(id + 1, normal.map, settings);
+            nextPaletteMap = normal.map;
         }
 
         const bool finished = nextPalette.id == id + 1;
@@ -181,25 +215,30 @@ namespace merutilm::rff2 {
             palette.distribution.ranks = palette.distribution.ranks.withoutWholeCycles(
                     shader.autoIntervalCycles / shader.calcTotalMultiplier());
         }
-        const IterationRange range = normal.computeModular(palette.normalIteration, useModular);
+        if (previous != nullptr)
+            normal.continuePalettes(previous->zoomed, finished);
+        else
+            normal.paletteRange = normal.computeModular(palette.normalIteration, useModular);
         if (finished && hasZoomed()) {
+            const IterationRange &range = normal.paletteRange;
             const double visibleValue = palette.distribution.modular && !range.isEmpty()
                                                 ? normal.getChannel(PALETTE_CHANNEL)[range.minIndex]
                                                 : AutoInterval::toColoringUnit(shader.iterationColoring, range.logMin);
-            nextPalette = createNextPalette(directory, settings, visibleValue);
+            generateNextPalette(directory, settings, visibleValue);
         }
-        normal.computeModular(nextPalette.normalIteration, useModular, NEXT_PALETTE_CHANNEL);
+        if (finished || previous == nullptr)
+            normal.computeNextPalette(nextPalette.normalIteration, useModular);
         if (!hasZoomed())
             return;
 
         palette.zoomedIteration = changeMap(palette.normalIteration, normal, zoomed);
         nextPalette.zoomedIteration = changeMap(nextPalette.normalIteration, normal, zoomed);
-        zoomed.computeModular(palette.zoomedIteration, useModular);
-        zoomed.computeModular(nextPalette.zoomedIteration, useModular, NEXT_PALETTE_CHANNEL);
+        zoomed.paletteRange = zoomed.computeModular(palette.zoomedIteration, useModular);
+        zoomed.computeNextPalette(nextPalette.zoomedIteration, useModular);
     }
 
-    VideoPalette VideoKeyframe::createNextPalette(const std::filesystem::path &directory, const Settings &settings,
-                                                  const double visibleValue) const {
+    void VideoKeyframe::generateNextPalette(const std::filesystem::path &directory, const Settings &settings,
+                                            const double visibleValue) {
         uint32_t distance = std::clamp(settings.video.animation.paletteSmoothing, 1u, id);
         VideoKeyframeMap ahead = {.map = distance > 1 ? readMap(directory, id + 1 - distance) : zoomed.map};
         while (distance > 1 && !isComparable(*normal.map, *ahead.map)) {
@@ -220,7 +259,8 @@ namespace merutilm::rff2 {
         result.interval =
                 result.interval.aligned(settings.shader.palette.iterationColoring, reference, modularLength);
         result.normalIteration = changeMap(result.normalIteration, ahead, normal);
-        return result;
+        nextPalette = std::move(result);
+        nextPaletteMap = ahead.map;
     }
 
     void VideoKeyframe::continueIntervals(const AutoIntervalSources &sources, const ModularLengths &modularLengths,
@@ -234,17 +274,18 @@ namespace merutilm::rff2 {
     }
 
     void VideoKeyframe::generateGradients(const VideoKeyframe *previous) {
-        const size_t len = normal.map->logIterations.size();
-        const auto begin = static_cast<std::ptrdiff_t>(static_cast<size_t>(ModularChannel::SLOPE) * len);
-        const bool reused = previous != nullptr && previous->zoomedGradient.size() == len;
-        zoomedGradient = hasZoomed() ? generateGradient(zoomed) : std::vector(len, IterationGradient::NOT_COMPUTED);
-        std::ranges::copy(reused ? previous->zoomedGradient : generateGradient(normal), normal.modular.begin() + begin);
-        std::ranges::copy(zoomedGradient, zoomed.modular.begin() + begin);
+        constexpr auto SLOPE_CHANNEL = static_cast<size_t>(ModularChannel::SLOPE);
+        normal.modular[SLOPE_CHANNEL] = previous != nullptr
+                                                ? previous->zoomed.modular[SLOPE_CHANNEL]
+                                                : std::make_shared<const std::vector<double>>(generateGradient(normal));
+        zoomed.modular[SLOPE_CHANNEL] = std::make_shared<const std::vector<double>>(
+                hasZoomed() ? generateGradient(zoomed)
+                            : std::vector(normal.map->logIterations.size(), IterationGradient::NOT_COMPUTED));
     }
 
     std::vector<double> VideoKeyframe::generateGradient(const VideoKeyframeMap &target) {
         const IterationMapView view = target.createView();
-        std::vector<double> result(view.logIterations.size());
+        auto result = ParallelRange::createArray<double>(view.logIterations.size());
         IterationGradient(target.map->periodMat, view).computeColumns(result, 0, view.width);
         return result;
     }

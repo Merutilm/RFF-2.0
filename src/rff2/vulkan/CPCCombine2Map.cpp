@@ -33,29 +33,44 @@ namespace merutilm::rff2 {
     }
 
 
-    void CPCCombine2Map::setAllLogIterations(const std::vector<double> &normal, const std::vector<double> &zoomed) {
-        upload(normal, mapBuffers[BINDING_I2MAP_SSBO_NORMAL], 0);
-        upload(zoomed, mapBuffers[BINDING_I2MAP_SSBO_ZOOMED], 0);
+    void CPCCombine2Map::setLogIterations(const bool zoomed, const std::span<const double> values) const {
+        upload(values, mapBuffers[zoomed ? BINDING_I2MAP_SSBO_ZOOMED : BINDING_I2MAP_SSBO_NORMAL], 0);
     }
 
-    void CPCCombine2Map::setAllModularIterations(const std::vector<double> &normal, const std::vector<double> &zoomed,
-                                                 const ModularIterationKey &key) {
-        const size_t channels = key.countChannels(VIDEO_MODULAR_CHANNELS);
-        const size_t len = normal.size() / channels;
-        for (size_t i = 0; i < channels; ++i) {
-            // the next palette is active if the palette is active
-            if (key.isActive(i == NEXT_PALETTE_CHANNEL ? static_cast<size_t>(ModularChannel::PALETTE) : i)) {
-                upload(std::span(normal).subspan(i * len, len), mapBuffers[BINDING_I2MAP_SSBO_NORMAL_MODULAR], i * len);
-                upload(std::span(zoomed).subspan(i * len, len), mapBuffers[BINDING_I2MAP_SSBO_ZOOMED_MODULAR], i * len);
-            }
+    void CPCCombine2Map::setModularIterations(const bool zoomed, const size_t channel,
+                                              const std::span<const double> values) const {
+        const size_t len = stagingBuffer.bufferSize / sizeof(double);
+        upload(values, mapBuffers[zoomed ? BINDING_I2MAP_SSBO_ZOOMED_MODULAR : BINDING_I2MAP_SSBO_NORMAL_MODULAR],
+               channel * len);
+    }
+
+    void CPCCombine2Map::moveZoomedToNormal() {
+        std::swap(mapBuffers[BINDING_I2MAP_SSBO_NORMAL], mapBuffers[BINDING_I2MAP_SSBO_ZOOMED]);
+        std::swap(mapBuffers[BINDING_I2MAP_SSBO_NORMAL_MODULAR], mapBuffers[BINDING_I2MAP_SSBO_ZOOMED_MODULAR]);
+        updateMapDescriptors();
+    }
+
+    void CPCCombine2Map::updateMapDescriptors() {
+        auto &iter = getDescriptor(SET_I2MAP);
+        for (uint32_t i = 0; i < mapBuffers.size(); ++i) {
+            iter.get<vkh::ExternShaderStorage>(0, i).context =
+                    mapBuffers[i].buffer != VK_NULL_HANDLE ? mapBuffers[i] : engine.getSharedResource().dummyBuffer;
         }
+        writeDescriptorMF([&iter](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            iter.queue(queue, frameIndex, {}, {BINDING_I2MAP_SSBO_NORMAL, BINDING_I2MAP_SSBO_ZOOMED, BINDING_I2MAP_SSBO_NORMAL_MODULAR,
+                        BINDING_I2MAP_SSBO_ZOOMED_MODULAR});
+        });
     }
 
     void CPCCombine2Map::upload(const std::span<const double> values, const vkh::BufferContext &dst,
                                 const size_t dstIndex) const {
-        if (values.size_bytes() != stagingBuffer.bufferSize)
+        if (!values.empty() && values.size_bytes() != stagingBuffer.bufferSize)
             throw vkh::exception_invalid_args("The size of the map is different from the video");
-        std::ranges::copy(values, reinterpret_cast<double *>(stagingBuffer.mappedMemory));
+        auto *staging = reinterpret_cast<double *>(stagingBuffer.mappedMemory);
+        if (values.empty())
+            std::fill_n(staging, stagingBuffer.bufferSize / sizeof(double), 0.0);
+        else
+            std::ranges::copy(values, staging);
         const vkh::ScopedNewCommandBufferExecutor executor(wc.core, wc.getCommandPool());
         vkh::BufferImageContextUtils::cmdCopyBuffer(executor.getCommandBuffer(), stagingBuffer, dst,
                                                     dstIndex * sizeof(double));
@@ -82,7 +97,6 @@ namespace merutilm::rff2 {
         using namespace SharedDescriptorTemplate;
         const auto &[width, height] = extent;
         setExtent(extent);
-        auto &iter = getDescriptor(SET_I2MAP);
         const VkDeviceSize size = static_cast<VkDeviceSize>(width) * height * sizeof(double);
         destroyMapBuffers();
         for (uint32_t i = 0; i < mapBuffers.size(); ++i) {
@@ -93,9 +107,8 @@ namespace merutilm::rff2 {
                                   .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                   .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
             }
-            iter.get<vkh::ExternShaderStorage>(0, i).context =
-                    mapBuffers[i].buffer != VK_NULL_HANDLE ? mapBuffers[i] : engine.getSharedResource().dummyBuffer;
         }
+        updateMapDescriptors();
         stagingBuffer = vkh::BufferContext::createContext(
                 wc.core, {.size = size,
                           .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -113,9 +126,7 @@ namespace merutilm::rff2 {
         iterOutUBO.update(DescIteration::TARGET_UBO_ITERATION_EXTENT);
 
 
-        writeDescriptorMF([&iter, &iterOut](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
-            iter.queue(queue, frameIndex, {}, {BINDING_I2MAP_SSBO_NORMAL, BINDING_I2MAP_SSBO_ZOOMED, BINDING_I2MAP_SSBO_NORMAL_MODULAR,
-                        BINDING_I2MAP_SSBO_ZOOMED_MODULAR});
+        writeDescriptorMF([&iterOut](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
             iterOut.queue(queue, frameIndex, {},
                           {DescIteration::BINDING_UBO_ITERATION_INFO, DescIteration::BINDING_SSBO_ITERATION_MATRIX});
         });

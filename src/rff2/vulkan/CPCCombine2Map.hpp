@@ -53,11 +53,17 @@ namespace merutilm::rff2 {
 
         void renderContextRefreshed() override;
 
-        void setAllLogIterations(const std::vector<double> &normal, const std::vector<double> &zoomed);
+        /** @param values all of them are considered as zero if it is empty */
+        void setLogIterations(bool zoomed, std::span<const double> values) const;
 
-        /** The channels are placed consecutively, and the inactive channels are not uploaded. */
-        void setAllModularIterations(const std::vector<double> &normal, const std::vector<double> &zoomed,
-                                     const ModularIterationKey &key);
+        /** @param values all of them are considered as zero if it is empty */
+        void setModularIterations(bool zoomed, size_t channel, std::span<const double> values) const;
+
+        /**
+         * The uploaded zoomed map becomes the normal map by swapping the buffers, so it is not uploaded again. The zoomed
+         * map must be set after this. The GPU must not be using the buffers.
+         */
+        void moveZoomedToNormal();
 
         /** @param modularChannels the number of the channels, 0 if the modular iteration is not used */
         void set2MapSize(const VkExtent2D &extent, size_t modularChannels);
@@ -68,6 +74,8 @@ namespace merutilm::rff2 {
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
 
     private:
+        void updateMapDescriptors();
+
         /** Copies a value per pixel to the device-local buffer, and waits until it is finished. */
         void upload(std::span<const double> values, const vkh::BufferContext &dst, size_t dstIndex) const;
 

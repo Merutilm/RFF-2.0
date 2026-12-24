@@ -515,7 +515,9 @@ namespace merutilm::rff2 {
             updateFractalFrame = true;
         } // batching and checking scope
 
-        if (!useRawIteration || state.interruptRequested())
+        // the keyframe marked as completed is saved without the remaining pixels, so the iterations are still required
+        if (!useRawIteration ||
+            (state.interruptRequested() && !videoKeyframeProgressInfo.setCurrentframeAsCompleted))
             return;
 
         computeShaderManager->readRawIterationBuffer([&](const std::byte *raw) {
