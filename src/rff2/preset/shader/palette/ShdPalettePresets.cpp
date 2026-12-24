@@ -505,14 +505,14 @@ namespace merutilm::rff2::ShdPalettePresets {
 
     ShdPaletteSettings LongStrata::genPalette() const {
         ShdPaletteSettings p = LongRandom64().genPalette();
-        const ShdPaletteLevel rainbow = {.periodMultiplier = 300, .animationRatio = 10};
-        p.insertLevel(p.levels.size(), rainbow, LongRainbow7().genPalette().colors);
-
-        const std::array<ShdPaletteLevel, 5> levels = {{{.periodMultiplier = 200,
+        const std::array<ShdPaletteLevel, 5> levels = {{{.periodMultiplier = 300,
+                                                         .powerBase = 300,
+                                                         .powerCount = 2,
+                                                         .opacity = 0.5f,
                                                          .animationRatio = 10,
                                                          .source = ShdPaletteColorSource::GRADIENT,
                                                          .gradient = createNeonRainbowGradient()},
-                                                        {.periodMultiplier = 200,
+                                                        {.periodMultiplier = 300,
                                                          .powerBase = 1000,
                                                          .powerCount = 1,
                                                          .opacity = 0.5f,
@@ -534,6 +534,8 @@ namespace merutilm::rff2::ShdPalettePresets {
                                                          .source = ShdPaletteColorSource::GRADIENT,
                                                          .gradient = createAuroraGradient()},
                                                         {.periodMultiplier = 1000,
+                                                         .powerBase = 1000,
+                                                         .powerCount = 21,
                                                          .opacity = 0.5f,
                                                          .animationRatio = 10,
                                                          .source = ShdPaletteColorSource::GRADIENT,

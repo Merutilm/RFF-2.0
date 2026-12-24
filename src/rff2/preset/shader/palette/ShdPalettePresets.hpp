@@ -115,8 +115,8 @@ namespace merutilm::rff2::ShdPalettePresets {
     };
 
     /**
-     * The colors of the other presets are placed from the period of 1.8e7 to 2e32, for the maps which have both of very
-     * large and very small differences of the iterations.
+     * The colors of the other presets are placed from the period of 1.8e7 to 1e35, and the highest level is repeated with
+     * the longer periods. It is for the maps which have both of very large and very small differences of the iterations.
      */
     struct LongStrata final : Presets::ShaderPresets::PalettePreset {
         [[nodiscard]] std::string getName() const override;

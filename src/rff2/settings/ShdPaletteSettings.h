@@ -158,13 +158,18 @@ namespace merutilm::rff2 {
     }
 
     inline std::vector<ShdPaletteLayer> ShdPaletteSettings::createLayers() const {
-        const size_t count = countLayers();
         std::vector<ShdPaletteLayer> layers = createLayers(0);
-        if (!fadeHighLevels || isEqualized() || count >= Constants::Fractal::MAX_PALETTE_LAYERS)
+        if (!fadeHighLevels || isEqualized())
             return layers;
-        std::vector<ShdPaletteLayer> filled = createLayers(Constants::Fractal::MAX_PALETTE_LAYERS - count);
-        // the longest ones must not be ignored because of the groups of the intermediate layers
-        return filled.back().period < layers.back().period ? layers : filled;
+        // The intermediate layers are more useful than the longest powers of the highest level, but no level must be ignored
+        // because of them. So fills all gaps if it is possible, or only the shorter ones.
+        for (const size_t maxIntermediates: {static_cast<size_t>(Constants::Fractal::MAX_PALETTE_LAYERS),
+                                             Constants::Fractal::MAX_PALETTE_LAYERS - layers.size()}) {
+            std::vector<ShdPaletteLayer> filled = createLayers(maxIntermediates);
+            if (filled.back().level == layers.back().level)
+                return filled;
+        }
+        return layers;
     }
 
     inline std::vector<ShdPaletteLayer> ShdPaletteSettings::createLayers(size_t maxIntermediates) const {
@@ -213,6 +218,11 @@ namespace merutilm::rff2 {
             for (uint32_t p = 0; p < levels[i].getPowerCount() && available; ++p) {
                 available = append(i, levels[i].powerBase);
             }
+        }
+
+        // the table was full, so there is no higher level above the gap
+        while (layers.back().intermediate == 1) {
+            layers.pop_back();
         }
 
         for (size_t i = layers.size(); i-- > 0;) {
