@@ -20,6 +20,12 @@
 
 layout (local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
+// The real axis finishes earlier than the pixels next to it, so they are not isolated even if the others are completed.
+bool can_interpolate_from(uint index) {
+    uint result = batch_result_data.completed[index];
+    return result != CSPR_RUNNING && result != CSPR_REAL_AXIS;
+}
+
 void main() {
 
 
@@ -40,10 +46,10 @@ void main() {
     bool u = py < extent.y - 1;
     bool d = py != 0;
 
-    bool c1 = !l || batch_result_data.completed[index - 1] != CSPR_RUNNING;
-    bool c2 = !r || batch_result_data.completed[index + 1] != CSPR_RUNNING;
-    bool c3 = !u || batch_result_data.completed[index + extent.x] != CSPR_RUNNING;
-    bool c4 = !d || batch_result_data.completed[index - extent.x] != CSPR_RUNNING;
+    bool c1 = !l || can_interpolate_from(index - 1);
+    bool c2 = !r || can_interpolate_from(index + 1);
+    bool c3 = !u || can_interpolate_from(index + extent.x);
+    bool c4 = !d || can_interpolate_from(index - extent.x);
 
     double i1 = l ? iteration_settings.log_iterations[index - 1] : 0;
     double i2 = r ? iteration_settings.log_iterations[index + 1] : 0;

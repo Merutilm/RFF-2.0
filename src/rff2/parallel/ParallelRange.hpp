@@ -18,7 +18,8 @@ namespace merutilm::rff2 {
         /** @param func called with the beginning (inclusive) and the end (exclusive) of each part of the array */
         template<typename Func>
             requires std::is_invocable_r_v<void, Func, size_t, size_t>
-        static void dispatch(const size_t len, Func &&func) {
+        static void dispatch(const size_t len, Func &&func,
+                             const uint32_t threads = std::max(1u, std::thread::hardware_concurrency())) {
             constexpr size_t MAX_PARTS = 1024;
             const size_t parts = std::min(len, MAX_PARTS);
             if (parts == 0)
@@ -31,8 +32,7 @@ namespace merutilm::rff2 {
             };
             // it must not be interrupted by the fractal calculation, so uses its own state
             ParallelRenderState state;
-            ParallelDispatcher(state, static_cast<uint16_t>(parts), 1, std::max(1u, std::thread::hardware_concurrency()),
-                               1, std::move(process))
+            ParallelDispatcher(state, static_cast<uint16_t>(parts), 1, threads, 1, std::move(process))
                     .dispatch();
         }
 

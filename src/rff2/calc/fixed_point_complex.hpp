@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2026-04-25.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -95,6 +96,8 @@ namespace merutilm::rff2 {
         static void div(fixed_point_complex &result, const fixed_point_complex &lhs, const fixed_point_complex &rhs,
                         std::array<fixed_point_decimal, fixed_point_util::TEMPS_COUNT> &temps,
                         op_thread_pool *tp = nullptr);
+
+        static void div(fixed_point_complex &result, const fixed_point_complex &lhs, uint64_t rhs);
 
         /**
          * Fast-square. It assumes that the exp2div64 of both numbers are the same.
@@ -342,6 +345,13 @@ namespace merutilm::rff2 {
             fixed_point_decimal::div(result.real, temps[3], temps[0]);
             fixed_point_decimal::div(result.imag, temps[4], temps[0]);
         }
+    }
+
+
+    inline void fixed_point_complex::div(fixed_point_complex &result, const fixed_point_complex &lhs,
+                                         const uint64_t rhs) {
+        fixed_point_decimal::div(result.real, lhs.real, rhs);
+        fixed_point_decimal::div(result.imag, lhs.imag, rhs);
     }
 
 

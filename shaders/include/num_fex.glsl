@@ -46,6 +46,14 @@ vec2 num_complex_cast(NumComplex a) {
     return fex_complex_cast(a);
 }
 
+Fex num_complex_re(NumComplex a) {
+    return a.re;
+}
+
+bool num_complex_is_real(NumComplex a) {
+    return a.im.mantissa == 0;
+}
+
 bool num_lt(Fex a, Fex b) {
     return fex_lt(a, b);
 }

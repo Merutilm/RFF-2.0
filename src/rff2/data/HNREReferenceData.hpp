@@ -4,6 +4,7 @@
 //
 
 #pragma once
+#include <functional>
 #include <srpc-module/Data.hpp>
 
 #include "../algorithm/ReferenceCheckpoint.hpp"
@@ -33,9 +34,21 @@ namespace merutilm::rff2 {
             row(row), level(level), generatedPeriods(std::move(generatedPeriods)), checkpoints(std::move(checkpoints)) {
         }
 
+        virtual ~HNREDataBase() = default;
+        HNREDataBase(const HNREDataBase &) = default;
+        HNREDataBase &operator=(const HNREDataBase &) = default;
+        HNREDataBase(HNREDataBase &&) = default;
+        HNREDataBase &operator=(HNREDataBase &&) = default;
+
         itt::ref longestPeriod() const {
             return generatedPeriods.back();
         }
+
+        /**
+         * Reads z_1, z_2, ... until the period, except for z at the period.
+         * @param visitor returns false to stop
+         */
+        virtual void visitOrbit(const std::function<bool(itt::ref, const complex<dex> &)> &visitor) const = 0;
     };
 
     // HNRE (Hierarchical Nested Reference Estimation) Info
@@ -60,5 +73,15 @@ namespace merutilm::rff2 {
         }
 
         [[nodiscard]] HNREReferenceView<Num> makeReferenceView() const;
+
+        void visitOrbit(const std::function<bool(itt::ref, const complex<dex> &)> &visitor) const override {
+            auto view = makeReferenceView();
+            view.next();
+            bool running = true;
+            for (itt::ref i = 1; running && i < longestPeriod(); ++i) {
+                running = visitor(i, complex<Num>::safe_wrap(view.get()));
+                view.next();
+            }
+        }
     };
 } // namespace merutilm::rff2

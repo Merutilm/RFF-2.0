@@ -12,7 +12,7 @@ namespace merutilm::rff2 {
     enum class ComputeShaderHNREMode { NONE, SPECIAL, GENERAL };
 
     /** The result of a pixel. It must be the same as CSPR_* in enums.glsl. */
-    enum class ComputeShaderPixelResult : uint32_t { RUNNING, COMPLETED, INTERPOLATED };
+    enum class ComputeShaderPixelResult : uint32_t { RUNNING, COMPLETED, INTERPOLATED, REAL_AXIS };
 
     template<Number Num, ComputeShaderHNREMode Mode = ComputeShaderHNREMode::NONE>
     struct ComputeShaderBatchStagingData {

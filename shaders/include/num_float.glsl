@@ -46,6 +46,14 @@ vec2 num_complex_cast(NumComplex a) {
     return a;
 }
 
+float num_complex_re(NumComplex a) {
+    return a.x;
+}
+
+bool num_complex_is_real(NumComplex a) {
+    return a.y == 0;
+}
+
 bool num_lt(float a, float b) {
     return a < b;
 }

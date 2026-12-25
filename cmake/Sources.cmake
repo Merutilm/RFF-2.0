@@ -63,5 +63,7 @@ add_executable(
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPCResample.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/CPCInterpolateIsolated.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/algorithm/MB2Locator.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/algorithm/stms/STMSLocator.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/algorithm/aoml/AOMLLocator.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/io/RFFShaderBinary.cpp
 )

@@ -108,6 +108,13 @@ namespace merutilm::rff2 {
                                                                           : static_cast<itt::ptb>(remained);
         }
 
+        /**
+         * Every point of the real axis between -2 and 0.25 is in the Mandelbrot set, so no iterations are required.
+         * Same as is_inside_real_axis() of the shader.
+         * @param dc dc of the lowest level
+         */
+        [[nodiscard]] bool isInsideRealAxis(const complex<Num> &dc) const;
+
         [[nodiscard]] bool checkInteriorBasic(const complex<Num> &c) const;
 
         bool checkInteriorAndApply(HNREPixelState<Num> &pixel, const complex<Num> &dz,
@@ -197,10 +204,16 @@ namespace merutilm::rff2 {
     }
 
     template<Number Num>
-    bool MB2Perturbator<Num>::checkInteriorBasic(const complex<Num> &c) const {
-        if (rff_math::is_zero(c.im) && c.re < Num(0.25) && c.re >= Num(-2))
-            return true;
+    bool MB2Perturbator<Num>::isInsideRealAxis(const complex<Num> &dc) const {
+        // the first segment always starts from the lowest level, so its z_1 is c
+        const complex<Num> c = reference.hnreList.front().getCompressedArray()[1] + dc;
 
+        // -2 and 0.25 are excluded, because the values outside of the set can be rounded to them
+        return rff_math::is_zero(c.im) && c.re > Num(-2) && c.re < Num(0.25);
+    }
+
+    template<Number Num>
+    bool MB2Perturbator<Num>::checkInteriorBasic(const complex<Num> &c) const {
         const auto cr = static_cast<double>(c.re);
         const auto ci = static_cast<double>(c.im);
 
@@ -348,9 +361,12 @@ namespace merutilm::rff2 {
         double decIter = 0;
         HNREPixelState<Num> pixel;
 
+        const complex<Num> pixelDc = dc + static_cast<complex<Num>>(off);
+        pixel.maxReached = isInsideRealAxis(pixelDc);
+
         // the reference has only one segment, so the result is always FINISHED
-        (void) hnreIterate<true>(pixel, 0, dc + static_cast<complex<Num>>(off), intIter, decIter, maxIteration0, views,
-                           nullptr);
+        if (!pixel.maxReached)
+            (void) hnreIterate<true>(pixel, 0, pixelDc, intIter, decIter, maxIteration0, views, nullptr);
 
         double logIt;
         if (ptbSettings.absoluteIterationMode) {
@@ -388,7 +404,8 @@ namespace merutilm::rff2 {
         size_t level = rows.size() - 1;
         size_t segment = rows[level].firstSegment;
         pixel.pdzLevel = level;
-        bool finished = false;
+        pixel.maxReached = isInsideRealAxis(dcs[0]);
+        bool finished = pixel.maxReached;
 
         while (!finished) {
             itt::ptb &levelIteration = itView.iterationsArray[level];

@@ -209,7 +209,7 @@ namespace merutilm::rff2 {
                 return RFFResults::SUCCESS;
         }
         requests.requestRecompute();
-        return RFFResults::ERROR_STMS_NUCLEUS_OUT_OF_SCREEN;
+        return RFFResults::ERROR_LOCATOR_NUCLEUS_OUT_OF_SCREEN;
     }
 
     void RFF2::updateMouseInteraction() {

@@ -23,9 +23,9 @@ namespace merutilm::rff2 {
         //specific errors
         static constexpr RFFResult ERROR_NULL {.code = 0x0100, .message = "null input"};
         static constexpr RFFResult ERROR_NOT_IMPLEMENTED {.code = 0x0101, .message = "not implemented"};
-        static constexpr RFFResult ERROR_STMS_ALREADY_NUCLEUS {.code = 0x0102, .message = "already nucleus"};
-        static constexpr RFFResult ERROR_STMS_Z_ESCAPED {.code = 0x0103, .message = "z escaped"};
-        static constexpr RFFResult ERROR_STMS_NUCLEUS_NOT_FOUND {.code = 0x0104, .message = "not found"};
-        static constexpr RFFResult ERROR_STMS_NUCLEUS_OUT_OF_SCREEN {.code = 0x0105, .message = "the located minibrot is out of the screen"};
+        static constexpr RFFResult ERROR_LOCATOR_ALREADY_NUCLEUS {.code = 0x0102, .message = "already nucleus"};
+        static constexpr RFFResult ERROR_LOCATOR_Z_ESCAPED {.code = 0x0103, .message = "z escaped"};
+        static constexpr RFFResult ERROR_LOCATOR_NUCLEUS_NOT_FOUND {.code = 0x0104, .message = "not found"};
+        static constexpr RFFResult ERROR_LOCATOR_NUCLEUS_OUT_OF_SCREEN {.code = 0x0105, .message = "the located minibrot is out of the screen"};
     };
 }

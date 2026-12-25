@@ -10,6 +10,7 @@
 
 // include utilities
 #include <utils_perturbation.glsl>
+#include <utils_interior.glsl>
 #include <utils_mpa.glsl>
 
 // processes a batch of the pixel
@@ -23,6 +24,13 @@ void iterate(uvec2 pixel, bool use_mpa) {
     if (batch_result_data.completed[index] != CSPR_RUNNING) return;
 
     NumComplex dc = num_complex_add(num_complex(offset_conversion(pixel, extent)), render_meta.offset);
+
+    if (state.iteration == 0 && is_inside_real_axis(dc)) {
+        iteration_settings.log_iterations[index] = render_meta.log_max_iteration;
+        batch_result_data.completed[index] = CSPR_REAL_AXIS;
+        return;
+    }
+
     float bailout2 = render_meta.bailout * render_meta.bailout;
     float prev_distance2 = 0;
     uint batch_iteration = 0;

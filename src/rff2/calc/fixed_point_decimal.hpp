@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2026-04-25.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 #pragma once
 #include <cmath>
@@ -115,6 +116,15 @@ namespace merutilm::rff2 {
          * @param rhs right operand
          */
         static void div(fixed_point_decimal &result, const fixed_point_decimal &lhs, const fixed_point_decimal &rhs);
+
+        /**
+         * Fast-division by a small integer.
+         * in-place operation is supported.
+         * @param result the reference of result.
+         * @param lhs left operand
+         * @param rhs right operand, it must not be zero
+         */
+        static void div(fixed_point_decimal &result, const fixed_point_decimal &lhs, uint64_t rhs);
 
         /**
          * Fast-division.
@@ -637,7 +647,7 @@ namespace merutilm::rff2 {
         mp_limb_t *r = rhs.data;
         int64_t lhs_size = lhs.size;
         int64_t rhs_size = rhs.size;
-        const mp_size_t sgn = lhs_size * rhs_size;
+        const int64_t sgn = lhs_size * rhs_size;
         lhs_size = std::abs(lhs_size);
         rhs_size = std::abs(rhs_size);
         int64_t result_size = lhs_size + rhs_size;
@@ -684,6 +694,23 @@ namespace merutilm::rff2 {
         result.size += result.data[result.size] != 0;
         if (rhs.size * lhs.size < 0)
             result.size = -result.size;
+    }
+
+    inline void fixed_point_decimal::div(fixed_point_decimal &result, const fixed_point_decimal &lhs,
+                                         const uint64_t rhs) {
+        RFF_ASSERT(result.exp2div64 == lhs.exp2div64);
+        RFF_ASSERT(rhs != 0);
+        const int64_t lhs_size = std::abs(lhs.size);
+
+        if (lhs_size == 0) {
+            result.size = 0;
+            return;
+        }
+
+        result.try_realloc_inc(lhs_size);
+        mpn_divrem_1(result.data, 0, lhs.data, lhs_size, rhs);
+        const int64_t result_size = lhs_size - (result.data[lhs_size - 1] == 0);
+        result.size = lhs.size < 0 ? -result_size : result_size;
     }
 
     inline void fixed_point_decimal::sqrt(fixed_point_decimal &result, const fixed_point_decimal &v) {

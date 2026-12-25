@@ -52,7 +52,7 @@ void iterate_hnre(uvec2 pixel, bool use_mpa) {
     if (state.status == HS_NOT_STARTED) {
         batch_result_data.completed[index] = CSPR_RUNNING;
         state.level = hnre_meta.level_count - 1;
-        state.status = HS_RUNNING;
+        state.status = is_inside_real_axis(get_level_dc(hnre_meta.levels[0], pixel)) ? HS_REAL_AXIS : HS_RUNNING;
     }
     if (batch_result_data.completed[index] != CSPR_RUNNING) return;
 

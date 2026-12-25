@@ -39,10 +39,13 @@
 #define HS_RUNNING 1
 #define HS_ESCAPED 2
 #define HS_MAX_REACHED 3
+#define HS_REAL_AXIS 4
 
 // Compute Shader Pixel Result
 #define CSPR_RUNNING 0
 #define CSPR_COMPLETED 1
 #define CSPR_INTERPOLATED 2
+// The interior of the real axis, finished without iterations. The pixels next to it are not interpolated.
+#define CSPR_REAL_AXIS 3
 
 #endif

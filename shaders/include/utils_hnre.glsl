@@ -10,6 +10,7 @@
 // Shared by HNRE-Special and HNRE-General. The number type and all descriptors must be included before this.
 
 #include <utils_perturbation.glsl>
+#include <utils_interior.glsl>
 #include <utils_dex.glsl>
 
 NumComplex get_level_dc(HNRELevel level, uvec2 pixel) {
@@ -57,10 +58,10 @@ void set_raw_decimal(uint index, double decimal) {
 void write_result(uint index, NumBatchStagingData state, HNRELevel level, float prev_distance2) {
     batch_data.staging_values[index] = state;
 
-    if (state.status == HS_MAX_REACHED) {
+    if (state.status == HS_MAX_REACHED || state.status == HS_REAL_AXIS) {
         iteration_settings.log_iterations[index] = render_meta.log_max_iteration;
         set_raw_iteration(index, 0, UINT64_MAX);
-        batch_result_data.completed[index] = CSPR_COMPLETED;
+        batch_result_data.completed[index] = state.status == HS_REAL_AXIS ? CSPR_REAL_AXIS : CSPR_COMPLETED;
         return;
     }
 

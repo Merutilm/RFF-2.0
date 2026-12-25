@@ -533,7 +533,7 @@ namespace merutilm::rff2 {
                                                     const std::span<const uint32_t> results) const {
             using enum ComputeShaderPixelResult;
             const auto result = static_cast<ComputeShaderPixelResult>(results[index]);
-            if (result == COMPLETED)
+            if (result == COMPLETED || result == REAL_AXIS)
                 return index;
             if (result == RUNNING)
                 return results.size();

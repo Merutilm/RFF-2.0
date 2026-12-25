@@ -13,7 +13,7 @@
 namespace merutilm::rff2 {
 
     /**
-     * Estimates the progress of MB2Locator from the amount of calculations, not from the number of found digits.
+     * Estimates the progress of STMSLocator from the amount of calculations, not from the number of found digits.
      * The remaining steps are unknown, so they are predicted from the convergence of Newton's method:
      * the number of digits gained by a step is doubled at every step.
      *
@@ -87,7 +87,7 @@ namespace merutilm::rff2 {
 
     private:
         [[nodiscard]] double calcStepWork(const double missing) const {
-            // approximation of MB2Locator::calcPartitionExp10()
+            // approximation of STMSLocator::calcPartitionExp10()
             const double aim = aimDigits + static_cast<double>(Constants::Fractal::EXP10_ADDITION);
             const double digits = std::clamp(aim / 2 + (aim / 2 - missing) * 4, aim / 2, aim);
             double work = 0;
