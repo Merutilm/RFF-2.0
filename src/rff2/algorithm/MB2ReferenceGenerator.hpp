@@ -91,6 +91,8 @@ namespace merutilm::rff2 {
         dex segmentStartIteration = dex::ZERO;
 
         dex maxAnDivZ = dex::ZERO;
+        dex maxAnDivZ2 = dex::ZERO; // in the coordinate of the row
+        dex maxLevelDzNormMultiplier = dex::ONE; // |z of the max level| / |z of the current level|
         dex maxFpgRatio = dex::ZERO;
 
         Num radius2;
@@ -468,6 +470,8 @@ namespace merutilm::rff2 {
         segmentStartIteration = dex::ZERO;
 
         maxAnDivZ = dex::ZERO;
+        maxAnDivZ2 = dex::ZERO;
+        maxLevelDzNormMultiplier = dex::ONE;
         maxFpgRatio = dex::ZERO;
     }
 
@@ -487,8 +491,8 @@ namespace merutilm::rff2 {
         const complex<dex> fzgAnDex = complex<Num>::safe_wrap(fzgAn);
         w4 = (w4 / (dex(2) * fzgAnDex * fzgAnDex)).try_normalized_value();
         hnreRows.emplace_back(z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn),
-                              rff_math::log10(w4.norm()), dcMaxAdjusted, segmentStartIteration, maxAnDivZ, maxFpgRatio,
-                              firstSegment, hnreList.size() - firstSegment, exp10, temps);
+                              rff_math::log10(w4.norm()), dcMaxAdjusted, segmentStartIteration, maxAnDivZ, maxAnDivZ2,
+                              maxFpgRatio, firstSegment, hnreList.size() - firstSegment, exp10, temps);
         periodMat.append(rowPeriod);
 
         dcMaxAdjusted *= hnreRows.back().dcTransform.norm();
@@ -605,6 +609,7 @@ namespace merutilm::rff2 {
         closeSegment();
         const HNRERowData &lowerRow = hnreRows[level - 1];
         fzgAn = (fzgAn / static_cast<complex<Num>>(lowerRow.dzTransform)).try_normalized_value();
+        maxLevelDzNormMultiplier = rff_math::try_normalized_value(maxLevelDzNormMultiplier * lowerRow.dzTransform.norm());
         fpgBn = (fpgBn * static_cast<complex<Num>>(lowerRow.fpgBn())).try_normalized_value();
 
         // z of the lower level is smaller, more digits are required
@@ -628,6 +633,7 @@ namespace merutilm::rff2 {
         fixed_point_complex::mul(fzgAnArb, fzgAnArb, transform, temps);
 
         fzgAn = (fzgAn * static_cast<complex<Num>>(lowerRow.dzTransform)).try_normalized_value();
+        maxLevelDzNormMultiplier = rff_math::try_normalized_value(maxLevelDzNormMultiplier / lowerRow.dzTransform.norm());
         fpgBn = (fpgBn / static_cast<complex<Num>>(lowerRow.fpgBn())).try_normalized_value();
         ++level;
         loadLevel();
@@ -702,6 +708,7 @@ namespace merutilm::rff2 {
         const auto bnDex = complex<Num>::safe_wrap(fpgBn);
 
         maxAnDivZ = std::max(maxAnDivZ, rff_math::try_normalized_value(fzgAnDivZ.norm()));
+        maxAnDivZ2 = std::max(maxAnDivZ2, rff_math::try_normalized_value(fzgAnDivZ.norm() / zDex.norm() / maxLevelDzNormMultiplier));
         maxFpgRatio = std::max(maxFpgRatio, level == 0
                                                     ? rff_math::try_normalized_value(fpgRadius / zDex.norm_sqr_dex())
                                                     : hnreRows[level - 1].fpgSkipRatio(zDex, bnDex, levelDcMax()));

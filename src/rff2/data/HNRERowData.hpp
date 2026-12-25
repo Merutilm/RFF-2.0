@@ -30,6 +30,8 @@ namespace merutilm::rff2 {
 
         /** A step of level n+1 is not interfered if |z|^2 * interferenceRatio is small enough. */
         dex interferenceRatio;
+        /** maximum value of |A| / |z|^2 in this row, in the coordinate of the upper level. Same as interferenceRatio. */
+        dex fpgAnRatio;
         /** maximum value of (dz radius) / |z|^2 in this row. */
         dex fpgRatio;
 
@@ -41,9 +43,9 @@ namespace merutilm::rff2 {
 
         explicit HNRERowData(fixed_point_complex &z, fixed_point_complex &c, fixed_point_complex &fzgAnArb,
                              const complex<dex> &fpgBn, const double logW4Norm,
-                             const dex dcMaxAdjusted, const dex mergedPeriod, const dex maxAnDivZ, const dex fpgRatio,
-                             const size_t firstSegment, const size_t segmentCount, const int64_t exp10,
-                             std::array<fixed_point_decimal, fixed_point_util::TEMPS_COUNT> &temps) :
+                             const dex dcMaxAdjusted, const dex mergedPeriod, const dex maxAnDivZ, const dex maxAnDivZ2,
+                             const dex fpgRatio, const size_t firstSegment, const size_t segmentCount,
+                             const int64_t exp10, std::array<fixed_point_decimal, fixed_point_util::TEMPS_COUNT> &temps) :
             inputC(c), logW4Norm(logW4Norm), dcMaxAdjusted(dcMaxAdjusted),
             mergedPeriod(mergedPeriod), fpgRatio(fpgRatio), firstSegment(firstSegment), segmentCount(segmentCount) {
             mbNucleusOff.set_exp10(exp10);
@@ -63,6 +65,7 @@ namespace merutilm::rff2 {
             dcTransform = complex<dex>::safe_wrap(fzgAn0 * fpgBn);
             dzTransform = complex<dex>::safe_wrap(fzgAn0);
             interferenceRatio = rff_math::try_normalized_value(maxAnDivZ / dzTransform.norm_sqr_dex());
+            fpgAnRatio = rff_math::try_normalized_value(maxAnDivZ2 / dzTransform.norm_sqr_dex());
 
             ReferenceUtils::calcCenterOffset(mbNucleusOff, z, fixed_point_complex(fpgBn.re, fpgBn.im, exp10), temps);
 
@@ -81,8 +84,7 @@ namespace merutilm::rff2 {
          * @param dcMax maximum dc of the upper level
          */
         [[nodiscard]] dex fpgSkipRatio(const complex<dex> &z, const complex<dex> &fpgBn, const dex dcMax) const {
-            return rff_math::try_normalized_value(dex(4) * z.norm() * fpgBn.norm() * interferenceRatio * dcMax +
-                                                  fpgRatio);
+            return rff_math::try_normalized_value(dex(2) * z.norm() * fpgBn.norm() * fpgAnRatio * dcMax + fpgRatio);
         }
     };
 } // namespace merutilm::rff2

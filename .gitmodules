@@ -10,3 +10,6 @@
 [submodule "extern/srpc-module"]
 	path = extern/srpc-module
 	url = git@github.com:merutilm/srpc-module
+[submodule "extern/vma"]
+	path = extern/vma
+	url = git@github.com:GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator

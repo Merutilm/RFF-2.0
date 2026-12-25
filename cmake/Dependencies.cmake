@@ -28,6 +28,8 @@ target_include_directories(RFF PRIVATE
         ${CMAKE_SOURCE_DIR}/extern/vulkan-helper/include
         # srpc-module include dirs
         ${CMAKE_SOURCE_DIR}/extern/srpc-module/include
+        # vma include dirs
+        ${CMAKE_SOURCE_DIR}/extern/vma/include
 )
 if (WIN32)
     target_link_libraries(
