@@ -57,7 +57,7 @@ void iterate_hnre(uvec2 pixel, bool use_mpa) {
     if (batch_result_data.completed[index] != CSPR_RUNNING) return;
 
     HNRELevel level = hnre_meta.levels[state.level];
-    HNREChain chain = hnre_chains.chains[level.first_chain_index];
+    HNREChain chain = hnre_chains.chains[level.first_reference_chain_index];
     NumComplex dc = get_level_dc(level, pixel);
     uint64_t iteration_limit = get_iteration_limit(state, level);
 
@@ -127,7 +127,7 @@ void iterate_hnre(uvec2 pixel, bool use_mpa) {
             state.distance2 = 0;
         } else {
             go_down(index, state, level);
-            chain = hnre_chains.chains[level.first_chain_index];
+            chain = hnre_chains.chains[level.first_reference_chain_index];
             dc = get_level_dc(level, pixel);
             iteration_limit = get_iteration_limit(state, level);
         }

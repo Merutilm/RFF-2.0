@@ -56,7 +56,7 @@ struct HNRELevel {
     // z is processed in the lower level if |z|^2 is not smaller than this
     float radius2;
     // the chain to begin when the pixel is rebased or enters this level
-    uint first_chain_index;
+    uint first_reference_chain_index;
 };
 
 struct HNREChain {
@@ -66,9 +66,10 @@ struct HNREChain {
     uint mapper_offset;
     // 0 : MPA is not used
     uint table_size;
+    // the level where the chain is processed
     uint level_col;
-    // the index next to the last chain of the same row
-    uint row_end;
+    // the index next to the last chain of the level row
+    uint level_row_end_chain_index;
 };
 
 #endif

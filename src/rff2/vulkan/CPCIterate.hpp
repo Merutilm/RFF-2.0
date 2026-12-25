@@ -233,7 +233,6 @@ namespace merutilm::rff2 {
         const dex pixelSize = dex::ONE / rff_math::exp10(frt.general.logZoom) / dex(render.display.clarityMultiplier);
 
         std::vector<ComputeShaderHNRELevel<Num>> levels(perturbator.hnreFirstReferenceChainIndices.size());
-        std::vector<ComputeShaderHNREChain> chains(perturbator.reference.chainCount());
         const std::vector<complex<dex>> &loopOffs = perturbator.loopOffs;
 
         // pixel -> the lowest level
@@ -253,22 +252,37 @@ namespace merutilm::rff2 {
                          .maxIteration = perturbator.levelMaxIterations[i],
                          .radius2 = static_cast<float>(std::min(perturbator.levelRadius2[i],
                                                                 Constants::Render::COMPUTE_SHADER_MAX_LEVEL_RADIUS2)),
-                         .firstChainIndex = static_cast<uint32_t>(perturbator.hnreFirstReferenceChainIndices[i])};
+                         .firstReferenceChainIndex =
+                                 static_cast<uint32_t>(perturbator.hnreFirstReferenceChainIndices[i])};
             dcTransform = (dcTransform * chain.dcTransform).try_normalized_value();
         }
 
+        std::vector<ComputeShaderHNREChain> chains;
         uint32_t orbitOffset = 0;
-        for (size_t i = 0; i < chains.size(); ++i) {
-            const HNREReferenceChain<Num> &chain = perturbator.reference.hnreReferenceChains[i];
-            const HNREMPAData<Num> &mpa = perturbator.mpa.hnreList[i];
-            chains[i] = {.maxRefIteration = static_cast<uint32_t>(chain.longestPeriod()),
-                           .orbitOffset = orbitOffset,
-                           .tableOffset = static_cast<uint32_t>(mpa.tableOffset),
-                           .mapperOffset = static_cast<uint32_t>(mpa.mapperOffset),
-                           .tableSize = static_cast<uint32_t>(mpa.tableSize),
-                           .levelCol = static_cast<uint32_t>(chain.levelCol),
-                           .rowEnd = static_cast<uint32_t>(perturbator.reference.levelRowEndChainIndices(chain.levelRow))};
+        for (const HNREMPAData<Num> &mpa: perturbator.mpa.originalHNREList) {
+            const HNREReferenceChain<Num> &chain = *mpa.hnreTarget;
+            chains.push_back({.maxRefIteration = static_cast<uint32_t>(chain.longestPeriod()),
+                              .orbitOffset = orbitOffset,
+                              .tableOffset = static_cast<uint32_t>(mpa.tableOffset),
+                              .mapperOffset = static_cast<uint32_t>(mpa.mapperOffset),
+                              .tableSize = static_cast<uint32_t>(mpa.tableSize),
+                              .levelCol = static_cast<uint32_t>(chain.levelCol),
+                              .levelRowEndChainIndex = static_cast<uint32_t>(
+                                      perturbator.reference.levelRowEndChainIndices(chain.levelRow))});
             orbitOffset += static_cast<uint32_t>(chain.getCompressedArray().size());
+        }
+
+        if (!perturbator.mpa.loopedHNREList.empty()) {
+            // the same chain as the highest level, but the table is different
+            const size_t highest = perturbator.hnreFirstReferenceChainIndices.back();
+            const HNREMPAData<Num> &mpa = perturbator.mpa.loopedHNREList[highest];
+            levels.back().firstReferenceChainIndex = static_cast<uint32_t>(chains.size());
+
+            ComputeShaderHNREChain chain = chains[highest];
+            chain.tableOffset = static_cast<uint32_t>(mpa.tableOffset);
+            chain.mapperOffset = static_cast<uint32_t>(mpa.mapperOffset);
+            chain.tableSize = static_cast<uint32_t>(mpa.tableSize);
+            chains.push_back(chain);
         }
 
         rmHNRESSBOHost.template set<dex>(TARGET_RM_HNRE_MAX_ITERATION, perturbator.maxIteration);

@@ -118,6 +118,12 @@ namespace merutilm::rff2 {
             return reference.hnreReferenceChains[hnreFirstReferenceChainIndices[i]];
         }
 
+        /** The highest level of the loop uses the table adjusted to the view, the others use that of the minibrot. */
+        [[nodiscard]] const HNREMPAData<Num> &mpaData(const size_t chainIndex, const size_t level) const {
+            const bool looped = !mpa.loopedHNREList.empty() && level + 1 == hnreFirstReferenceChainIndices.size();
+            return looped ? mpa.loopedHNREList[chainIndex] : mpa.originalHNREList[chainIndex];
+        }
+
         /** The iterations of a single step of the level. */
         [[nodiscard]] dex stepPeriod(const size_t level) const {
             return level == 0 ? periodMat.getUnit() : levelPeriods[level - 1];
@@ -444,7 +450,9 @@ namespace merutilm::rff2 {
         size_t level = highestLevel;
         size_t chainIndex = hnreFirstReferenceChainIndices[level];
         pixel.pdzLevel = level;
-        pixel.maxReached = isInsideRealAxis(addLoopOff(applyDcTransform(startDc, startLevel, 0), 0));
+        // dc of the lowest level of the loop can be rounded to zero, so the pixel must be real at the highest level too
+        pixel.maxReached = (!loop || rff_math::is_zero(startDc.im)) &&
+                           isInsideRealAxis(addLoopOff(applyDcTransform(startDc, startLevel, 0), 0));
         bool finished = pixel.maxReached;
 
         while (!finished) {
@@ -550,7 +558,7 @@ namespace merutilm::rff2 {
             candidate->iteration = iteration;
         }
 
-        const HNREMPAData<Num> &data = mpa.hnreList[chainIndex];
+        const HNREMPAData<Num> &data = mpaData(chainIndex, level);
         const size_t levelRow = data.hnreTarget->levelRow;
         const itt::ref maxRefIteration = data.hnreTarget->longestPeriod();
         const Num dcMax = static_cast<Num>(levelDcMax[level]);

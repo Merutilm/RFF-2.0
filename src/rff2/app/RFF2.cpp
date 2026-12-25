@@ -1116,6 +1116,7 @@ namespace merutilm::rff2 {
             FractalSettings frt = s.fractal;
             frt.general.logZoom = logZoom;
             frt.reference.center = reference.c;
+            frt.hnre.lockLocationForHNRELoop = false; // the rows are repeated after that
 
             const double logZoomTest =
                     computeShader ? std::max(logZoom, Constants::Fractal::COMPUTESHADER_ZOOM_THRESHOLD + 1) : logZoom;
@@ -1131,8 +1132,11 @@ namespace merutilm::rff2 {
             }
         }
 
-        return renderData->zoomLoop(s.fractal.general.logZoom, dcMax, s.fractal.perturbation,
-                                    getFnCreatingTable(startTime));
+        renderData->fractalSettings.hnre.lockLocationForHNRELoop = true;
+        renderData->fractalSettings.general.logZoom = s.fractal.general.logZoom;
+        renderData->fractalSettings.perturbation = s.fractal.perturbation;
+        renderData->dcMax = dcMax;
+        return renderData->regenerateApprox(getFnCreatingTable(startTime));
     }
 
     RFFResult RFF2::prepareRenderData(const double startTime, const Settings &s) {
@@ -1165,11 +1169,10 @@ namespace merutilm::rff2 {
             if (!renderData || !renderData->getReference()) {
                 return RFFResults::ERROR_NULL;
             }
-            if (!renderData->loopChains.empty())
-                renderData->removeLoop();
+            renderData->fractalSettings.hnre.lockLocationForHNRELoop = false;
 
-            // the previous generation of the table was cancelled
-            if (!renderData->getPerturbator()) {
+            // the previous generation of the table was cancelled, or it was generated for the loop
+            if (!renderData->getPerturbator() || !renderData->loopChains.empty()) {
                 if (const RFFResult r = renderData->regenerateApprox(getFnCreatingTable(startTime));
                     r != RFFResults::SUCCESS) {
                     return r;

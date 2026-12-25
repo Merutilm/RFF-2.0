@@ -63,7 +63,7 @@ namespace merutilm::rff2 {
         dex stepPeriod = dex(0);
         uint64_t maxIteration = 0;
         float radius2 = 0;
-        uint32_t firstChainIndex = 0;
+        uint32_t firstReferenceChainIndex = 0;
     };
 
     /**
@@ -77,9 +77,10 @@ namespace merutilm::rff2 {
         uint32_t mapperOffset = 0;
         /** 0 if MPA is not used */
         uint32_t tableSize = 0;
+        /** the level where the chain is processed */
         uint32_t levelCol = 0;
-        /** the index next to the last chain of the same row */
-        uint32_t rowEnd = 0;
+        /** the index next to the last chain of the level row */
+        uint32_t levelRowEndChainIndex = 0;
     };
 
     static_assert(sizeof(ComputeShaderBatchStagingData<float, ComputeShaderHNREMode::SPECIAL>) == 96);

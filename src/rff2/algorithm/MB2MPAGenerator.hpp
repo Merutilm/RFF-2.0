@@ -67,6 +67,8 @@ namespace merutilm::rff2 {
         // input value
         const ParallelRenderState &state;
         const ReferenceData<Num> &reference;
+        const std::vector<size_t> &loopChains; // empty if it is not the HNRE loop
+        const std::vector<dex> &loopDcMax;
         CachedMemoryPool &pool;
 
         const FrtGeneralSettings &generalSettings;
@@ -80,11 +82,12 @@ namespace merutilm::rff2 {
 
     public:
         explicit MB2MPAGenerator(const ParallelRenderState &state, const ReferenceData<Num> &reference,
+                                 const std::vector<size_t> &loopChains, const std::vector<dex> &loopDcMax,
                                  CachedMemoryPool &buffer, const FrtGeneralSettings &generalSettings,
                                  const FrtMPASettings &mpaSettings, const bool computeShaderUsed,
                                  FnCreatingTable &&fnCreatingTable) :
-            state(state), reference(reference), pool(buffer), generalSettings(generalSettings),
-            mpaSettings(mpaSettings), computeShaderUsed(computeShaderUsed),
+            state(state), reference(reference), loopChains(loopChains), loopDcMax(loopDcMax), pool(buffer),
+            generalSettings(generalSettings), mpaSettings(mpaSettings), computeShaderUsed(computeShaderUsed),
             fnCreatingTable(std::move(fnCreatingTable)) {}
 
         RFFResult generate();
@@ -94,7 +97,11 @@ namespace merutilm::rff2 {
     private:
         void calcBufferSize(HNREMPAData<Num> &data, size_t &tableLen, size_t &mapperLen) const;
 
-        void fitBufferSize() const;
+        /** The table is not generated yet, and its position in the pool is determined by fitBufferSize(). */
+        [[nodiscard]] HNREMPAData<Num> createHNREData(const HNREReferenceChain<Num> &chain, Num dcMax) const;
+
+        /** All tables share the pool, so they are placed consecutively. */
+        void fitBufferSize(const std::vector<HNREMPAData<Num> *> &targets) const;
 
         std::span<PA<Num>> getMutableMPAFromMapper(HNREMPAData<Num> &data, MPAIndexMapper flattenIndexMapper);
 
@@ -137,28 +144,36 @@ namespace merutilm::rff2 {
 
     template<Number Num, FnListeners::FnCreatingTable FnCreatingTable>
     RFFResult MB2MPAGenerator<Num, FnCreatingTable>::generate() {
+        const bool loop = !loopChains.empty();
+        const dex maxRadius = rff_math::exp10(Constants::Fractal::HNRE_LOOP_LOG_MAX_RADIUS);
+
         mpaData = std::make_unique<MPAData<Num>>();
         mpaData->mpaSettings = mpaSettings;
-        for (const HNREReferenceChain<Num> &hnreData: reference.hnreReferenceChains) {
-            const auto &referencePeriod = hnreData.generatedPeriods;
-            const itt::ref longestPeriod = hnreData.longestPeriod();
+        for (const HNREReferenceChain<Num> &chain: reference.hnreReferenceChains) {
+            // dc of the lower levels of the loop never exceeds the size of the minibrot
+            const Num dcMax = loop ? static_cast<Num>(maxRadius / chain.dcTransform.norm()) : chain.dcMaxAdjusted;
+            mpaData->originalHNREList.push_back(createHNREData(chain, dcMax));
+        }
 
-            HNREMPAData<Num> data;
-            data.hnreTarget = &hnreData;
+        if (loop) {
+            // only the highest level can be larger than the minibrot
+            const size_t highest = loopChains.back();
+            mpaData->loopedHNREList.resize(reference.chainCount());
+            mpaData->loopedHNREList[highest] =
+                    createHNREData(reference.hnreReferenceChains[highest], static_cast<Num>(loopDcMax.back()));
+        }
 
-            if (const int minSkip = mpaSettings.minSkipReference; longestPeriod < minSkip) {
-                mpaData->hnreList.emplace_back(std::move(data));
-            } else {
-                data.pool = &pool;
-                data.info = MPAInfo(referencePeriod, hnreData.getCompressor(), mpaSettings);
-                mpaData->hnreList.emplace_back(std::move(data));
+        std::vector<HNREMPAData<Num> *> targets;
+        for (std::vector<HNREMPAData<Num>> *list: {&mpaData->originalHNREList, &mpaData->loopedHNREList}) {
+            for (HNREMPAData<Num> &data: *list) {
+                targets.push_back(&data);
             }
         }
 
-        fitBufferSize();
+        fitBufferSize(targets);
 
-        for (auto &hnreData: mpaData->hnreList) {
-            if (RFFResult result; hnreData.pool && (result = generateTable(hnreData)) != RFFResults::SUCCESS)
+        for (HNREMPAData<Num> *hnreData: targets) {
+            if (RFFResult result; hnreData->pool && (result = generateTable(*hnreData)) != RFFResults::SUCCESS)
                 return result;
         }
         return RFFResults::SUCCESS;
@@ -167,6 +182,20 @@ namespace merutilm::rff2 {
     template<Number Num, FnListeners::FnCreatingTable FnCreatingTable>
     std::unique_ptr<MPAData<Num>> MB2MPAGenerator<Num, FnCreatingTable>::extract() && {
         return std::move(mpaData);
+    }
+
+    template<Number Num, FnListeners::FnCreatingTable FnCreatingTable>
+    HNREMPAData<Num> MB2MPAGenerator<Num, FnCreatingTable>::createHNREData(const HNREReferenceChain<Num> &chain,
+                                                                           const Num dcMax) const {
+        HNREMPAData<Num> data;
+        data.hnreTarget = &chain;
+        data.dcMax = dcMax;
+
+        if (chain.longestPeriod() >= mpaSettings.minSkipReference) {
+            data.pool = &pool;
+            data.info = MPAInfo(chain.generatedPeriods, chain.getCompressor(), mpaSettings);
+        }
+        return data;
     }
 
     template<Number Num, FnListeners::FnCreatingTable FnCreatingTable>
@@ -205,17 +234,18 @@ namespace merutilm::rff2 {
     }
 
     template<Number Num, FnListeners::FnCreatingTable FnCreatingTable>
-    void MB2MPAGenerator<Num, FnCreatingTable>::fitBufferSize() const {
+    void MB2MPAGenerator<Num, FnCreatingTable>::fitBufferSize(
+            const std::vector<HNREMPAData<Num> *> &targets) const {
         size_t totalTableLen = 0;
         size_t totalMapperLen = 0;
-        for (HNREMPAData<Num> &data: mpaData->hnreList) {
+        for (HNREMPAData<Num> *data: targets) {
             size_t tableLen = 0;
             size_t mapperLen = 0;
-            calcBufferSize(data, tableLen, mapperLen);
-            data.tableOffset = totalTableLen;
-            data.mapperOffset = totalMapperLen;
-            data.tableSize = tableLen;
-            data.mapperSize = mapperLen;
+            calcBufferSize(*data, tableLen, mapperLen);
+            data->tableOffset = totalTableLen;
+            data->mapperOffset = totalMapperLen;
+            data->tableSize = tableLen;
+            data->mapperSize = mapperLen;
             totalTableLen += tableLen;
             totalMapperLen += mapperLen;
         }
@@ -532,7 +562,7 @@ namespace merutilm::rff2 {
         cp.generationAvailable.resize(levels, true);
 
         cp.currentPA =
-                std::vector(levels, PAGenerator<Num>(*data.hnreTarget, epsilon, data.hnreTarget->dcMaxAdjusted, 1));
+                std::vector(levels, PAGenerator<Num>(*data.hnreTarget, epsilon, data.dcMax, 1));
 
         cp.iteration = 1;
         cp.unitIndex = 0;
@@ -589,7 +619,7 @@ namespace merutilm::rff2 {
 
         up.flattenTableIndex = MPAIndexMapperUtils::iterationToNearestFlattenTableIndex(data.info, startIteration);
         up.currentPA = std::vector(
-                levels, PAGenerator<Num>(*data.hnreTarget, epsilon, data.hnreTarget->dcMaxAdjusted, startIteration));
+                levels, PAGenerator<Num>(*data.hnreTarget, epsilon, data.dcMax, startIteration));
         up.iteration = startIteration;
 
         return up;

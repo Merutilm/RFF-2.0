@@ -22,7 +22,7 @@ namespace merutilm::rff2 {
         FractalSettings fractalSettings;
         bool computeShaderUsed;
         CachedMemoryPool &buffer;
-        dex dcMax;
+        dex dcMax; // the radius of the view when the table is generated
         complex<dex> offset = complex<dex>::ZERO; // the current center from the reference
 
         // HNRE loop, empty if the rows are not repeated
@@ -42,20 +42,14 @@ namespace merutilm::rff2 {
         [[nodiscard]] virtual ReferenceDataBase *getReference() const = 0;
         [[nodiscard]] virtual MB2PerturbatorBase *getPerturbator() const = 0;
 
+        /**
+         * Generates the table again. If the location is locked for the HNRE loop, the captured rows are repeated for
+         * the current zoom and dcMax before that. Otherwise, the repeated rows are removed.
+         */
         virtual RFFResult regenerateApprox(FnListeners::FnCreatingTableW &&fnCreatingTable) = 0;
 
         virtual RFFResult translate(double logZoom, const FrtPerturbationSettings &ptbSettings,
                                const fixed_point_complex &newCenter) = 0;
-
-        /**
-         * Same as translate(), but the captured rows are repeated. The reference is not generated, and the table is
-         * generated only at the first time.
-         */
-        virtual RFFResult zoomLoop(double logZoom, dex viewDcMax, const FrtPerturbationSettings &ptbSettings,
-                                   FnListeners::FnCreatingTableW &&fnCreatingTable) = 0;
-
-        /** The rows are not repeated anymore. The table must be generated again by regenerateApprox(). */
-        virtual void removeLoop() = 0;
 
         /** The index of the chain which starts each level used by the pixels. */
         [[nodiscard]] const std::vector<size_t> &getLevelChains() const {
@@ -124,17 +118,14 @@ namespace merutilm::rff2 {
         [[nodiscard]] RFFResult translate(double logZoom, const FrtPerturbationSettings &ptbSettings,
                        const fixed_point_complex &newCenter) override;
 
-        RFFResult zoomLoop(double logZoom, dex viewDcMax, const FrtPerturbationSettings &ptbSettings,
-                           FnListeners::FnCreatingTableW &&fnCreatingTable) override;
-
-        void removeLoop() override;
-
         void applyAutoMaxIteration();
 
     private:
         void createPerturbator();
 
-        void connectLoop(dex viewDcMax);
+        void connectLoop();
+
+        void removeLoop();
     };
 
 
@@ -165,8 +156,16 @@ namespace merutilm::rff2 {
         if (!reference) return RFFResults::ERROR_NULL;
 
         perturbator = nullptr; // the table is overwritten, it cannot be used until it is completed
-        MB2MPAGenerator generator(state, *reference, buffer, fractalSettings.general, fractalSettings.mpa,
-                                                computeShaderUsed, std::move(fnCreatingTable));
+
+        if (fractalSettings.hnre.lockLocationForHNRELoop) {
+            connectLoop();
+            applyAutoMaxIteration();
+        } else if (!loopChains.empty()) {
+            removeLoop();
+        }
+
+        MB2MPAGenerator generator(state, *reference, loopChains, loopDcMax, buffer, fractalSettings.general,
+                                                fractalSettings.mpa, computeShaderUsed, std::move(fnCreatingTable));
         generator.generate();
         if (state.interruptRequested()) return RFFResults::CANCELLED;
 
@@ -214,39 +213,12 @@ namespace merutilm::rff2 {
         return RFFResults::SUCCESS;
     }
 
-    template<Number Num>
-    RFFResult MB2RenderData<Num>::zoomLoop(const double logZoom, const dex viewDcMax,
-                                           const FrtPerturbationSettings &ptbSettings,
-                                           FnListeners::FnCreatingTableW &&fnCreatingTable) {
-        if (!reference)
-            return RFFResults::ERROR_NULL;
-
-        const bool tableRequired = loopChains.empty() || !perturbator;
-        perturbator = nullptr; // it refers to the previous rows
-        connectLoop(viewDcMax);
-
-        fractalSettings.perturbation = ptbSettings;
-        fractalSettings.general.logZoom = logZoom;
-        applyAutoMaxIteration();
-
-        if (tableRequired) {
-            // any row can be the highest level, so the table must be available for all of them
-            for (HNREReferenceChain<Num> &chain: reference->hnreReferenceChains) {
-                chain.dcMaxAdjusted = static_cast<Num>(rff_math::exp10(Constants::Fractal::HNRE_LOOP_LOG_MAX_RADIUS));
-            }
-            return regenerateApprox(std::move(fnCreatingTable));
-        }
-
-        createPerturbator();
-        return RFFResults::SUCCESS;
-    }
-
     /**
      * Connects the last captured row to the first one, so (row) = (level) % (the number of the captured rows).
      * The center does not move after a loop, and only the levels required by the current view are contained.
      */
     template<Number Num>
-    void MB2RenderData<Num>::connectLoop(const dex viewDcMax) {
+    void MB2RenderData<Num>::connectLoop() {
         const size_t count = fractalSettings.hnre.hnrePeriodRequests.levels();
         const dex maxRadius = rff_math::exp10(Constants::Fractal::HNRE_LOOP_LOG_MAX_RADIUS);
         const auto getPeriod = [this, count](const size_t level) {
@@ -269,7 +241,7 @@ namespace merutilm::rff2 {
         // the highest level which contains the whole view
         size_t top = 0;
         loopScale = complex<dex>::ONE;
-        for (complex<dex> next = reference->hnreData(0).dcTransform; next.norm() * viewDcMax <= maxRadius;
+        for (complex<dex> next = reference->hnreData(0).dcTransform; next.norm() * dcMax <= maxRadius;
              next = (next * reference->hnreData(top % count).dcTransform).try_normalized_value()) {
             loopScale = next;
             ++top;
@@ -299,7 +271,7 @@ namespace merutilm::rff2 {
             loopPeriods.push_back(period);
         }
 
-        dex radius = loopScale.norm() * viewDcMax;
+        dex radius = loopScale.norm() * dcMax;
         loopDcMax.resize(loopChains.size());
         for (size_t i = loopChains.size(); i > 0; --i) {
             if (i < loopChains.size())
@@ -311,16 +283,11 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     void MB2RenderData<Num>::removeLoop() {
-        perturbator = nullptr;
         loopChains.clear();
         loopPeriods.clear();
         loopDcMax.clear();
         loopOffs.clear();
         loopScale = complex<dex>::ONE;
-
-        for (HNREReferenceChain<Num> &chain: reference->hnreReferenceChains) {
-            chain.dcMaxAdjusted = static_cast<Num>(reference->hnreData(chain.levelRow).levelDcMax);
-        }
     }
 
     template<Number Num>

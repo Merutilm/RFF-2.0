@@ -17,6 +17,7 @@ namespace merutilm::rff2 {
     template<Number Num>
     struct HNREMPAData {
         const HNREReferenceChain<Num> *hnreTarget = nullptr;
+        Num dcMax = Num(0); // the table is available only if dc is not larger than this
         CachedMemoryPool *pool = nullptr;
         MPAInfo info;
 

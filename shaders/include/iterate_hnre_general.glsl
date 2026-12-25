@@ -58,7 +58,7 @@ void rebase(inout NumBatchStagingData state, NumComplex z, inout uint level, boo
     state.dz = z;
     // it is squared at the next step, so the mantissa becomes zero if it is rebased many times without this
     num_complex_try_normalize(state.dz);
-    state.chain_index = hnre_meta.levels[level].first_chain_index;
+    state.chain_index = hnre_meta.levels[level].first_reference_chain_index;
     state.ref_iteration = 0;
 }
 
@@ -118,7 +118,7 @@ void iterate_hnre_general(uvec2 pixel, bool use_mpa) {
     if (state.status == HS_NOT_STARTED) {
         batch_result_data.completed[index] = CSPR_RUNNING;
         state.level = hnre_meta.level_count - 1;
-        state.chain_index = hnre_meta.levels[state.level].first_chain_index;
+        state.chain_index = hnre_meta.levels[state.level].first_reference_chain_index;
         state.status = is_inside_real_axis(get_level_dc(hnre_meta.levels[0], pixel)) ? HS_REAL_AXIS : HS_RUNNING;
     }
     if (batch_result_data.completed[index] != CSPR_RUNNING) return;
@@ -146,6 +146,7 @@ void iterate_hnre_general(uvec2 pixel, bool use_mpa) {
 
         NumComplex z = num_complex_add(render_meta.orbit[chain.orbit_offset + compress(state.ref_iteration)], state.dz);
         bool chain_end = state.ref_iteration == chain.max_ref_iteration;
+        bool has_next_chain = state.chain_index + 1 < chain.level_row_end_chain_index;
         bool level_left = false;
         uint next_level = state.level;
 
@@ -158,7 +159,7 @@ void iterate_hnre_general(uvec2 pixel, bool use_mpa) {
 
         if (state.level == 0 && state.distance2 > bailout2) {
             state.status = HS_ESCAPED;
-        } else if (level_left || num_lt(max(z), max(state.dz)) || (chain_end && state.chain_index + 1 == chain.row_end)) {
+        } else if (level_left || num_lt(max(z), max(state.dz)) || (chain_end && !has_next_chain)) {
             rebase(state, z, next_level, !level_left);
             chain = hnre_chains.chains[state.chain_index];
         } else if (chain_end) {
