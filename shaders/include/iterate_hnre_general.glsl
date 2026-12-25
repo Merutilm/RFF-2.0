@@ -12,7 +12,7 @@
 #include <utils_hnre.glsl>
 #include <utils_mpa.glsl>
 
-// HNRE-General : the level is selected by the distance from the origin, and a row can have multiple segments.
+// HNRE-General : the level is selected by the distance from the origin, and a row can have multiple chains.
 
 bool is_inside_level(NumComplex z, uint level) {
     return num_lt(norm2(z), num(hnre_meta.levels[level].radius2));
@@ -52,20 +52,20 @@ void select_level(inout NumComplex z, inout uint level, bool allow_level_up) {
     }
 }
 
-// begins the first segment of the level selected by z
+// begins the first chain of the level selected by z
 void rebase(inout NumBatchStagingData state, NumComplex z, inout uint level, bool allow_level_up) {
     select_level(z, level, allow_level_up);
     state.dz = z;
     // it is squared at the next step, so the mantissa becomes zero if it is rebased many times without this
     num_complex_try_normalize(state.dz);
-    state.segment = hnre_meta.levels[level].first_segment;
+    state.chain_index = hnre_meta.levels[level].first_chain_index;
     state.ref_iteration = 0;
 }
 
-// the next segment can be processed in the other level
-void move_to_next_segment(inout NumBatchStagingData state, NumComplex z, inout uint level) {
+// the next chain can be processed in the other level
+void move_to_next_chain(inout NumBatchStagingData state, NumComplex z, inout uint level) {
     num_complex_try_normalize(state.dz);
-    uint next_level = hnre_segments.segments[state.segment + 1].level;
+    uint next_level = hnre_chains.chains[state.chain_index + 1].level_col;
     for (; level < next_level; ++level) {
         state.dz = to_upper_level(state.dz, level);
         z = to_upper_level(z, level);
@@ -76,7 +76,7 @@ void move_to_next_segment(inout NumBatchStagingData state, NumComplex z, inout u
     }
 
     if (is_inside_level(z, level) || !can_replace_reference(z, state.dz)) {
-        ++state.segment;
+        ++state.chain_index;
         state.ref_iteration = 0;
     } else {
         // the reference can be processed in this level, but the pixel cannot
@@ -84,7 +84,7 @@ void move_to_next_segment(inout NumBatchStagingData state, NumComplex z, inout u
     }
 }
 
-// the iterations of the previous level are accumulated, and it counts from zero again. dz and segment must be updated.
+// the iterations of the previous level are accumulated, and it counts from zero again. dz and chain_index must be updated.
 void change_level(uint index, inout NumBatchStagingData state, inout HNRELevel level, uint next_level) {
     state.accumulated_iteration = get_total_iteration(state, level, state.iteration);
     add_raw_iteration(index, state.level, state.iteration);
@@ -98,7 +98,7 @@ void change_level(uint index, inout NumBatchStagingData state, inout HNRELevel l
     // only the lowest level can escape
     state.distance2 = 0;
     if (next_level == 0) {
-        uint orbit_offset = hnre_segments.segments[state.segment].orbit_offset;
+        uint orbit_offset = hnre_chains.chains[state.chain_index].orbit_offset;
         state.distance2 = norm2(num_complex_cast(num_complex_add(render_meta.orbit[orbit_offset], state.dz)));
     }
 
@@ -118,13 +118,13 @@ void iterate_hnre_general(uvec2 pixel, bool use_mpa) {
     if (state.status == HS_NOT_STARTED) {
         batch_result_data.completed[index] = CSPR_RUNNING;
         state.level = hnre_meta.level_count - 1;
-        state.segment = hnre_meta.levels[state.level].first_segment;
+        state.chain_index = hnre_meta.levels[state.level].first_chain_index;
         state.status = is_inside_real_axis(get_level_dc(hnre_meta.levels[0], pixel)) ? HS_REAL_AXIS : HS_RUNNING;
     }
     if (batch_result_data.completed[index] != CSPR_RUNNING) return;
 
     HNRELevel level = hnre_meta.levels[state.level];
-    HNRESegment segment = hnre_segments.segments[state.segment];
+    HNREChain chain = hnre_chains.chains[state.chain_index];
     NumComplex dc = get_level_dc(level, pixel);
     uint64_t iteration_limit = get_iteration_limit(state, level);
 
@@ -135,7 +135,7 @@ void iterate_hnre_general(uvec2 pixel, bool use_mpa) {
 
     while (state.status == HS_RUNNING && batch_iteration < batch_size)
     {
-        NumComplex oldZ2 = num_complex_mul(render_meta.orbit[segment.orbit_offset + compress(state.ref_iteration)], 2);
+        NumComplex oldZ2 = num_complex_mul(render_meta.orbit[chain.orbit_offset + compress(state.ref_iteration)], 2);
         NumComplex oldPtbz = num_complex_add(oldZ2, state.dz);
 
         state.dz = num_complex_add(num_complex_mul(oldPtbz, state.dz), dc);
@@ -144,8 +144,8 @@ void iterate_hnre_general(uvec2 pixel, bool use_mpa) {
         ++state.iteration;
         ++batch_iteration;
 
-        NumComplex z = num_complex_add(render_meta.orbit[segment.orbit_offset + compress(state.ref_iteration)], state.dz);
-        bool segment_end = state.ref_iteration == segment.max_ref_iteration;
+        NumComplex z = num_complex_add(render_meta.orbit[chain.orbit_offset + compress(state.ref_iteration)], state.dz);
+        bool chain_end = state.ref_iteration == chain.max_ref_iteration;
         bool level_left = false;
         uint next_level = state.level;
 
@@ -158,17 +158,17 @@ void iterate_hnre_general(uvec2 pixel, bool use_mpa) {
 
         if (state.level == 0 && state.distance2 > bailout2) {
             state.status = HS_ESCAPED;
-        } else if (level_left || num_lt(max(z), max(state.dz)) || (segment_end && state.segment + 1 == segment.row_end)) {
+        } else if (level_left || num_lt(max(z), max(state.dz)) || (chain_end && state.chain_index + 1 == chain.row_end)) {
             rebase(state, z, next_level, !level_left);
-            segment = hnre_segments.segments[state.segment];
-        } else if (segment_end) {
-            move_to_next_segment(state, z, next_level);
-            segment = hnre_segments.segments[state.segment];
+            chain = hnre_chains.chains[state.chain_index];
+        } else if (chain_end) {
+            move_to_next_chain(state, z, next_level);
+            chain = hnre_chains.chains[state.chain_index];
         } else {
             num_complex_try_normalize(state.dz);
 
-            if (use_mpa && segment.table_size != 0) {
-                NumPA pa = lookup(state.ref_iteration, state.dz, segment.table_offset, segment.mapper_offset, UINT64_MAX);
+            if (use_mpa && chain.table_size != 0) {
+                NumPA pa = lookup(state.ref_iteration, state.dz, chain.table_offset, chain.mapper_offset, UINT64_MAX);
                 if (pa.skip > 0) {
                     state.dz = apply(pa, state.dz, dc);
                     state.iteration += pa.skip;

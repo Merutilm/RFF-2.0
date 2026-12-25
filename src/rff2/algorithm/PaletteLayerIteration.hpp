@@ -195,7 +195,7 @@ namespace merutilm::rff2 {
 
         /** @param maxLogPeriod the longer ones are not required, except for the ones stored together */
         void generatePeriods(const double maxLogPeriod) {
-            constexpr size_t MAX_PERIODS = 8192; // the ratio is stored with the index, so it loses the digits
+            constexpr size_t MAX_PERIODS = 65536; // the ratio is stored with the index, so it loses the digits
             double logPeriod = std::log10(key.interval);
             bool required = true;
 
@@ -235,28 +235,63 @@ namespace merutilm::rff2 {
                 radices.push_back(getMultiplier(i));
             }
 
-            // the unit of the lowest level is 1, and the others are the periods of the matrix
+            // the unit of the lowest level is the product of the omitted periods, and the others are the periods of the matrix
             std::vector digits(levels + 1, std::vector<uint64_t>(radices.size()));
+            digits[0] = createLowestUnit(radices, periodMat.getOmittedPeriods(), scale);
             unitRatios.resize(periods * (levels + 1));
+
             for (size_t i = 0; i <= levels; ++i) {
-                itt::uint128_t carry = static_cast<itt::uint128_t>(i == 0 ? 1 : periodMat.getLevelPeriod(i - 1)[0]) << scale;
+                itt::uint128_t carry = 0;
                 uint64_t ratio = 0;
 
                 for (size_t k = 0; k < radices.size(); ++k) {
                     if (k >= intervalRadices)
                         unitRatios[(k - intervalRadices) * (levels + 1) + i] = ratio;
 
-                    for (size_t j = 1; j < i; ++j) {
+                    for (size_t j = 0; j < i; ++j) {
                         carry += static_cast<itt::uint128_t>(digits[j][k]) * periodMat.getLevelPeriod(i - 1)[j];
                     }
 
-                    digits[i][k] = static_cast<uint64_t>(carry % radices[k]);
-                    carry /= radices[k];
+                    if (i > 0) {
+                        digits[i][k] = static_cast<uint64_t>(carry % radices[k]);
+                        carry /= radices[k];
+                    }
                     ratio = static_cast<uint64_t>(((static_cast<itt::uint128_t>(digits[i][k]) << 64) + ratio) / radices[k]);
                 }
 
                 unitRatios[(periods - 1) * (levels + 1) + i] = ratio;
             }
+        }
+
+        /** @return the digits of (product of the omitted periods) * 2^scale */
+        [[nodiscard]] static std::vector<uint64_t> createLowestUnit(const std::span<const uint32_t> radices,
+                                                                    const std::span<const itt::ref> omittedPeriods,
+                                                                    const uint32_t scale) {
+            std::vector<uint64_t> digits(radices.size());
+            digits[0] = 1;
+            size_t used = 1; // the higher digits are zero
+
+            const auto multiply = [&](const itt::ref multiplier) {
+                itt::uint128_t carry = 0;
+                for (size_t k = 0; k < digits.size() && (k < used || carry > 0); ++k) {
+                    carry += static_cast<itt::uint128_t>(digits[k]) * multiplier;
+                    digits[k] = static_cast<uint64_t>(carry % radices[k]);
+                    carry /= radices[k];
+                    used = std::max(used, k + 1);
+                }
+            };
+
+            // the adjacent periods are multiplied at once
+            itt::ref merged = static_cast<itt::ref>(1) << scale;
+            for (const itt::ref period: omittedPeriods) {
+                if (static_cast<itt::uint128_t>(merged) * period > itt::REF_MAX) {
+                    multiply(merged);
+                    merged = 1;
+                }
+                merged *= period;
+            }
+            multiply(merged);
+            return digits;
         }
 
         /**

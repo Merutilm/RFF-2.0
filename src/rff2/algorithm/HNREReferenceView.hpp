@@ -1,11 +1,12 @@
 //
 // Created by Merutilm on 11/9/26.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
 #include "../calc/complex.hpp"
 #include "../calc/iteration_types.hpp"
-#include "../data/HNREReferenceData.hpp"
+#include "../data/HNREReferenceChain.hpp"
 #include "MPAUtils.hpp"
 #include <srpc-module/DataView.hpp>
 
@@ -38,7 +39,7 @@ namespace merutilm::rff2 {
     };
 
     template<Number Num>
-    HNREReferenceView<Num> HNREReferenceData<Num>::makeReferenceView() const {
+    HNREReferenceView<Num> HNREReferenceChain<Num>::makeReferenceView() const {
         return HNREReferenceView<Num>(static_cast<const SRPC::Data<itt::ref, complex<Num>> &>(*this));
     }
 

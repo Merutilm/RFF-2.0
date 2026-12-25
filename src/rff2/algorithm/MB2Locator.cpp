@@ -16,7 +16,7 @@ namespace merutilm::rff2 {
         threads(data.fractalSettings.general.threads), fnLocatingMB2W(std::move(fnLocatingMB2W)) {}
 
     RFFResult MB2Locator::locate(MB2LocateResult &result) const {
-        if (static_cast<complex<dex>>(reference.hnreRows.back().mbNucleusOff).max().is_zero())
+        if (static_cast<complex<dex>>(reference.hnreHighestData().mbNucleusOff).max().is_zero())
             return RFFResults::ERROR_LOCATOR_ALREADY_NUCLEUS;
 
         AOMLLocator aomlLocator(state, reference, threads, fnLocatingMB2W);

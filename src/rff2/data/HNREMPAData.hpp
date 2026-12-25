@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 11/28/26.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -7,7 +8,7 @@
 #include "../algorithm/PA.h"
 #include "../calc/templates.hpp"
 #include "CachedMemoryPool.h"
-#include "HNREReferenceData.hpp"
+#include "HNREReferenceChain.hpp"
 
 namespace merutilm::rff2 {
     template<Number Num>
@@ -15,7 +16,7 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     struct HNREMPAData {
-        const HNREReferenceData<Num> *hnreTarget = nullptr;
+        const HNREReferenceChain<Num> *hnreTarget = nullptr;
         CachedMemoryPool *pool = nullptr;
         MPAInfo info;
 

@@ -23,13 +23,13 @@ namespace merutilm::rff2 {
         rows.clear();
         partitions.clear();
         exp10 = Perturbator::logZoomToExp10(reference.generalSettings.logZoom);
-        for (const HNRERowData &data: reference.hnreRows) {
+        for (size_t level = 0; level < reference.hnreCount(); ++level) {
             LocateRow &row = rows.emplace_back();
-            row.c = data.inputC;
-            for (size_t i = 0; i < data.segmentCount; ++i) {
-                const HNREDataBase &segment = reference.segmentData(data.firstSegment + i);
-                row.checkpoints.insert(row.checkpoints.end(), segment.checkpoints.begin(), segment.checkpoints.end());
-                row.checkpointLevels.resize(row.checkpoints.size(), segment.level);
+            row.c = reference.hnreData(level).inputC;
+            for (size_t i = reference.levelRowStartChainIndices[level]; i < reference.levelRowEndChainIndices(level); ++i) {
+                const HNREDataBase &chain = reference.chainData(i);
+                row.checkpoints.insert(row.checkpoints.end(), chain.checkpoints.begin(), chain.checkpoints.end());
+                row.checkpointLevels.resize(row.checkpoints.size(), chain.levelCol);
             }
             // the last z must be in the coordinate of the row, solveLevelTransform() will fill the difference
             if (row.checkpointLevels.back() != rows.size() - 1) {
@@ -47,7 +47,7 @@ namespace merutilm::rff2 {
             }
         }
         for (size_t i = rows.size() - 1; i > 0; --i) {
-            rows[i - 1].logScale = rows[i].logScale - rff_math::log10(reference.hnreRows[i - 1].dcTransform.norm());
+            rows[i - 1].logScale = rows[i].logScale - rff_math::log10(reference.hnreData(i - 1).dcTransform.norm());
         }
     }
 
@@ -495,7 +495,7 @@ namespace merutilm::rff2 {
     }
 
     RFFResult STMSLocator::locate(MB2LocateResult &result) {
-        dex dcd = static_cast<complex<dex>>(reference.hnreRows.back().mbNucleusOff).max();
+        dex dcd = static_cast<complex<dex>>(reference.hnreHighestData().mbNucleusOff).max();
 
         initRows();
         progress = std::make_unique<MB2LocateProgress>(reference);
@@ -505,7 +505,7 @@ namespace merutilm::rff2 {
         history = {.dcExp10 = rff_math::log10_approx(dcd)};
         dex error = dex::ZERO;
         const double logScale = rows.front().logScale;
-        double aimLogZoom = rff_math::log10(reference.hnreRows.back().dcTransform.norm());
+        double aimLogZoom = rff_math::log10(reference.hnreHighestData().dcTransform.norm());
 
         do {
             if (!checkAndUpdateHistory(rff_math::log10_approx(dcd), error)) {

@@ -15,9 +15,21 @@ namespace merutilm::rff2 {
     class HNREPeriodMat {
         std::vector<itt::ref> periodMat;
         size_t generatedLevels = 0;
+        std::vector<itt::ref> omittedPeriods;
+        dex unit = dex::ONE; // the product of omittedPeriods
 
     public:
         HNREPeriodMat() = default;
+
+        /**
+         * The levels below the lowest one are omitted, so a single iteration of the lowest level is the product of them.
+         * @param omittedPeriods the multipliers of the omitted levels
+         */
+        explicit HNREPeriodMat(std::vector<itt::ref> &&omittedPeriods) : omittedPeriods(std::move(omittedPeriods)) {
+            for (const itt::ref period: this->omittedPeriods) {
+                unit = rff_math::try_normalized_value(unit * dex(static_cast<double>(period)));
+            }
+        }
 
         /** Restores the matrix from raw data. The result is empty if the size is mismatched. */
         explicit HNREPeriodMat(std::vector<itt::ref> &&raw, const size_t levels) {
@@ -28,6 +40,11 @@ namespace merutilm::rff2 {
         }
 
         [[nodiscard]] const std::vector<itt::ref> &getRaw() const { return periodMat; }
+
+        [[nodiscard]] const std::vector<itt::ref> &getOmittedPeriods() const { return omittedPeriods; }
+
+        /** The iterations of a single step of the lowest level. */
+        [[nodiscard]] dex getUnit() const { return unit; }
 
         [[nodiscard]] size_t levels() const {
             return generatedLevels;
@@ -115,8 +132,9 @@ namespace merutilm::rff2 {
          */
         [[nodiscard]] bool isCompatible(const HNREPeriodMat &other) const {
             const size_t shared = std::min(generatedLevels, other.generatedLevels);
-            return shared > 0 && std::ranges::equal(std::span(periodMat).first(offset(shared - 1)),
-                                                    std::span(other.periodMat).first(offset(shared - 1)));
+            return shared > 0 && omittedPeriods == other.omittedPeriods &&
+                   std::ranges::equal(std::span(periodMat).first(offset(shared - 1)),
+                                      std::span(other.periodMat).first(offset(shared - 1)));
         }
 
         /**
@@ -176,6 +194,9 @@ namespace merutilm::rff2 {
                     differences[j] += upper * Num(static_cast<double>(period[j]));
                 }
             }
+            if (!omittedPeriods.empty())
+                differences[0] *= static_cast<Num>(unit);
+
             return rff_math::try_normalized_value(differences[0]);
         }
 
@@ -190,11 +211,11 @@ namespace merutilm::rff2 {
             std::vector<dex> periodArray(generatedLevels);
             for (size_t i = 0; i < generatedLevels; ++i) {
                 auto periodPolynomial = getLevelPeriod(i);
-                dex sum(periodPolynomial[0]);
+                dex sum = unit * dex(periodPolynomial[0]);
                 for (size_t j = 0; j < i; ++j) {
                     sum += periodArray[j] * periodPolynomial[j + 1];
                 }
-                periodArray[i] = sum;
+                periodArray[i] = rff_math::try_normalized_value(sum);
             }
             return periodArray;
         }

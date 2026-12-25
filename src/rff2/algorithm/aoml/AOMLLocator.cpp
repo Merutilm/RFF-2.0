@@ -17,11 +17,11 @@ namespace merutilm::rff2 {
 
     bool AOMLLocator::prepare() {
         // The captured period is already processed as a single step, there is almost nothing to reuse.
-        if (reference.segmentCount() != 1)
+        if (reference.chainCount() != 1)
             return false;
 
         initialize();
-        profile = std::make_unique<OrbitProfile>(state, reference.segmentData(0));
+        profile = std::make_unique<OrbitProfile>(state, reference.chainData(0));
         if (state.interruptRequested())
             return false;
 
@@ -35,9 +35,9 @@ namespace merutilm::rff2 {
     }
 
     void AOMLLocator::initialize() {
-        const HNRERowData &row = reference.hnreHighestData();
+        const HNREDataBase &row = reference.hnreHighestData();
         prevC = row.inputC;
-        prevZ = reference.segmentData(0).checkpoints.back().z;
+        prevZ = reference.chainData(0).checkpoints.back().z;
 
         // The first step uses the derivative of the reference.
         dc = row.mbNucleusOff;

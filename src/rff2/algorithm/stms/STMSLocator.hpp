@@ -42,7 +42,7 @@ namespace merutilm::rff2 {
         LinearTranslation lnFzgAnTranslation;
         double logScale = 0; // log10 of (dC of the row / dc)
 
-        std::vector<ReferenceCheckpoint> checkpoints; // every segment of the row
+        std::vector<ReferenceCheckpoint> checkpoints; // every chain of the row
         std::vector<size_t> checkpointLevels;
         std::vector<LinearTranslation> checkpointTranslations;
         std::vector<BlockResult> blockResults;

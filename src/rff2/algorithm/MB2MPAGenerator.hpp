@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-05-18.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -138,7 +139,7 @@ namespace merutilm::rff2 {
     RFFResult MB2MPAGenerator<Num, FnCreatingTable>::generate() {
         mpaData = std::make_unique<MPAData<Num>>();
         mpaData->mpaSettings = mpaSettings;
-        for (const HNREReferenceData<Num> &hnreData: reference.hnreList) {
+        for (const HNREReferenceChain<Num> &hnreData: reference.hnreReferenceChains) {
             const auto &referencePeriod = hnreData.generatedPeriods;
             const itt::ref longestPeriod = hnreData.longestPeriod();
 

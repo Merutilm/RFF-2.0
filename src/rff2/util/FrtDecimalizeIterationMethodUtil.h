@@ -11,28 +11,36 @@
 
 namespace merutilm::rff2::FrtDecimalizeIterationMethodUtil {
 
+    /** @param result [i] is the remainder of a single iteration of level i, so the length is (levels + 1) */
     inline void getModularPeriods(std::vector<double> &result, const HNREPeriodMat &periodMat, const double paletteLength) {
         assert(paletteLength > 0);
         result.clear();
+
+        double unit = 1;
+        for (const itt::ref period: periodMat.getOmittedPeriods()) {
+            unit = std::fmod(unit * static_cast<double>(period), paletteLength);
+        }
+        result.push_back(unit);
+
         for (size_t i = 0; i < periodMat.levels(); ++i) {
             auto periodPolynomial = periodMat.getLevelPeriod(i);
-            double sum(periodPolynomial[0]);
-            for (size_t j = 0; j < i; ++j) {
-                sum += result[j] * periodPolynomial[j + 1];
+            double sum = 0;
+            for (size_t j = 0; j <= i; ++j) {
+                sum += result[j] * periodPolynomial[j];
             }
             result.push_back(std::fmod(sum, paletteLength));
         }
     }
 
     /**
-     * iteration[0] is the remainder of the lowest level, and iteration[i + 1] is multiplied by the period of level i.
+     * pmod is the result of getModularPeriods(), iteration[i] is multiplied by pmod[i].
      * The period of the highest level is not used, unless iteration contains the multiplier of it.
      */
     [[nodiscard]] inline double getPaletteOffsetFromIteration(const std::vector<double> &pmod, const std::span<const itt::ptb> iteration, const double iterationD, const double paletteLength) {
-        assert(!iteration.empty() && iteration.size() <= pmod.size() + 1);
-        double a = std::fmod(static_cast<double>(iteration[0]), paletteLength);
-        for (size_t i = 0; i + 1 < iteration.size(); ++i) {
-            a += std::fmod(static_cast<double>(iteration[i + 1]) * pmod[i], paletteLength);
+        assert(!iteration.empty() && iteration.size() <= pmod.size());
+        double a = 0;
+        for (size_t i = 0; i < iteration.size(); ++i) {
+            a += std::fmod(static_cast<double>(iteration[i]) * pmod[i], paletteLength);
         }
         return std::fmod(a + iterationD, paletteLength);
     }

@@ -38,22 +38,20 @@ namespace merutilm::rff2 {
 
     public:
         explicit MB2LocateProgress(const ReferenceDataBase &reference) :
-            rowIterations(reference.hnreRows.size()), rowLogScales(reference.hnreRows.size()) {
-            for (size_t i = reference.hnreRows.size(); i > 0; --i) {
-                const HNRERowData &data = reference.hnreRows[i - 1];
-                for (size_t j = 0; j < data.segmentCount; ++j) {
-                    rowIterations[i - 1] +=
-                            static_cast<double>(reference.segmentData(data.firstSegment + j).longestPeriod());
+            rowIterations(reference.hnreCount()), rowLogScales(reference.hnreCount()) {
+            for (size_t i = reference.hnreCount(); i > 0; --i) {
+                for (size_t j = reference.levelRowStartChainIndices[i - 1]; j < reference.levelRowEndChainIndices(i - 1); ++j) {
+                    rowIterations[i - 1] += static_cast<double>(reference.chainData(j).longestPeriod());
                 }
-                const double logScale = rff_math::log10(data.dcTransform.norm());
-                if (i == reference.hnreRows.size()) {
+                const double logScale = rff_math::log10(reference.hnreData(i - 1).dcTransform.norm());
+                if (i == reference.hnreCount()) {
                     aimDigits = logScale;
                 } else {
                     rowLogScales[i - 1] = rowLogScales[i] + logScale;
                 }
             }
             missingDigits = aimDigits +
-                            rff_math::log10(static_cast<complex<dex>>(reference.hnreRows.back().mbNucleusOff).norm());
+                            rff_math::log10(static_cast<complex<dex>>(reference.hnreHighestData().mbNucleusOff).norm());
         }
 
         /** It must be called before the calculation of a step. */

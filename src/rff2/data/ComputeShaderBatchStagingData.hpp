@@ -41,7 +41,7 @@ namespace merutilm::rff2 {
     template<Number Num>
     struct ComputeShaderBatchStagingData<Num, ComputeShaderHNREMode::GENERAL> : ComputeShaderBatchStagingData<Num> {
         dex accumulatedIteration = dex(0);
-        uint32_t segment = 0;
+        uint32_t chainIndex = 0;
         uint32_t levelUpCount = 0;
         uint32_t level = 0;
         uint32_t status = 0;
@@ -63,22 +63,22 @@ namespace merutilm::rff2 {
         dex stepPeriod = dex(0);
         uint64_t maxIteration = 0;
         float radius2 = 0;
-        uint32_t firstSegment = 0;
+        uint32_t firstChainIndex = 0;
     };
 
     /**
-     * The information of a segment of the reference, uploaded once per image.
-     * It must have the same layout as HNRESegment of the shader.
+     * The information of a chain of the reference, uploaded once per image.
+     * It must have the same layout as HNREChain of the shader.
      */
-    struct ComputeShaderHNRESegment {
+    struct ComputeShaderHNREChain {
         uint32_t maxRefIteration = 0;
         uint32_t orbitOffset = 0;
         uint32_t tableOffset = 0;
         uint32_t mapperOffset = 0;
         /** 0 if MPA is not used */
         uint32_t tableSize = 0;
-        uint32_t level = 0;
-        /** the index next to the last segment of the same row */
+        uint32_t levelCol = 0;
+        /** the index next to the last chain of the same row */
         uint32_t rowEnd = 0;
     };
 
@@ -88,5 +88,5 @@ namespace merutilm::rff2 {
     static_assert(sizeof(ComputeShaderBatchStagingData<fex, ComputeShaderHNREMode::GENERAL>) == 72);
     static_assert(sizeof(ComputeShaderHNRELevel<float>) == 64);
     static_assert(sizeof(ComputeShaderHNRELevel<fex>) == 96);
-    static_assert(sizeof(ComputeShaderHNRESegment) == 28);
+    static_assert(sizeof(ComputeShaderHNREChain) == 28);
 }

@@ -20,11 +20,11 @@
 // The fields appended to BatchStagingData. "iteration" is the iterations of the current level.
 // accumulated_iteration : iterations before entering the current level
 #ifdef HNRE_GENERAL
-// segment : the current reference
+// chain_index : the index of the current reference
 // level_up_count : how many times the level went up
 #define HNRE_BATCH_STAGING_DATA_FIELDS \
     Dex accumulated_iteration; \
-    uint segment; \
+    uint chain_index; \
     uint level_up_count; \
     uint level; \
     uint status;
@@ -55,19 +55,19 @@ struct HNRELevel {
     uint64_t max_iteration;
     // z is processed in the lower level if |z|^2 is not smaller than this
     float radius2;
-    // the segment to begin when the pixel is rebased or enters this level
-    uint first_segment;
+    // the chain to begin when the pixel is rebased or enters this level
+    uint first_chain_index;
 };
 
-struct HNRESegment {
+struct HNREChain {
     uint max_ref_iteration;
     uint orbit_offset;
     uint table_offset;
     uint mapper_offset;
     // 0 : MPA is not used
     uint table_size;
-    uint level;
-    // the index next to the last segment of the same row
+    uint level_col;
+    // the index next to the last chain of the same row
     uint row_end;
 };
 

@@ -65,4 +65,12 @@ namespace merutilm::rff2::Constants::Fractal {
     // |z| of the higher levels can be larger than the root of the maximum double, so |z|^2 is limited to avoid overflow
     constexpr double HNRE_MAX_DISTANCE = 1e150;
     constexpr double HNRE_MAX_LEVEL_RADIUS2 = 1e290; // must be smaller than HNRE_MAX_DISTANCE^2
+    // The highest level of the loop is the last one whose radius of the view does not exceed this. The smaller one is
+    // faster, but the image is wrong.
+    constexpr double HNRE_LOOP_LOG_MAX_RADIUS = -2;
+    // The levels of the loop are omitted if their iterations are smaller than the whole iteration by this many digits
+    constexpr double HNRE_LOOP_LOG_PRECISION = 16;
+    // the maximum |z| at the end of the captured reference, to be considered as the nucleus.
+    // The result of the locator has the error of about 1e-3 if the period is short
+    constexpr double HNRE_LOOP_MAX_NUCLEUS_OFFSET = 1e-2;
 } // namespace merutilm::rff2::Constants::Fractal

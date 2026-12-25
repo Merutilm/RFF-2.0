@@ -59,8 +59,8 @@ namespace merutilm::rff2 {
         static constexpr uint32_t TARGET_RM_HNRE_LEVEL_COUNT = 2;
         static constexpr uint32_t TARGET_RM_HNRE_LEVELS = 3;
 
-        static constexpr uint32_t BINDING_RM_HNRE_SEGMENT_SSBO = 7;
-        static constexpr uint32_t TARGET_RM_HNRE_SEGMENTS = 0;
+        static constexpr uint32_t BINDING_RM_HNRE_CHAIN_SSBO = 7;
+        static constexpr uint32_t TARGET_RM_HNRE_CHAINS = 0;
 
         static constexpr uint32_t BINDING_RM_HNRE_RAW_ITERATION_SSBO = 8;
 
@@ -176,26 +176,26 @@ namespace merutilm::rff2 {
         auto &rmTableUBOHost = rmTableUBO.getHostObject();
 
         rmSSBOHost.template set<double>(TARGET_RM_LOG_MAX_ITERATION, logMaxIteration);
-        rmSSBOHost.template set<uint64_t>(TARGET_RM_MAX_REF_ITERATION, reference.hnreList.back().longestPeriod());
+        rmSSBOHost.template set<uint64_t>(TARGET_RM_MAX_REF_ITERATION, reference.hnreReferenceChains.back().longestPeriod());
         rmSSBOHost.template set<float>(TARGET_RM_LOG_ZOOM, frt.general.logZoom);
         rmSSBOHost.template set<float>(TARGET_RM_BAILOUT, frt.general.bailout);
         rmSSBOHost.template set<float>(TARGET_RM_CLARITY_MULTIPLIER, render.display.clarityMultiplier);
         rmSSBOHost.template set<uint32_t>(TARGET_RM_SMOOTH_ITERATION, frt.perturbation.smoothIteration);
         rmSSBOHost.template set<complex<Num>>(TARGET_RM_OFFSET, static_cast<complex<Num>>(offset));
         if constexpr (HNRE) {
-            // all segments are placed consecutively
+            // all chains are placed consecutively
             std::vector<complex<Num>> orbit;
             orbit.reserve(reference.calcTotalLength());
-            for (const HNREReferenceData<Num> &segment: reference.hnreList) {
-                const std::vector<complex<Num>> &array = segment.getCompressedArray();
+            for (const HNREReferenceChain<Num> &chain: reference.hnreReferenceChains) {
+                const std::vector<complex<Num>> &array = chain.getCompressedArray();
                 orbit.insert(orbit.end(), array.begin(), array.end());
             }
             rmSSBOHost.template resizeArray<complex<Num>>(TARGET_RM_ORBIT, orbit.size());
             rmSSBOHost.template set<complex<Num>>(TARGET_RM_ORBIT, orbit.data());
         } else {
-            const HNREReferenceData<Num> &segment = reference.hnreList.back();
-            rmSSBOHost.template resizeArray<complex<Num>>(TARGET_RM_ORBIT, segment.longestPeriod() + 1);
-            rmSSBOHost.template set<complex<Num>>(TARGET_RM_ORBIT, segment.getCompressedArray().data());
+            const HNREReferenceChain<Num> &chain = reference.hnreReferenceChains.back();
+            rmSSBOHost.template resizeArray<complex<Num>>(TARGET_RM_ORBIT, chain.longestPeriod() + 1);
+            rmSSBOHost.template set<complex<Num>>(TARGET_RM_ORBIT, chain.getCompressedArray().data());
         }
 
         rmTableUBOHost.template set<uint64_t>(TARGET_RM_TABLE_LEN, mpTableData.sizeUsed);
@@ -227,41 +227,48 @@ namespace merutilm::rff2 {
         auto &desc = getDescriptor(SET_RENDER_META);
         auto &rmHNRESSBO = desc.template get<vkh::ShaderStorage>(0, BINDING_RM_HNRE_SSBO);
         auto &rmHNRESSBOHost = rmHNRESSBO.getHostObject();
-        auto &rmSegmentSSBO = desc.template get<vkh::ShaderStorage>(0, BINDING_RM_HNRE_SEGMENT_SSBO);
-        auto &rmSegmentSSBOHost = rmSegmentSSBO.getHostObject();
+        auto &rmChainSSBO = desc.template get<vkh::ShaderStorage>(0, BINDING_RM_HNRE_CHAIN_SSBO);
+        auto &rmChainSSBOHost = rmChainSSBO.getHostObject();
 
-        const std::vector<HNRERowData> &rows = perturbator.reference.hnreRows;
         const dex pixelSize = dex::ONE / rff_math::exp10(frt.general.logZoom) / dex(render.display.clarityMultiplier);
 
-        std::vector<ComputeShaderHNRELevel<Num>> levels(rows.size());
-        std::vector<ComputeShaderHNRESegment> segments(perturbator.reference.segmentCount());
-        complex<dex> dcTransform = complex<dex>::ONE;
-        for (size_t i = 0; i < rows.size(); ++i) {
+        std::vector<ComputeShaderHNRELevel<Num>> levels(perturbator.hnreFirstReferenceChainIndices.size());
+        std::vector<ComputeShaderHNREChain> chains(perturbator.reference.chainCount());
+        const std::vector<complex<dex>> &loopOffs = perturbator.loopOffs;
+
+        // pixel -> the lowest level
+        complex<dex> dcTransform = perturbator.loopScale;
+        for (size_t i = 0; i + 1 < loopOffs.size(); ++i) {
+            dcTransform = (dcTransform / perturbator.levelChain(i).dcTransform).try_normalized_value();
+        }
+
+        for (size_t i = 0; i < levels.size(); ++i) {
+            const HNREReferenceChain<Num> &chain = perturbator.levelChain(i);
             levels[i] = {.dcScale = static_cast<complex<Num>>(dcTransform * pixelSize),
-                         .dcOffset = static_cast<complex<Num>>(dcTransform * perturbator.off),
-                         .inverseDzTransform = static_cast<complex<Num>>(complex<dex>::ONE / rows[i].dzTransform),
-                         .dzTransform = static_cast<complex<Num>>(rows[i].dzTransform),
-                         .stepPeriod = i == 0 ? dex::ONE : rows[i - 1].mergedPeriod,
+                         .dcOffset = static_cast<complex<Num>>(loopOffs.empty() ? dcTransform * perturbator.off
+                                                                               : loopOffs[i]),
+                         .inverseDzTransform = static_cast<complex<Num>>(complex<dex>::ONE / chain.dzTransform),
+                         .dzTransform = static_cast<complex<Num>>(chain.dzTransform),
+                         .stepPeriod = perturbator.stepPeriod(i),
                          .maxIteration = perturbator.levelMaxIterations[i],
                          .radius2 = static_cast<float>(std::min(perturbator.levelRadius2[i],
                                                                 Constants::Render::COMPUTE_SHADER_MAX_LEVEL_RADIUS2)),
-                         .firstSegment = static_cast<uint32_t>(rows[i].firstSegment)};
-            dcTransform = (dcTransform * rows[i].dcTransform).try_normalized_value();
+                         .firstChainIndex = static_cast<uint32_t>(perturbator.hnreFirstReferenceChainIndices[i])};
+            dcTransform = (dcTransform * chain.dcTransform).try_normalized_value();
         }
 
         uint32_t orbitOffset = 0;
-        for (size_t i = 0; i < segments.size(); ++i) {
-            const HNREReferenceData<Num> &segment = perturbator.reference.hnreList[i];
+        for (size_t i = 0; i < chains.size(); ++i) {
+            const HNREReferenceChain<Num> &chain = perturbator.reference.hnreReferenceChains[i];
             const HNREMPAData<Num> &mpa = perturbator.mpa.hnreList[i];
-            const HNRERowData &row = rows[segment.row];
-            segments[i] = {.maxRefIteration = static_cast<uint32_t>(segment.longestPeriod()),
+            chains[i] = {.maxRefIteration = static_cast<uint32_t>(chain.longestPeriod()),
                            .orbitOffset = orbitOffset,
                            .tableOffset = static_cast<uint32_t>(mpa.tableOffset),
                            .mapperOffset = static_cast<uint32_t>(mpa.mapperOffset),
                            .tableSize = static_cast<uint32_t>(mpa.tableSize),
-                           .level = static_cast<uint32_t>(segment.level),
-                           .rowEnd = static_cast<uint32_t>(row.firstSegment + row.segmentCount)};
-            orbitOffset += static_cast<uint32_t>(segment.getCompressedArray().size());
+                           .levelCol = static_cast<uint32_t>(chain.levelCol),
+                           .rowEnd = static_cast<uint32_t>(perturbator.reference.levelRowEndChainIndices(chain.levelRow))};
+            orbitOffset += static_cast<uint32_t>(chain.getCompressedArray().size());
         }
 
         rmHNRESSBOHost.template set<dex>(TARGET_RM_HNRE_MAX_ITERATION, perturbator.maxIteration);
@@ -270,10 +277,10 @@ namespace merutilm::rff2 {
         rmHNRESSBOHost.template set<uint32_t>(TARGET_RM_HNRE_LEVEL_COUNT, static_cast<uint32_t>(levels.size()));
         rmHNRESSBOHost.template resizeArray<ComputeShaderHNRELevel<Num>>(TARGET_RM_HNRE_LEVELS, levels.size());
         rmHNRESSBOHost.template set<ComputeShaderHNRELevel<Num>>(TARGET_RM_HNRE_LEVELS, levels);
-        rmSegmentSSBOHost.template resizeArray<ComputeShaderHNRESegment>(TARGET_RM_HNRE_SEGMENTS, segments.size());
-        rmSegmentSSBOHost.template set<ComputeShaderHNRESegment>(TARGET_RM_HNRE_SEGMENTS, segments);
+        rmChainSSBOHost.template resizeArray<ComputeShaderHNREChain>(TARGET_RM_HNRE_CHAINS, chains.size());
+        rmChainSSBOHost.template set<ComputeShaderHNREChain>(TARGET_RM_HNRE_CHAINS, chains);
 
-        for (vkh::ShaderStorage *ssbo: {&rmHNRESSBO, &rmSegmentSSBO}) {
+        for (vkh::ShaderStorage *ssbo: {&rmHNRESSBO, &rmChainSSBO}) {
             ssbo->reloadBuffer();
             ssbo->update();
             vkh::BufferImageContextUtils::localize(commandPool, ssbo->getBufferContext());
@@ -284,7 +291,7 @@ namespace merutilm::rff2 {
 
         writeDescriptorMF([&desc](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
             desc.queue(queue, frameIndex, {},
-                       {BINDING_RM_HNRE_SSBO, BINDING_RM_HNRE_SEGMENT_SSBO, BINDING_RM_HNRE_RAW_ITERATION_SSBO});
+                       {BINDING_RM_HNRE_SSBO, BINDING_RM_HNRE_CHAIN_SSBO, BINDING_RM_HNRE_RAW_ITERATION_SSBO});
         });
     }
 
@@ -400,12 +407,12 @@ namespace merutilm::rff2 {
                                                                    vkh::BufferLocalization::UNIDIRECTIONAL, false);
             descManagerRenderMeta.appendSSBO(BINDING_RM_HNRE_SSBO, VK_SHADER_STAGE_COMPUTE_BIT, std::move(rmHNRESSBO));
 
-            vkh::HostDataObjectManager homRmSegment;
-            homRmSegment.template reserveArray<ComputeShaderHNRESegment>(TARGET_RM_HNRE_SEGMENTS, 1);
-            auto rmSegmentSSBO = std::make_unique<vkh::ShaderStorage>(wc.core, std::move(homRmSegment),
+            vkh::HostDataObjectManager homRmChain;
+            homRmChain.template reserveArray<ComputeShaderHNREChain>(TARGET_RM_HNRE_CHAINS, 1);
+            auto rmChainSSBO = std::make_unique<vkh::ShaderStorage>(wc.core, std::move(homRmChain),
                                                                       vkh::BufferLocalization::UNIDIRECTIONAL, false);
-            descManagerRenderMeta.appendSSBO(BINDING_RM_HNRE_SEGMENT_SSBO, VK_SHADER_STAGE_COMPUTE_BIT,
-                                             std::move(rmSegmentSSBO));
+            descManagerRenderMeta.appendSSBO(BINDING_RM_HNRE_CHAIN_SSBO, VK_SHADER_STAGE_COMPUTE_BIT,
+                                             std::move(rmChainSSBO));
             descManagerRenderMeta.appendExternSSBO(
                     BINDING_RM_HNRE_RAW_ITERATION_SSBO, VK_SHADER_STAGE_COMPUTE_BIT,
                     std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));

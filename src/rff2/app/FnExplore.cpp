@@ -54,7 +54,7 @@ namespace merutilm::rff2 {
     void FnExplore::moveToCenter(RFF2 &app) {
         const auto renderData = app.getCurrentRenderData();
         auto &frt = app.getSettings().fractal;
-        const bool disable = !renderData || !renderData->getReference();
+        const bool disable = !renderData || !renderData->getReference() || frt.hnre.lockLocationForHNRELoop;
         if (disable)
             ImGui::BeginDisabled();
         if (!frt.reference.reuse && ImGui::Button("Move To Center", ImVec2(-FLT_MIN, 0))) {
@@ -76,7 +76,7 @@ namespace merutilm::rff2 {
 
         auto &frt = app.getSettings().fractal;
 
-        const bool disable = !renderData || !renderData->getReference();
+        const bool disable = !renderData || !renderData->getReference() || frt.hnre.lockLocationForHNRELoop;
         if (disable)
             ImGui::BeginDisabled();
         if (frt.reference.reuse && ImGui::Button("Go to Original Reference", ImVec2(-FLT_MIN, 0))) {
@@ -94,7 +94,7 @@ namespace merutilm::rff2 {
         const auto data = app.getCurrentRenderData();
         Settings &settings = app.getSettings();
 
-        const bool disable = !data || !data->getReference();
+        const bool disable = !data || !data->getReference() || settings.fractal.hnre.lockLocationForHNRELoop;
         if (disable)
             ImGui::BeginDisabled();
 
@@ -137,7 +137,7 @@ namespace merutilm::rff2 {
 
         Settings &settings = app.getSettings();
         const auto data = app.getCurrentRenderData();
-        const bool disabled = !data || !data->getReference();
+        const bool disabled = !data || !data->getReference() || settings.fractal.hnre.lockLocationForHNRELoop;
         if (disabled)
             ImGui::BeginDisabled();
 

@@ -35,6 +35,8 @@ namespace merutilm::rff2 {
 
         ImGuiUtils::BeginSettings("Reference");
 
+        const bool locked = frt.hnre.lockLocationForHNRELoop;
+        ImGui::BeginDisabled(locked);
         ImGui::InputText("Real", &realCache);
         if (ImGui::IsItemDeactivatedAfterEdit()) {
 
@@ -68,6 +70,7 @@ namespace merutilm::rff2 {
                 imagCache = imag;
             }
         }
+        ImGui::EndDisabled();
         ImGuiUtils::HelpMarker("Sets the imaginary part of center.");
 
         if (const auto data = app.getCurrentRenderData(); data && data->getReference()->hnreCount() > 1) {
@@ -93,9 +96,11 @@ namespace merutilm::rff2 {
             locationChanged = false;
         }
         if (ImGui::Button("Apply Location Changes", ImVec2(-FLT_MIN, 0))) {
-            const int64_t exp10 = Perturbator::getExp10WithSettings(frt.reference, logZoom);
             if (locationChanged) {
-                frt.reference.center = fixed_point_complex(real, imag, exp10);
+                if (!locked) {
+                    const int64_t exp10 = Perturbator::getExp10WithSettings(frt.reference, logZoom);
+                    frt.reference.center = fixed_point_complex(real, imag, exp10);
+                }
                 frt.general.logZoom = logZoom;
                 app.getRequests().requestRecompute();
                 locationChanged = false;
@@ -244,7 +249,7 @@ namespace merutilm::rff2 {
         const auto *ref = data ? data->getReference() : nullptr;
         bool addCheck = ref && ref->hnreHighestData().logW4Norm < Constants::Fractal::HNRE_MAX_W4_LOG_RADIUS &&
                         ref->hnreHighestPeriodMultiplier() >= dex(Constants::Fractal::HNRE_MIN_PERIOD_MULTIPLIER) &&
-                        ref->hnreCount() == hnreRequests.levels() + 1;
+                        ref->hnreCount() == hnreRequests.levels() + 1 && !hnre.lockLocationForHNRELoop;
         if (!addCheck) {
             ImGui::BeginDisabled();
         }
@@ -258,7 +263,7 @@ namespace merutilm::rff2 {
         }
 
         const bool removeCheck =
-                ref &&
+                ref && !hnre.lockLocationForHNRELoop &&
                 (ref->hnreCount() < hnreRequests.levels() + 1 || (ref->hnreHighestPeriodMultiplier() == dex::ONE && ref->hnreCount() > 1));
         if (!removeCheck) {
             ImGui::BeginDisabled();
@@ -287,6 +292,24 @@ namespace merutilm::rff2 {
                                "If you continue zooming outside this area, the image will appear distorted.");
 
 
+        const bool lockCheck = hnre.lockLocationForHNRELoop || app.isLoopAvailable(app.getSettings().fractal);
+        ImGui::BeginDisabled(!lockCheck);
+        if (ImGui::Checkbox("Lock Location for HNRE Loop", &hnre.lockLocationForHNRELoop)) {
+            if (!hnre.lockLocationForHNRELoop && ref) {
+                // the location exists only in the first loop
+                double &logZoom = app.getSettings().fractal.general.logZoom;
+                logZoom = std::fmod(logZoom, data->calcLogZoomPerLoop());
+            }
+            app.getRequests().requestRecompute();
+        }
+        ImGui::EndDisabled();
+        ImGuiUtils::HelpMarker("The last captured period is connected to the first one, so you can zoom in endlessly.\n"
+                               "The same image appears repeatedly, but it is rotated.\n"
+                               "The location cannot be changed or saved until it is turned off.\n"
+                               "It is available only if all captured periods are used at the current zoom,\n"
+                               "the last one is located at the nucleus (use \"Locate Minibrot\" before capturing),\n"
+                               "and the level never goes down while generating the reference.");
+
         ImGui::InputScalar("HNRE Radius Threshold Power", ImGuiDataType_U8, &hnre.hnreRadiusThresholdPower);
         ImGuiUtils::HelpMarker(
                 "The exponent for the distance between z and the origin that is allowed for use at lower levels. \n"
@@ -298,10 +321,12 @@ namespace merutilm::rff2 {
                                "The iterations has reached its maximum before escaping, \n"
                                "so the iteration cannot be displayed correctly.");
 
+        ImGui::BeginDisabled(hnre.lockLocationForHNRELoop);
         if (ImGui::InputScalar("HNRE Interference Tolerance Power", ImGuiDataType_U8,
                                &hnre.hnreInterferenceTolerancePower)) {
             app.getRequests().requestRecompute();
         }
+        ImGui::EndDisabled();
         ImGuiUtils::HelpMarker("The level goes down when the relative error of z can exceed 10^-n.\n"
                                "A larger value is more accurate, but it takes more time.\n"
                                "If the value is 0, the level never goes down while generating a reference,\n"

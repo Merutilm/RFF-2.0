@@ -47,8 +47,8 @@ namespace merutilm::rff2 {
         const dex dcMax;
 
         // if the requests are empty: no HNRE, using full orbit calculation
-        std::vector<HNREReferenceData<Num>> hnreList;
-        std::vector<HNRERowData> hnreRows;
+        std::vector<HNREReferenceChain<Num>> hnreReferenceChains;
+        std::vector<size_t> levelChains; // the first chain of each finished row
         HNREPeriodMat hnrePeriodRequests;
         HNREPeriodMat periodMat;
         const dex interferenceTolerance;
@@ -82,13 +82,13 @@ namespace merutilm::rff2 {
         std::optional<SRPC::Processor<itt::ref, complex<Num>, ComplexApproximator<Num>>> processor;
         Num minZRadius = Num(1);
 
-        // current level, index of the current row is same as hnreRows.size()
+        // current level, index of the current row is same as levelChains.size()
         size_t level = 0;
         bool rowStarted = false;
         Num levelUpRadius2 = Num(0); // z is close enough to the origin to use the higher level if |z|^2 is smaller than this
         std::vector<itt::ref> rowPeriod;
         std::vector<itt::ref> fpgSkipTarget; // if empty: the level has never gone down because of the FPG
-        dex segmentStartIteration = dex::ZERO;
+        dex chainStartIteration = dex::ZERO;
 
         dex maxAnDivZ = dex::ZERO;
         dex maxAnDivZ2 = dex::ZERO; // in the coordinate of the row
@@ -133,9 +133,9 @@ namespace merutilm::rff2 {
 
         void finishRow();
 
-        void openSegment(size_t initialCapacity);
+        void openChain(size_t initialCapacity);
 
-        void closeSegment();
+        void closeChain();
 
         [[nodiscard]] bool prepareStep(std::span<const itt::ref> request, bool detectFpgSkip);
 
@@ -153,14 +153,19 @@ namespace merutilm::rff2 {
 
         void countStep();
 
-        [[nodiscard]] dex stepPeriod() const { return level == 0 ? dex::ONE : hnreRows[level - 1].mergedPeriod; }
+        /** The chain which starts the level, the row of the level must be finished. */
+        [[nodiscard]] const HNREReferenceChain<Num> &hnreData(const size_t targetLevel) const {
+            return hnreReferenceChains[levelChains[targetLevel]];
+        }
+
+        [[nodiscard]] dex stepPeriod() const { return level == 0 ? dex::ONE : hnreData(level - 1).mergedPeriod; }
 
         [[nodiscard]] const fixed_point_complex &levelCenter() const {
-            return level == hnreRows.size() ? cTrans : hnreRows[level].inputC;
+            return level == levelChains.size() ? cTrans : hnreData(level).inputC;
         }
 
         [[nodiscard]] dex levelDcMax() const {
-            return level == hnreRows.size() ? dcMaxAdjusted : hnreRows[level].dcMaxAdjusted;
+            return level == levelChains.size() ? dcMaxAdjusted : hnreData(level).levelDcMax;
         }
 
         [[nodiscard]] bool isEscaped() const {
@@ -366,26 +371,27 @@ namespace merutilm::rff2 {
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     bool MB2ReferenceGenerator<Num, FnRefCalc>::isLastCaptureTooDeep() const {
-        if (hnreRows.size() < 2)
+        if (levelChains.size() < 2)
             return false;
-        const HNRERowData &highest = hnreRows.back();
-        return highest.mergedPeriod == hnreRows[hnreRows.size() - 2].mergedPeriod &&
-               highest.dcMaxAdjusted > dex(Constants::Fractal::HNRE_MAX_DC_RADIUS);
+        const HNREDataBase &highest = hnreData(levelChains.size() - 1);
+        return highest.mergedPeriod == hnreData(levelChains.size() - 2).mergedPeriod &&
+               highest.levelDcMax > dex(Constants::Fractal::HNRE_MAX_DC_RADIUS);
     }
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::regenerateWithoutLastCapture() {
-        hnreRows.pop_back();
+        levelChains.pop_back();
         periodMat.removeLast();
 
         // restore the state before the captured row
-        const HNRERowData &captured = hnreRows.back();
+        const size_t firstChainIndex = levelChains.back();
+        const HNREDataBase &captured = hnreReferenceChains[firstChainIndex];
         cTrans = captured.inputC;
-        dcMaxAdjusted = captured.dcMaxAdjusted;
-        hnreList.erase(hnreList.begin() + static_cast<int64_t>(captured.firstSegment), hnreList.end());
-        hnreRows.pop_back();
+        dcMaxAdjusted = captured.levelDcMax;
+        hnreReferenceChains.erase(hnreReferenceChains.begin() + static_cast<int64_t>(firstChainIndex), hnreReferenceChains.end());
+        levelChains.pop_back();
         periodMat.removeLast();
-        while (hnrePeriodRequests.levels() > hnreRows.size()) {
+        while (hnrePeriodRequests.levels() > levelChains.size()) {
             hnrePeriodRequests.removeLast();
         }
         return generateRow({}, highestHNRERefInitialCapacity);
@@ -394,16 +400,16 @@ namespace merutilm::rff2 {
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::generateRow(const std::span<const itt::ref> request,
                                                                  const size_t initialCapacity) {
-        const size_t firstSegment = hnreList.size();
+        const size_t firstChainIndex = hnreReferenceChains.size();
 
         if (const RFFResult result = processRow(request, initialCapacity, true); result != RFFResults::SUCCESS)
             return result;
 
         if (!isEscaped() && !fpgSkipTarget.empty() && !HNREPeriodMat::isSmaller(rowPeriod, fpgSkipTarget)) {
             // The level went down earlier than necessary because the end of the period was unknown.
-            // The period is known now. Process it again so that the segments do not depend on the zoom.
+            // The period is known now. Process it again so that the chains do not depend on the zoom.
             const std::vector<itt::ref> period = rowPeriod;
-            hnreList.erase(hnreList.begin() + static_cast<int64_t>(firstSegment), hnreList.end());
+            hnreReferenceChains.erase(hnreReferenceChains.begin() + static_cast<int64_t>(firstChainIndex), hnreReferenceChains.end());
             if (const RFFResult result = processRow(period, initialCapacity, false); result != RFFResults::SUCCESS)
                 return result;
         }
@@ -423,7 +429,7 @@ namespace merutilm::rff2 {
 
         while (prepareStep(request, detectFpgSkip)) {
             if (!processor)
-                openSegment(initialCapacity);
+                openChain(initialCapacity);
 
             if (refIteration % Constants::Fractal::HOTPATH_INTERRUPT_CHECK_INTERVAL == 0 &&
                 state.interruptRequested()) {
@@ -438,19 +444,19 @@ namespace merutilm::rff2 {
                 if (refIteration == 0 && rowStarted)
                     fzgAnPartition = (z0 * Num(2)).try_normalized_value();
             }
-            fnRefCalc(segmentStartIteration + stepPeriod() * dex(static_cast<double>(refIteration)));
+            fnRefCalc(chainStartIteration + stepPeriod() * dex(static_cast<double>(refIteration)));
             stepOnceOptimal();
             processor->put(z0);
             ++refIteration;
             countStep();
         }
-        closeSegment();
+        closeChain();
         return RFFResults::SUCCESS;
     }
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     void MB2ReferenceGenerator<Num, FnRefCalc>::initRow() {
-        const size_t row = hnreRows.size();
+        const size_t row = levelChains.size();
         resetAnBn();
         fzgAnArb.one();
         z.zero();
@@ -467,7 +473,7 @@ namespace merutilm::rff2 {
         rowStarted = false;
         rowPeriod.assign(row + 1, 0);
         fpgSkipTarget.clear();
-        segmentStartIteration = dex::ZERO;
+        chainStartIteration = dex::ZERO;
 
         maxAnDivZ = dex::ZERO;
         maxAnDivZ2 = dex::ZERO;
@@ -477,32 +483,33 @@ namespace merutilm::rff2 {
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     void MB2ReferenceGenerator<Num, FnRefCalc>::finishRow() {
-        const size_t row = hnreRows.size();
+        const size_t row = levelChains.size();
         while (level < row) {
             levelUp();
         }
         tryOverwriteApproximatedDerivatives();
 
-        size_t firstSegment = hnreList.size();
-        while (firstSegment > 0 && hnreList[firstSegment - 1].row == row) {
-            --firstSegment;
+        size_t firstChainIndex = hnreReferenceChains.size();
+        while (firstChainIndex > 0 && hnreReferenceChains[firstChainIndex - 1].levelRow == row) {
+            --firstChainIndex;
         }
 
         const complex<dex> fzgAnDex = complex<Num>::safe_wrap(fzgAn);
         w4 = (w4 / (dex(2) * fzgAnDex * fzgAnDex)).try_normalized_value();
-        hnreRows.emplace_back(z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn),
-                              rff_math::log10(w4.norm()), dcMaxAdjusted, segmentStartIteration, maxAnDivZ, maxAnDivZ2,
-                              maxFpgRatio, firstSegment, hnreList.size() - firstSegment, exp10, temps);
+        HNREReferenceChain<Num> &chain = hnreReferenceChains[firstChainIndex];
+        chain.connect(z, cTrans, fzgAnArb, static_cast<complex<dex>>(fpgBn), rff_math::log10(w4.norm()), dcMaxAdjusted,
+                      chainStartIteration, maxAnDivZ, maxAnDivZ2, maxFpgRatio, exp10, temps);
+        levelChains.push_back(firstChainIndex);
         periodMat.append(rowPeriod);
 
-        dcMaxAdjusted *= hnreRows.back().dcTransform.norm();
+        dcMaxAdjusted *= chain.dcTransform.norm();
         dcMaxAdjusted.try_normalize();
 
-        cTrans = hnreRows.back().nextCInput;
+        cTrans = chain.nextCInput;
     }
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
-    void MB2ReferenceGenerator<Num, FnRefCalc>::openSegment(const size_t initialCapacity) {
+    void MB2ReferenceGenerator<Num, FnRefCalc>::openChain(const size_t initialCapacity) {
         const auto [minCompressSize, compressionThresholdPower] = refSettings.compression;
         const double compressionThreshold = compressionThresholdPower <= 0 ? 0 : pow(10, -compressionThresholdPower);
 
@@ -518,16 +525,16 @@ namespace merutilm::rff2 {
     }
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
-    void MB2ReferenceGenerator<Num, FnRefCalc>::closeSegment() {
+    void MB2ReferenceGenerator<Num, FnRefCalc>::closeChain() {
         if (!processor)
             return;
         periodArray.push_back(refIteration);
         checkpoints.emplace_back(z, refIteration, static_cast<complex<dex>>(fzgAnPartition));
-        hnreList.emplace_back(std::move(*processor).finish(), hnreRows.size(), level, std::move(periodArray),
+        hnreReferenceChains.emplace_back(std::move(*processor).finish(), levelChains.size(), level, std::move(periodArray),
                               static_cast<Num>(levelDcMax()), std::move(checkpoints));
         processor.reset();
-        segmentStartIteration += stepPeriod() * dex(static_cast<double>(refIteration));
-        segmentStartIteration.try_normalize();
+        chainStartIteration += stepPeriod() * dex(static_cast<double>(refIteration));
+        chainStartIteration.try_normalize();
     }
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
@@ -537,7 +544,7 @@ namespace merutilm::rff2 {
         if (std::ranges::equal(rowPeriod, request))
             return false;
 
-        if (levelCanGoDown && !hnreRows.empty())
+        if (levelCanGoDown && !levelChains.empty())
             resolveLevel(request, detectFpgSkip);
 
         return tryUpdateDerivatives(detectFpgSkip) && !isEscaped();
@@ -546,7 +553,7 @@ namespace merutilm::rff2 {
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     void MB2ReferenceGenerator<Num, FnRefCalc>::resolveLevel(const std::span<const itt::ref> request,
                                                              const bool detectFpgSkip) {
-        while (level < hnreRows.size() && radius2 < levelUpRadius2 && canStep(level + 1, request, detectFpgSkip)) {
+        while (level < levelChains.size() && radius2 < levelUpRadius2 && canStep(level + 1, request, detectFpgSkip)) {
             levelUp();
         }
         while (level > 0 && !canStep(level, request, detectFpgSkip)) {
@@ -558,7 +565,7 @@ namespace merutilm::rff2 {
     bool MB2ReferenceGenerator<Num, FnRefCalc>::canStep(const size_t targetLevel,
                                                         const std::span<const itt::ref> request,
                                                         const bool detectFpgSkip) {
-        assert(targetLevel > 0 && targetLevel <= hnreRows.size() && targetLevel <= level + 1);
+        assert(targetLevel > 0 && targetLevel <= levelChains.size() && targetLevel <= level + 1);
 
         if (!request.empty()) {
             // must not step over the requested period
@@ -573,11 +580,11 @@ namespace merutilm::rff2 {
         auto zTarget = complex<Num>::safe_wrap(z0);
         auto bnTarget = complex<Num>::safe_wrap(fpgBn);
         if (targetLevel > level) {
-            zTarget = (zTarget * hnreRows[level].dzTransform).try_normalized_value();
-            bnTarget = (bnTarget / hnreRows[level].fpgBn()).try_normalized_value();
+            zTarget = (zTarget * hnreData(level).dzTransform).try_normalized_value();
+            bnTarget = (bnTarget / hnreData(level).fpgBn()).try_normalized_value();
         }
-        const HNRERowData &lowerRow = hnreRows[targetLevel - 1];
-        const dex dcMaxTarget = targetLevel == hnreRows.size() ? dcMaxAdjusted : hnreRows[targetLevel].dcMaxAdjusted;
+        const HNREDataBase &lowerRow = hnreData(targetLevel - 1);
+        const dex dcMaxTarget = targetLevel == levelChains.size() ? dcMaxAdjusted : hnreData(targetLevel).levelDcMax;
         const dex zRadius2 = zTarget.norm_sqr_dex();
 
         // a periodic point exists in this step
@@ -606,8 +613,8 @@ namespace merutilm::rff2 {
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     void MB2ReferenceGenerator<Num, FnRefCalc>::levelDown() {
-        closeSegment();
-        const HNRERowData &lowerRow = hnreRows[level - 1];
+        closeChain();
+        const HNREDataBase &lowerRow = hnreData(level - 1);
         fzgAn = (fzgAn / static_cast<complex<Num>>(lowerRow.dzTransform)).try_normalized_value();
         maxLevelDzNormMultiplier = rff_math::try_normalized_value(maxLevelDzNormMultiplier * lowerRow.dzTransform.norm());
         fpgBn = (fpgBn * static_cast<complex<Num>>(lowerRow.fpgBn())).try_normalized_value();
@@ -624,8 +631,8 @@ namespace merutilm::rff2 {
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     void MB2ReferenceGenerator<Num, FnRefCalc>::levelUp() {
-        closeSegment();
-        const HNRERowData &lowerRow = hnreRows[level];
+        closeChain();
+        const HNREDataBase &lowerRow = hnreData(level);
         const int32_t currentExp10 = calcCurrentExp10();
         setPrecision(currentExp10);
         const fixed_point_complex transform = lowerRow.fzgAn.create_variant(currentExp10);
@@ -646,8 +653,8 @@ namespace merutilm::rff2 {
         radius2 = z0.norm_sqr();
         prevExp2div64 = 0; // c must be reloaded
         specialCenterType = SpecialCenterType::NONE;
-        if (level < hnreRows.size() && !hnreRows[level].interferenceRatio.is_zero()) {
-            const HNRERowData &row = hnreRows[level];
+        if (level < levelChains.size() && !hnreData(level).interferenceRatio.is_zero()) {
+            const HNREDataBase &row = hnreData(level);
             levelUpRadius2 = static_cast<Num>(interferenceTolerance /
                                               (row.interferenceRatio * row.dzTransform.norm_sqr_dex()));
         } else {
@@ -664,7 +671,7 @@ namespace merutilm::rff2 {
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     std::unique_ptr<ReferenceData<Num>> MB2ReferenceGenerator<Num, FnRefCalc>::extract() && {
         result = std::make_unique<ReferenceData<Num>>(generalSettings, refSettings, std::move(cOrig), dcMax,
-                                                      std::move(hnreList), std::move(periodMat), std::move(hnreRows));
+                                                      std::move(hnreReferenceChains), std::move(periodMat), std::move(levelChains));
 
         return std::move(result);
     }
@@ -691,7 +698,7 @@ namespace merutilm::rff2 {
             }
             const complex<dex> fzgAnDivZ = complex<Num>::safe_wrap(fzgAn) / complex<Num>::safe_wrap(z0);
             w4 += fzgAnDivZ;
-            if (levelCanGoDown && hnreRows.size() < hnrePeriodRequests.levels())
+            if (levelCanGoDown && levelChains.size() < hnrePeriodRequests.levels())
                 updateRowProperties(fzgAnDivZ, rff_math::safe_wrap(fpgRadius));
             fzgAn = (fzgAn * z0 * Num(2)).try_normalized_value();
             fzgAnPartition = (fzgAnPartition * z0 * Num(2)).try_normalized_value();
@@ -711,6 +718,6 @@ namespace merutilm::rff2 {
         maxAnDivZ2 = std::max(maxAnDivZ2, rff_math::try_normalized_value(fzgAnDivZ.norm() / zDex.norm() / maxLevelDzNormMultiplier));
         maxFpgRatio = std::max(maxFpgRatio, level == 0
                                                     ? rff_math::try_normalized_value(fpgRadius / zDex.norm_sqr_dex())
-                                                    : hnreRows[level - 1].fpgSkipRatio(zDex, bnDex, levelDcMax()));
+                                                    : hnreData(level - 1).fpgSkipRatio(zDex, bnDex, levelDcMax()));
     }
 } // namespace merutilm::rff2

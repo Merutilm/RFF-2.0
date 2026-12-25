@@ -27,7 +27,7 @@ namespace merutilm::rff2 {
     }
     void FnFile::saveMap(RFF2 &app) {
         const auto data = app.getCurrentRenderData();
-        ImGui::BeginDisabled(!data);
+        ImGui::BeginDisabled(!data || app.getSettings().fractal.hnre.lockLocationForHNRELoop);
         const bool clicked = ImGui::Button("Save Map", ImVec2(-FLT_MIN, 0));
         ImGui::EndDisabled();
         if (clicked) {
@@ -46,7 +46,11 @@ namespace merutilm::rff2 {
     }
     void FnFile::saveLocation(RFF2 &app) {
 
-        if (ImGui::Button("Save Location", ImVec2(-FLT_MIN, 0))) {
+        // the zoom of the loop is not available as the location
+        ImGui::BeginDisabled(app.getSettings().fractal.hnre.lockLocationForHNRELoop);
+        const bool clicked = ImGui::Button("Save Location", ImVec2(-FLT_MIN, 0));
+        ImGui::EndDisabled();
+        if (clicked) {
             const auto path = IOUtilities::ioFileDialog(Constants::File::DESC_LOCATION, IOUtilities::SAVE_FILE,
                    Constants::File::EXT_LOCATION);
             if (path == nullptr) {

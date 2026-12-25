@@ -158,6 +158,12 @@ namespace merutilm::rff2 {
          */
         [[nodiscard]] bool isReferenceTooDeep(const Settings &s) const;
 
+        /** Whether the captured rows of the current reference can be repeated. */
+        [[nodiscard]] bool isLoopAvailable(const FractalSettings &frt) const;
+
+        /** Changes the zoom of the loop. The reference is generated only if its number type is not available. */
+        RFFResult prepareLoop(double startTime, const Settings &s, dex dcMax);
+
         RFFResult prepareRenderData(double startTime, const Settings &s);
 
 
@@ -289,26 +295,25 @@ namespace merutilm::rff2 {
         const uint16_t h = getIterationBufferHeight();
 
         uint32_t len = static_cast<uint32_t>(w) * h;
-        uint32_t hnreCount = ptb.reference.hnreCount();
+        const size_t levels = ptb.hnreFirstReferenceChainIndices.size();
 
 
-        auto func = [this,&s, &ptb, len, hnreCount, &renderPixelsCount](SIMDChunk &chunk) {
+        auto func = [this, &s, &ptb, len, levels, &renderPixelsCount](SIMDChunk &chunk) {
             std::array<complex<Num>, RFF_SIMD_CHUNK_SIZE> dcs;
             std::array<IterationView, RFF_SIMD_CHUNK_SIZE> itViews;
             std::array<double, RFF_SIMD_CHUNK_SIZE> logIterations{};
             const bool useModular = renderer->pixelIterationBuffer->isUsingModular();
-            std::vector<itt::ptb> tempIterations(useModular ? 0 : hnreCount); // reused by all pixels in the chunk
+            std::vector<itt::ptb> tempIterations(useModular ? 0 : levels); // reused by all pixels in the chunk
             double tempDecIteration = 0;
 
             for (uint32_t i = 0; i < chunk.validLen; ++i) {
                 const uint32_t x = chunk.data[i].x;
                 const uint32_t y = chunk.data[i].y;
-                dcs[i] = static_cast<complex<Num>>(offsetConversion(s.fractal.general.logZoom, s.render.display.clarityMultiplier, x, y));
+                dcs[i] = static_cast<complex<Num>>(
+                        offsetConversion(s.fractal.general.logZoom, s.render.display.clarityMultiplier, x, y) * ptb.loopScale);
                 itViews[i] = renderer->pixelIterationBuffer->makeIterationView(x, y);
                 RFF_ASSERT(i < len);
             }
-
-            HNREViews<Num> views(ptb.reference, ptb.mpa);
 
             for (size_t i = 0; i < chunk.validLen; ++i) {
                 // log-iteration must be visible after the modular values are generated
@@ -318,7 +323,7 @@ namespace merutilm::rff2 {
                     view.iterationsArray = tempIterations;
                     view.decIteration = &tempDecIteration;
                 }
-                ptb.compute(view, dcs[i], views);
+                ptb.compute(view, dcs[i]);
             }
             renderer->pixelIterationBuffer->publish(std::span(itViews).first(chunk.validLen),
                                                     std::span(logIterations).first(chunk.validLen));
@@ -382,7 +387,7 @@ namespace merutilm::rff2 {
 
         // the iterations of each level, and the decimal part
         const size_t pixels = static_cast<size_t>(width) * height;
-        const size_t levels = data.reference->hnreCount();
+        const size_t levels = data.perturbator->hnreFirstReferenceChainIndices.size();
         const VkDeviceSize rawIterationSize = pixels * (levels + 1) * sizeof(itt::ptb);
         const VkDeviceSize maxSize = rootWindowContext->core.getPhysicalDeviceLoader()
                                              .getPhysicalDeviceProperties()

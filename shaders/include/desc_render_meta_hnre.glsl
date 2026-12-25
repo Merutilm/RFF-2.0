@@ -13,9 +13,9 @@ layout (std430, set = DESC_RENDER_META, binding = 6) readonly buffer HNREMeta {
     HNRELevel levels[];
 } hnre_meta;
 
-layout (std430, set = DESC_RENDER_META, binding = 7) readonly buffer HNRESegments {
-    HNRESegment segments[];
-} hnre_segments;
+layout (std430, set = DESC_RENDER_META, binding = 7) readonly buffer HNREChains {
+    HNREChain chains[];
+} hnre_chains;
 
 // The iterations of each level, the length is 0 if it is not required.
 // [level_count * index + level] : iterations, [level_count * width * height + index] : bits of the decimal part

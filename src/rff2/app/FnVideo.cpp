@@ -74,7 +74,11 @@ namespace merutilm::rff2 {
     }
     void FnVideo::generateVidKeyframes(RFF2 &app) {
         if (!app.getKeyframeProgressInfo().keyframeGenerating) {
-            if (ImGui::Button("Generate Video Keyframes", ImVec2(-FLT_MIN, 0))) {
+            // the map file cannot contain the levels omitted by the loop
+            ImGui::BeginDisabled(app.getSettings().fractal.hnre.lockLocationForHNRELoop);
+            const bool clicked = ImGui::Button("Generate Video Keyframes", ImVec2(-FLT_MIN, 0));
+            ImGui::EndDisabled();
+            if (clicked) {
                 auto dirPtr = IOUtilities::ioDirectoryDialog();
 
                 if (dirPtr == nullptr) {

@@ -191,7 +191,7 @@ namespace merutilm::rff2 {
                 return r;
             }
             // the orbit is always the same if the level never goes down
-            if (renderData->getReference()->segmentCount() == renderData->getReference()->hnreCount())
+            if (renderData->getReference()->chainCount() == renderData->getReference()->hnreCount())
                 return RFFResults::SUCCESS;
 
             frt.reference.center = result.center;
@@ -403,6 +403,9 @@ namespace merutilm::rff2 {
 
         eventSystem.mouseDrag.onMouseDrag.add(
                 [this](const int mb, const int mx, const int my, const int mdx, const int mdy) {
+                    if (settings.fractal.hnre.lockLocationForHNRELoop)
+                        return;
+
                     const int16_t x = getMouseXOnIterationBuffer(mx);
                     const int16_t y = getMouseYOnIterationBuffer(my);
                     const auto dx = static_cast<int16_t>(getMouseXOnIterationBuffer(mx - mdx) - x);
@@ -428,7 +431,7 @@ namespace merutilm::rff2 {
                     }
                 });
         eventSystem.mouseDrag.onMouseDragEnd.add([this](const int mb, const int, const int) {
-            if (mb == GLFW_MOUSE_BUTTON_LEFT) {
+            if (mb == GLFW_MOUSE_BUTTON_LEFT && !settings.fractal.hnre.lockLocationForHNRELoop) {
                 updateFractalFrame = false;
                 zoomAnimationInfo.endDrag();
                 requests.requestRecompute();
@@ -451,6 +454,14 @@ namespace merutilm::rff2 {
     void RFF2::zoom(const int16_t px, const int16_t py, const double logIncrement) {
 
         settings.fractal.general.logZoom = std::max(Constants::Fractal::ZOOM_MIN, settings.fractal.general.logZoom);
+        if (settings.fractal.hnre.lockLocationForHNRELoop) {
+            // the center is fixed
+            settings.fractal.general.logZoom += logIncrement;
+            zoomAnimationInfo.changeZoomAim(logIncrement, glm::vec2{0, 0});
+            requests.requestRecompute();
+            return;
+        }
+
         const int16_t mix = px;
         const int16_t miy = py;
         const auto mxr = static_cast<float>(mix) / static_cast<float>(getIterationBufferWidth()) - 0.5f;
@@ -922,6 +933,7 @@ namespace merutilm::rff2 {
         settings.fractal.perturbation.logMaxIteration = locationBinary.logMaxIteration;
         std::swap(settings.fractal.hnre.hnrePeriodRequests, locationBinary.hnrePeriodRequests);
         settings.fractal.hnre.hnreInterferenceTolerancePower = locationBinary.hnreInterferenceTolerancePower;
+        settings.fractal.hnre.lockLocationForHNRELoop = false;
         requests.requestRecompute();
     }
 
@@ -966,7 +978,15 @@ namespace merutilm::rff2 {
                 switch (recomputeMode) {
                     using enum RecomputeMode;
                     case ALL: {
-                        if (s.fractal.reference.reuse && isReferenceTooDeep(s)) {
+                        if (s.fractal.hnre.lockLocationForHNRELoop && !isLoopAvailable(s.fractal)) {
+                            this->settings.fractal.hnre.lockLocationForHNRELoop = false;
+                            s.fractal.hnre.lockLocationForHNRELoop = false;
+                            vkh::logger::log_err("The captured periods cannot be repeated! All of them must be used at "
+                                                 "the current zoom without going down to the lower level, and the last one "
+                                                 "must be located at the nucleus.");
+                        }
+                        if (s.fractal.reference.reuse && !s.fractal.hnre.lockLocationForHNRELoop &&
+                            isReferenceTooDeep(s)) {
                             this->settings.fractal.reference.reuse = false;
                             s.fractal.reference.reuse = false;
                             vkh::logger::log("The reference is too deep to reuse, so it is generated again.");
@@ -1014,7 +1034,7 @@ namespace merutilm::rff2 {
 
     void RFF2::moveCursorToCenter() const {
         const auto data = getCurrentRenderData();
-        if (!data)
+        if (!data || settings.fractal.hnre.lockLocationForHNRELoop)
             return;
 
         const ReferenceDataBase &reference = *data->getReference();
@@ -1044,11 +1064,12 @@ namespace merutilm::rff2 {
 
         renderer->descriptorStorage->iteration->setLogMaxIteration(s.fractal.perturbation.logMaxIteration);
 
-        if (settings.file.autoSaveBackup)
+        // the zoom of the loop is not available as the location
+        if (settings.file.autoSaveBackup && !requested.hnre.lockLocationForHNRELoop)
             saveBackup(requested);
 
         assert(renderData->getReference());
-        renderer->pixelIterationBuffer->reloadIterationBuf(renderData->getReference()->periodMat,
+        renderer->pixelIterationBuffer->reloadIterationBuf(renderData->getPeriodMat(),
                                                            s.fractal.perturbation.logMaxIteration,
                                                            !s.render.computeShader.use);
         renderer->pixelIterationBuffer->fillDefault();
@@ -1070,6 +1091,48 @@ namespace merutilm::rff2 {
         const dex dcMax = calcDcMax(s.fractal.general.logZoom, s.render.display.clarityMultiplier);
         return reference.hnreCount() > 1 && dcMax > reference.dcMax &&
                reference.calcHighestDcMax(dcMax) > dex(Constants::Fractal::HNRE_MAX_DC_RADIUS);
+    }
+
+    bool RFF2::isLoopAvailable(const FractalSettings &frt) const {
+        const auto data = getCurrentRenderData();
+        return data && data->getReference() &&
+               data->fractalSettings.hnre.hnrePeriodRequests.getRaw() == frt.hnre.hnrePeriodRequests.getRaw() &&
+               data->isLoopAvailable();
+    }
+
+    RFFResult RFF2::prepareLoop(const double startTime, const Settings &s, const dex dcMax) {
+        const bool computeShader = s.render.computeShader.use;
+        const auto isType = [this]<typename T>(std::type_identity<T>) {
+            return dynamic_cast<const T *>(renderData.get()) != nullptr;
+        };
+        // the scale between the levels can be out of range of float
+        const bool available = computeShader ? isType(std::type_identity<FexMB2RenderData>())
+                                             : isType(std::type_identity<DoubleMB2RenderData>()) ||
+                                                       isType(std::type_identity<DexMB2RenderData>());
+
+        if (!available) {
+            const ReferenceDataBase &reference = *renderData->getReference();
+            const double logZoom = reference.generalSettings.logZoom;
+            FractalSettings frt = s.fractal;
+            frt.general.logZoom = logZoom;
+            frt.reference.center = reference.c;
+
+            const double logZoomTest =
+                    computeShader ? std::max(logZoom, Constants::Fractal::COMPUTESHADER_ZOOM_THRESHOLD + 1) : logZoom;
+
+            if (const RFFResult r = createAppropriateRenderData(
+                        computeShader, logZoomTest, startTime, frt, reference.dcMax,
+                        Perturbator::getExp10WithSettings(frt.reference, logZoom), reference.calcTotalLength());
+                r != RFFResults::SUCCESS) {
+                // the loop has no reference anymore, and its zoom is not available as the location
+                settings.fractal.hnre.lockLocationForHNRELoop = false;
+                settings.fractal.general.logZoom = logZoom;
+                return r;
+            }
+        }
+
+        return renderData->zoomLoop(s.fractal.general.logZoom, dcMax, s.fractal.perturbation,
+                                    getFnCreatingTable(startTime));
     }
 
     RFFResult RFF2::prepareRenderData(const double startTime, const Settings &s) {
@@ -1095,10 +1158,16 @@ namespace merutilm::rff2 {
 
 
         const int64_t exp10 = Perturbator::getExp10WithSettings(settings.fractal.reference, logZoom);
-        if (frt.reference.reuse) {
+        if (frt.hnre.lockLocationForHNRELoop) {
+            if (const RFFResult r = prepareLoop(startTime, s, dcMax); r != RFFResults::SUCCESS)
+                return r;
+        } else if (frt.reference.reuse) {
             if (!renderData || !renderData->getReference()) {
                 return RFFResults::ERROR_NULL;
             }
+            if (!renderData->loopChains.empty())
+                renderData->removeLoop();
+
             // the previous generation of the table was cancelled
             if (!renderData->getPerturbator()) {
                 if (const RFFResult r = renderData->regenerateApprox(getFnCreatingTable(startTime));
@@ -1124,7 +1193,7 @@ namespace merutilm::rff2 {
         const ReferenceDataBase &reference = *renderData->getReference();
         const size_t refLength = reference.calcTotalLength();
         const size_t mpaLen = memoryPool ? memoryPool->mpaTable.sizeUsed : 0;
-        const dex period = reference.hnreMergedPeriod();
+        const dex period = renderData->getMergedPeriod();
 
         setStatusMessage(Constants::Status::PERIOD_STATUS, periodToStatusString(period));
 
@@ -1167,7 +1236,7 @@ namespace merutilm::rff2 {
         if (s.render.computeShader.use && renderData->getReference()) {
             const ReferenceDataBase &reference = *renderData->getReference();
             const bool special = renderData->fractalSettings.hnre.hnreInterferenceTolerancePower == 0;
-            if (special && reference.segmentCount() != reference.hnreCount()) {
+            if (special && reference.chainCount() != reference.hnreCount()) {
                 Utilities::updateNotice("\"Compute shader\" feature in HNRE-Special reference with non-diagonal periods");
                 return false;
             }

@@ -4,12 +4,14 @@
 //
 
 #pragma once
+#include <optional>
 
 #include "../parallel/ParallelRenderState.h"
 #include "../settings/FrtGeneralSettings.hpp"
 #include "../settings/FrtHNRESettings.hpp"
 #include "../settings/FrtPerturbationSettings.hpp"
-#include "HNREViews.hpp"
+#include "HNREMPAView.hpp"
+#include "HNREReferenceView.hpp"
 #include "IterationView.hpp"
 #include "MB2MPAGenerator.hpp"
 #include "Perturbator.h"
@@ -21,6 +23,10 @@ namespace merutilm::rff2 {
 
         ParallelRenderState &state;
         complex<dex> off = complex<dex>::ZERO;
+
+        // HNRE loop
+        complex<dex> loopScale = complex<dex>::ONE; // pixel -> the highest level
+        std::vector<complex<dex>> loopOffs; // the center of the view in each level, empty if the rows are not repeated
 
         const FrtGeneralSettings &generalSettings;
         const FrtPerturbationSettings &ptbSettings;
@@ -48,8 +54,8 @@ namespace merutilm::rff2 {
         FINISHED,
         /** dz is replaced to z, a new reference must be selected */
         REBASED,
-        /** all steps of the segment are used, dz is not changed */
-        SEGMENT_END,
+        /** all steps of the chain are used, dz is not changed */
+        CHAIN_END,
         /** dz is replaced to z, it is too large to be processed in the current level */
         LEVEL_LEFT
     };
@@ -83,21 +89,39 @@ namespace merutilm::rff2 {
 
         const ReferenceData<Num> &reference;
         const MPAData<Num> &mpa;
+        /** The index of the chain which starts each level. The same chains can be repeated in the loop. */
+        const std::vector<size_t> &hnreFirstReferenceChainIndices;
+        const HNREPeriodMat &periodMat;
         const bool levelCanGoUp = hnreSettings.hnreInterferenceTolerancePower > 0;
         /** z is processed in the lower level if |z|^2 is not smaller than this. */
         std::vector<double> levelRadius2;
         std::vector<itt::ptb> levelMaxIterations;
+        /** The entire period of each level, one step of the next level. */
+        std::vector<dex> levelPeriods;
+        std::vector<dex> levelDcMax;
 
         explicit MB2Perturbator(ParallelRenderState &state, const FrtGeneralSettings &generalSettings,
                                 const FrtPerturbationSettings &ptbSettings, const FrtHNRESettings &hnreSettings,
-                                const ReferenceData<Num> &reference, const MPAData<Num> &table) :
-            MB2PerturbatorBase(state, generalSettings, ptbSettings, hnreSettings), reference(reference), mpa(table) {
+                                const ReferenceData<Num> &reference, const MPAData<Num> &table,
+                                const std::vector<size_t> &firstLevelChainIndices, const HNREPeriodMat &periodMat) :
+            MB2PerturbatorBase(state, generalSettings, ptbSettings, hnreSettings), reference(reference), mpa(table),
+            hnreFirstReferenceChainIndices(firstLevelChainIndices), periodMat(periodMat) {
             initLevels();
         }
 
         ~MB2Perturbator() override = default;
 
-        void compute(IterationView &itView, const complex<Num> &dc, HNREViews<Num> &views) const noexcept;
+        void compute(IterationView &itView, const complex<Num> &dc) const noexcept;
+
+        /** The chain which starts the level, it has the transform to the next level. */
+        [[nodiscard]] const HNREReferenceChain<Num> &levelChain(const size_t i) const {
+            return reference.hnreReferenceChains[hnreFirstReferenceChainIndices[i]];
+        }
+
+        /** The iterations of a single step of the level. */
+        [[nodiscard]] dex stepPeriod(const size_t level) const {
+            return level == 0 ? periodMat.getUnit() : levelPeriods[level - 1];
+        }
 
     private:
         void initLevels();
@@ -117,8 +141,7 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] bool checkInteriorBasic(const complex<Num> &c) const;
 
-        bool checkInteriorAndApply(HNREPixelState<Num> &pixel, const complex<Num> &dz,
-                                   const HNREMPAData<Num> &data) const;
+        bool checkInteriorAndApply(HNREPixelState<Num> &pixel, const complex<Num> &dz, Num dcMax) const;
 
         void applyMPApproximation(HNREReferenceView<Num> &referenceView, HNREMPAView<Num> &mpaView, complex<Num> &dz,
                                   const complex<Num> &dc, itt::ptb &iteration, itt::ref &refIteration,
@@ -152,61 +175,67 @@ namespace merutilm::rff2 {
 
         void selectLevel(complex<Num> &z, size_t &level, bool allowLevelUp) const;
 
-        void moveToNextSegment(complex<Num> &dz, size_t &segment, size_t &level, const complex<Num> &zEnd) const;
+        void moveToNextChain(complex<Num> &dz, size_t &chainIndex, size_t &level) const;
 
-        void computeIterationInternal(IterationView &itView, const complex<Num> &dc,
-                                      HNREViews<Num> &views) const noexcept;
+        /** Moves dc from a level to another level, it is only multiplied by dcTransform or the reciprocal of it. */
+        [[nodiscard]] complex<Num> applyDcTransform(complex<Num> dc, size_t from, size_t to) const;
 
-        void hnreComputeIterationInternal(IterationView &itView, const complex<Num> &dc,
-                                          HNREViews<Num> &views) const noexcept;
+        /** dc of the level is relative to the center of the loop, so the center of the view must be added. */
+        [[nodiscard]] complex<Num> addLoopOff(const complex<Num> &dc, const size_t level) const {
+            return loopOffs.empty() ? dc : (dc + static_cast<complex<Num>>(loopOffs[level])).try_normalized_value();
+        }
+
+        void computeIterationInternal(IterationView &itView, const complex<Num> &dc) const noexcept;
+
+        void hnreComputeIterationInternal(IterationView &itView, const complex<Num> &dc) const noexcept;
 
         /**
-         * @tparam SINGLE_SEGMENT the reference has only one segment. the level is never changed,
-         * so all the level tests are removed from the hot loop.
+         * @tparam SINGLE_CHAIN the reference has only one chain. the level is never changed,
+         * so all the level tests are removed from the hot loop. (inlining)
          */
-        template<bool SINGLE_SEGMENT>
-        [[nodiscard]] HNREIterateResult hnreIterate(HNREPixelState<Num> &pixel, size_t segment, const complex<Num> &dc,
-                                                    itt::ptb &intIter, double &decIter, itt::ptb maxIter,
-                                                    HNREViews<Num> &views,
+        template<bool SINGLE_CHAIN>
+        [[nodiscard]] HNREIterateResult hnreIterate(HNREPixelState<Num> &pixel, size_t chainIndex, size_t level,
+                                                    const complex<Num> &dc, itt::ptb &intIter, double &decIter,
+                                                    itt::ptb maxIter,
                                                     HNREDerivativeCandidate<Num> *candidate) const noexcept;
     };
 
     template<Number Num>
     void MB2Perturbator<Num>::initLevels() {
-        const std::vector<HNRERowData> &rows = reference.hnreRows;
         const dex tolerance = levelCanGoUp
                                       ? rff_math::exp10(-static_cast<double>(hnreSettings.hnreInterferenceTolerancePower))
                                       : dex::ZERO;
 
-        levelRadius2.assign(rows.size(), DBL_MAX);
-        levelMaxIterations.assign(rows.size(), 0);
-        for (size_t i = 0; i < rows.size(); ++i) {
-            for (size_t j = i; j < rows.size(); ++j) {
-                levelMaxIterations[i] = std::max(levelMaxIterations[i], reference.periodMat.getLevelPeriod(j)[i]);
+        levelRadius2.assign(hnreFirstReferenceChainIndices.size(), DBL_MAX);
+        levelMaxIterations.assign(hnreFirstReferenceChainIndices.size(), 0);
+        for (size_t i = 0; i < hnreFirstReferenceChainIndices.size(); ++i) {
+            for (size_t j = i; j < hnreFirstReferenceChainIndices.size(); ++j) {
+                levelMaxIterations[i] = std::max(levelMaxIterations[i], periodMat.getLevelPeriod(j)[i]);
             }
             levelMaxIterations[i] *= hnreSettings.hnreMaxIterationMultiplier;
+            levelPeriods.push_back(levelChain(i).mergedPeriod);
+            levelDcMax.push_back(levelChain(i).levelDcMax);
 
-            if (i > 0 && levelCanGoUp && !rows[i - 1].interferenceRatio.is_zero())
-                levelRadius2[i] = static_cast<double>(std::min(tolerance / rows[i - 1].interferenceRatio,
+            if (i > 0 && levelCanGoUp && !levelChain(i - 1).interferenceRatio.is_zero())
+                levelRadius2[i] = static_cast<double>(std::min(tolerance / levelChain(i - 1).interferenceRatio,
                                                                dex(Constants::Fractal::HNRE_MAX_LEVEL_RADIUS2)));
         }
     }
 
     template<Number Num>
-    void MB2Perturbator<Num>::compute(IterationView &itView, const complex<Num> &dc,
-                                      HNREViews<Num> &views) const noexcept {
+    void MB2Perturbator<Num>::compute(IterationView &itView, const complex<Num> &dc) const noexcept {
         // the modular values are generated at PixelIterationBuffer::publish()
-        if (reference.hnreCount() == 1) {
-            computeIterationInternal(itView, dc, views);
+        if (hnreFirstReferenceChainIndices.size() == 1 && loopOffs.empty()) {
+            computeIterationInternal(itView, dc);
         } else {
-            hnreComputeIterationInternal(itView, dc, views);
+            hnreComputeIterationInternal(itView, dc);
         }
     }
 
     template<Number Num>
     bool MB2Perturbator<Num>::isInsideRealAxis(const complex<Num> &dc) const {
-        // the first segment always starts from the lowest level, so its z_1 is c
-        const complex<Num> c = reference.hnreList.front().getCompressedArray()[1] + dc;
+        // the first chain always starts from the lowest level, so its z_1 is c
+        const complex<Num> c = levelChain(0).getCompressedArray()[1] + dc;
 
         // -2 and 0.25 are excluded, because the values outside of the set can be rounded to them
         return rff_math::is_zero(c.im) && c.re > Num(-2) && c.re < Num(0.25);
@@ -231,13 +260,13 @@ namespace merutilm::rff2 {
     }
     template<Number Num>
     bool MB2Perturbator<Num>::checkInteriorAndApply(HNREPixelState<Num> &pixel, const complex<Num> &dz,
-                                                    const HNREMPAData<Num> &data) const {
+                                                    const Num dcMax) const {
         if (interiorDetectRadius == 0)
             return false;
 
         for (const complex<Num> &pdz0: pixel.pdz) {
             Num rad = (pdz0 - dz).max();
-            if (rad * rad < interiorDetectRadius * data.hnreTarget->dcMaxAdjusted) {
+            if (rad * rad < interiorDetectRadius * dcMax) {
                 return true;
             }
         }
@@ -307,10 +336,10 @@ namespace merutilm::rff2 {
 
     template<Number Num>
     void MB2Perturbator<Num>::selectLevel(complex<Num> &z, size_t &level, const bool allowLevelUp) const {
-        const std::vector<HNRERowData> &rows = reference.hnreRows;
         bool levelUp = allowLevelUp;
-        while (levelUp && level + 1 < rows.size()) {
-            const complex<Num> next = (z * static_cast<complex<Num>>(rows[level].dzTransform)).try_normalized_value();
+        while (levelUp && level + 1 < hnreFirstReferenceChainIndices.size()) {
+            const complex<Num> next =
+                    (z * static_cast<complex<Num>>(levelChain(level).dzTransform)).try_normalized_value();
             levelUp = isInsideLevel(next, level + 1);
             if (levelUp) {
                 z = next;
@@ -319,42 +348,52 @@ namespace merutilm::rff2 {
         }
         while (level > 0 && !isInsideLevel(z, level)) {
             --level;
-            z = (z / static_cast<complex<Num>>(rows[level].dzTransform)).try_normalized_value();
+            z = (z / static_cast<complex<Num>>(levelChain(level).dzTransform)).try_normalized_value();
         }
     }
 
     template<Number Num>
-    void MB2Perturbator<Num>::moveToNextSegment(complex<Num> &dz, size_t &segment, size_t &level,
-                                                const complex<Num> &zEnd) const {
-        const std::vector<HNRERowData> &rows = reference.hnreRows;
-        const size_t nextLevel = reference.hnreList[segment + 1].level;
-        const size_t row = reference.hnreList[segment].row;
-        complex<Num> z = zEnd;
+    void MB2Perturbator<Num>::moveToNextChain(complex<Num> &dz, size_t &chainIndex, size_t &level) const {
+        const HNREReferenceChain<Num> &chain = reference.hnreReferenceChains[chainIndex];
+        const size_t nextLevel = reference.hnreReferenceChains[chainIndex + 1].levelCol;
+        complex<Num> z = chain.lastZ + dz;
+
         for (; level < nextLevel; ++level) {
-            const auto transform = static_cast<complex<Num>>(rows[level].dzTransform);
+            const auto transform = static_cast<complex<Num>>(levelChain(level).dzTransform);
             dz = (dz * transform).try_normalized_value();
             z = (z * transform).try_normalized_value();
         }
         for (; level > nextLevel; --level) {
-            const auto transform = static_cast<complex<Num>>(rows[level - 1].dzTransform);
+            const auto transform = static_cast<complex<Num>>(levelChain(level - 1).dzTransform);
             dz = (dz / transform).try_normalized_value();
             z = (z / transform).try_normalized_value();
         }
 
         if (isInsideLevel(z, level) || !canReplaceReference(z, dz)) {
-            ++segment;
-            assert(reference.hnreList[segment].row == row);
+            ++chainIndex;
+            assert(reference.hnreReferenceChains[chainIndex].levelRow == chain.levelRow);
         } else {
             // the reference can be processed in this level, but the pixel cannot
             selectLevel(z, level, false);
             dz = z;
-            segment = rows[level].firstSegment;
+            chainIndex = hnreFirstReferenceChainIndices[level];
         }
     }
 
     template<Number Num>
-    void MB2Perturbator<Num>::computeIterationInternal(IterationView &itView, const complex<Num> &dc,
-                                                       HNREViews<Num> &views) const noexcept {
+    complex<Num> MB2Perturbator<Num>::applyDcTransform(complex<Num> dc, size_t from, const size_t to) const {
+        for (; from < to; ++from) {
+            dc = (dc * static_cast<complex<Num>>(levelChain(from).dcTransform)).try_normalized_value();
+        }
+        for (; from > to; --from) {
+            const complex<dex> inverseDcTransform = complex<dex>::ONE / levelChain(from - 1).dcTransform;
+            dc = (dc * static_cast<complex<Num>>(inverseDcTransform)).try_normalized_value();
+        }
+        return dc;
+    }
+
+    template<Number Num>
+    void MB2Perturbator<Num>::computeIterationInternal(IterationView &itView, const complex<Num> &dc) const noexcept {
 
 
         itt::ptb intIter = 0;
@@ -364,9 +403,9 @@ namespace merutilm::rff2 {
         const complex<Num> pixelDc = dc + static_cast<complex<Num>>(off);
         pixel.maxReached = isInsideRealAxis(pixelDc);
 
-        // the reference has only one segment, so the result is always FINISHED
+        // the reference has only one chain, so the result is always FINISHED
         if (!pixel.maxReached)
-            (void) hnreIterate<true>(pixel, 0, pixelDc, intIter, decIter, maxIteration0, views, nullptr);
+            (void) hnreIterate<true>(pixel, 0, 0, pixelDc, intIter, decIter, maxIteration0, nullptr);
 
         double logIt;
         if (ptbSettings.absoluteIterationMode) {
@@ -385,26 +424,27 @@ namespace merutilm::rff2 {
 
 
     template<Number Num>
-    void MB2Perturbator<Num>::hnreComputeIterationInternal(IterationView &itView, const complex<Num> &dc,
-                                                           HNREViews<Num> &views) const noexcept {
-        const std::vector<HNRERowData> &rows = reference.hnreRows;
-        const std::span<complex<Num>> dcs = views.dcs();
-        const std::span<itt::ptb> baseIterations = views.baseIterations();
+    void MB2Perturbator<Num>::hnreComputeIterationInternal(IterationView &itView,
+                                                           const complex<Num> &dc) const noexcept {
+        const bool loop = !loopOffs.empty();
+        const size_t highestLevel = hnreFirstReferenceChainIndices.size() - 1;
 
-        dcs[0] = dc + static_cast<complex<Num>>(off);
-        for (size_t i = 0; i < rows.size() - 1; ++i) {
-            dcs[i + 1] = (dcs[i] * static_cast<complex<Num>>(rows[i].dcTransform)).try_normalized_value();
-        }
+        // in the loop, dc is already moved to the highest level
+        const complex<Num> startDc = loop ? dc : dc + static_cast<complex<Num>>(off);
+        const size_t startLevel = loop ? highestLevel : 0;
+        complex<Num> levelDc = applyDcTransform(startDc, startLevel, highestLevel);
+
+        // iterations of each level when the higher level was used last
+        std::vector<itt::ptb> baseIterations(hnreFirstReferenceChainIndices.size(), 0);
         std::ranges::fill(itView.iterationsArray, 0);
-        std::ranges::fill(baseIterations, 0);
 
         HNREPixelState<Num> pixel;
         HNREDerivativeCandidate<Num> candidate;
         dex iteration(0);
-        size_t level = rows.size() - 1;
-        size_t segment = rows[level].firstSegment;
+        size_t level = highestLevel;
+        size_t chainIndex = hnreFirstReferenceChainIndices[level];
         pixel.pdzLevel = level;
-        pixel.maxReached = isInsideRealAxis(dcs[0]);
+        pixel.maxReached = isInsideRealAxis(addLoopOff(applyDcTransform(startDc, startLevel, 0), 0));
         bool finished = pixel.maxReached;
 
         while (!finished) {
@@ -415,10 +455,10 @@ namespace merutilm::rff2 {
                                                        : baseIterations[level] + levelMaxIterations[level];
             const bool canEscape = level == 0 || levelCanGoUp;
             const HNREIterateResult result =
-                    hnreIterate<false>(pixel, segment, dcs[level], levelIteration, *itView.decIteration, levelMaxIteration,
-                                views, canEscape ? nullptr : &candidate);
+                    hnreIterate<false>(pixel, chainIndex, level, addLoopOff(levelDc, level), levelIteration,
+                                       *itView.decIteration, levelMaxIteration, canEscape ? nullptr : &candidate);
 
-            iteration += dex(levelIteration - prevIteration) * (level == 0 ? dex::ONE : rows[level - 1].mergedPeriod);
+            iteration += dex(levelIteration - prevIteration) * stepPeriod(level);
             iteration.try_normalize();
 
             const size_t prevLevel = level;
@@ -429,28 +469,32 @@ namespace merutilm::rff2 {
                     if (!finished) {
                         // HNRE-Special : z is the last point which is close to the origin
                         --level;
-                        pixel.dz /= static_cast<complex<Num>>(rows[level].dzTransform);
-                        segment = rows[level].firstSegment;
+                        pixel.dz /= static_cast<complex<Num>>(levelChain(level).dzTransform);
+                        chainIndex = hnreFirstReferenceChainIndices[level];
                     }
                     break;
-                case SEGMENT_END:
-                    moveToNextSegment(pixel.dz, segment, level, views.referenceView(segment).get() + pixel.dz);
+                case CHAIN_END:
+                    moveToNextChain(pixel.dz, chainIndex, level);
                     break;
                 case REBASED:
                 case LEVEL_LEFT:
                     if (levelCanGoUp)
                         selectLevel(pixel.dz, level, result == REBASED);
-                    segment = rows[level].firstSegment;
+                    chainIndex = hnreFirstReferenceChainIndices[level];
                     break;
             }
 
             if (level != prevLevel) {
-                pixel.currDistance2 = calcLimitedDistance2(reference.hnreList[segment].getCompressedArray().front() + pixel.dz);
+                // the lower levels of the loop can be too small for the type, so dc starts again from the highest level
+                levelDc = loop && level > prevLevel ? applyDcTransform(startDc, highestLevel, level)
+                                                    : applyDcTransform(levelDc, prevLevel, level);
+                pixel.currDistance2 = calcLimitedDistance2(reference.hnreReferenceChains[chainIndex].getCompressedArray().front() + pixel.dz);
                 std::ranges::copy(itView.iterationsArray.first(level), baseIterations.begin());
             }
-            if (result != HNREIterateResult::SEGMENT_END && !finished) {
+            if (result != HNREIterateResult::CHAIN_END && !finished) {
                 pixel.resetHistoryIfLevelChanged(level);
-                if (result == HNREIterateResult::REBASED && checkInteriorAndApply(pixel, pixel.dz, mpa.hnreList[segment]))
+                if (result == HNREIterateResult::REBASED &&
+                    checkInteriorAndApply(pixel, pixel.dz, static_cast<Num>(levelDcMax[level])))
                     pixel.maxReached = true;
             }
             if (iteration >= maxIteration && !finished)
@@ -475,10 +519,11 @@ namespace merutilm::rff2 {
 
 
     template<Number Num>
-    template<bool SINGLE_SEGMENT>
+    template<bool SINGLE_CHAIN>
     HNREIterateResult
-    MB2Perturbator<Num>::hnreIterate(HNREPixelState<Num> &pixel, const size_t segment, const complex<Num> &dc,
-                                     itt::ptb &intIter, double &decIter, const itt::ptb maxIter, HNREViews<Num> &views,
+    MB2Perturbator<Num>::hnreIterate(HNREPixelState<Num> &pixel, const size_t chainIndex, const size_t level,
+                                     const complex<Num> &dc, itt::ptb &intIter, double &decIter,
+                                     const itt::ptb maxIter,
                                      HNREDerivativeCandidate<Num> *candidate) const noexcept {
         if (state.interruptRequested())
             return HNREIterateResult::FINISHED;
@@ -505,23 +550,23 @@ namespace merutilm::rff2 {
             candidate->iteration = iteration;
         }
 
-        const HNREMPAData<Num> &data = mpa.hnreList[segment];
-        const HNRERowData &row = reference.hnreRows[data.hnreTarget->row];
-        const size_t level = data.hnreTarget->level;
+        const HNREMPAData<Num> &data = mpa.hnreList[chainIndex];
+        const size_t levelRow = data.hnreTarget->levelRow;
         const itt::ref maxRefIteration = data.hnreTarget->longestPeriod();
+        const Num dcMax = static_cast<Num>(levelDcMax[level]);
         const double radius2 = levelRadius2[level];
-        const double escapeRadius2 = !SINGLE_SEGMENT && level > 0 && levelCanGoUp ? DBL_MAX : bailout2;
+        const double escapeRadius2 = !SINGLE_CHAIN && level > 0 && levelCanGoUp ? DBL_MAX : bailout2;
 
         // the next reference after rebasing is always same as the current reference
-        const bool rebaseInPlace = SINGLE_SEGMENT || (row.segmentCount == 1 &&
-                                                      (!levelCanGoUp || level == reference.hnreCount() - 1));
-        const bool hasNextSegment = segment + 1 < row.firstSegment + row.segmentCount;
+        const bool hasNextChain = chainIndex + 1 < reference.levelRowEndChainIndices(levelRow);
+        const bool rebaseInPlace = SINGLE_CHAIN || (chainIndex == reference.levelRowStartChainIndices[levelRow] && !hasNextChain &&
+                                                    (!levelCanGoUp || level == hnreFirstReferenceChainIndices.size() - 1));
 
-        HNREReferenceView<Num> &referenceView = views.referenceView(segment);
-        HNREMPAView<Num> *mpaView = views.mpaView(segment);
-        referenceView.reset();
-        if (mpaView)
-            mpaView->reset();
+        HNREReferenceView<Num> referenceView = data.hnreTarget->makeReferenceView();
+        std::optional<HNREMPAView<Num>> mpaView;
+        if (data.pool)
+            mpaView.emplace(data.makeMPAView());
+
         // basic interior detection
 
         // referenceView.next();
@@ -547,9 +592,9 @@ namespace merutilm::rff2 {
             perturbationStep(referenceView, dz, dc, iteration, refIteration);
 
             const complex<Num> z = referenceView.get() + dz;
-            updateDistance<!SINGLE_SEGMENT>(z, prevDistance2, currDistance2);
+            updateDistance<!SINGLE_CHAIN>(z, prevDistance2, currDistance2);
 
-            if (!SINGLE_SEGMENT && candidate && mpaView && searchEnd == 0 && currDistance2 > escapeRadius2 &&
+            if (!SINGLE_CHAIN && candidate && mpaView && searchEnd == 0 && currDistance2 > escapeRadius2 &&
                 iteration > candidate->iteration + Constants::Fractal::HNRE_MAX_ROLLBACK_ITERATION) {
                 searchEnd = refIteration;
                 dz = rebasedDz;
@@ -561,26 +606,26 @@ namespace merutilm::rff2 {
                 continue;
             }
 
-            if (!SINGLE_SEGMENT && currDistance2 >= radius2 && canReplaceReference(z, dz)) {
+            if (!SINGLE_CHAIN && currDistance2 >= radius2 && canReplaceReference(z, dz)) {
                 dz = z;
                 return finish(HNREIterateResult::LEVEL_LEFT);
             }
 
             if (!rebaseInPlace && currDistance2 <= escapeRadius2) {
-                if (z.max() < dz.max() || (refIteration == maxRefIteration && !hasNextSegment)) {
+                if (z.max() < dz.max() || (refIteration == maxRefIteration && !hasNextChain)) {
                     dz = z;
                     return finish(HNREIterateResult::REBASED);
                 }
                 if (refIteration == maxRefIteration)
-                    return finish(HNREIterateResult::SEGMENT_END);
+                    return finish(HNREIterateResult::CHAIN_END);
             }
 
             if (tryRebase(referenceView, z, dz, refIteration, maxRefIteration)) {
-                if (checkInteriorAndApply(pixel, dz, data)) {
+                if (checkInteriorAndApply(pixel, dz, dcMax)) {
                     pixel.maxReached = true;
                     return finish(HNREIterateResult::FINISHED);
                 }
-                if (!SINGLE_SEGMENT) {
+                if (!SINGLE_CHAIN) {
                     rebasedDz = dz;
                     rebasedIteration = iteration;
                     searchEnd = 0;
@@ -589,7 +634,7 @@ namespace merutilm::rff2 {
 
             dz = dz.try_normalized_value();
 
-            if (!SINGLE_SEGMENT && candidate && currDistance2 < hnreRadiusThreshold &&
+            if (!SINGLE_CHAIN && candidate && currDistance2 < hnreRadiusThreshold &&
                 iteration >= candidate->iteration) {
                 candidate->z = z;
                 candidate->iteration = iteration;

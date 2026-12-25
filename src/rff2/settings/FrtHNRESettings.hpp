@@ -12,6 +12,8 @@ namespace merutilm::rff2 {
         uint16_t hnreMaxIterationMultiplier;
         /** The tolerance is 10^-n. 0 : disabled, the level never goes down. (HNRE-Special) */
         uint8_t hnreInterferenceTolerancePower;
+        /** The last captured row is connected to the first one, and only the zoom can be changed. */
+        bool lockLocationForHNRELoop = false;
     };
 
 }
