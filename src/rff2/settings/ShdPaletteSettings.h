@@ -34,8 +34,16 @@ namespace merutilm::rff2 {
 
         // the lowest level has the shortest period, and it must not be empty
         std::vector<ShdPaletteLevel> levels = {ShdPaletteLevel()};
-        // the level is almost a single color if its period is much longer than the image, so it becomes transparent
-        bool fadeHighLevels = true;
+        // The levels are repeated infinitely with the longer periods. See isLooped()
+        bool loopLevels = false;
+
+        // How many times the period is repeated in the height of the image, by the gradient of the pixel. The longer period
+        // appears from visibleBegin, and it has its opacity from visibleEnd. The shorter ones are hidden from hiddenBegin,
+        // and they are completely hidden from hiddenEnd. Used if isFadedByPixel() is true
+        float visibleBegin = 2;
+        float visibleEnd = 20;
+        float hiddenBegin = 20;
+        float hiddenEnd = 200;
 
         [[nodiscard]] bool isEqualized() const { return autoInterval.use && equalize; }
 
@@ -62,39 +70,50 @@ namespace merutilm::rff2 {
 
         /**
          * The levels and their powers, from the shortest period. The longest ones are ignored if there are too many
-         * layers or groups. If the layers are selected for each pixel, the wide gaps of the periods are filled by the
-         * lower colors with the longer periods.
+         * layers.
          */
         [[nodiscard]] std::vector<ShdPaletteLayer> createLayers() const;
-
-        /**
-         * @param maxIntermediates the maximum number of the layers which fill the gaps, the longer ones are not filled
-         */
-        [[nodiscard]] std::vector<ShdPaletteLayer> createLayers(size_t maxIntermediates) const;
-
-        /**
-         * Divides the multiplier into the steps which are not much greater than MAX_PALETTE_PERIOD_GAP.
-         * @return the steps except for the last one. It is empty if the multiplier is small, or has no divisor
-         */
-        [[nodiscard]] static std::vector<uint32_t> createIntermediateSteps(uint32_t multiplier);
 
         /** How many times the longest period is longer than the shortest period. All periods divide it. */
         [[nodiscard]] double calcTotalMultiplier() const;
 
-        /**
-         * The number of the levels and their powers, including the ignored ones of createLayers(). The intermediate ones
-         * are not included.
-         */
+        /** The number of the levels and their powers, including the ignored ones of createLayers(). */
         [[nodiscard]] size_t countLayers() const;
 
-        /** Whether the strength of the layers depends on the range of the iterations. */
-        [[nodiscard]] bool isFadeRequired() const { return fadeHighLevels && calcTotalMultiplier() > 1; }
+        /** Whether the period of any level or power is longer than the lowest level. */
+        [[nodiscard]] bool hasLongerPeriod() const;
+
+        /**
+         * Whether the levels are repeated from the lowest one after the highest one. The automatic interval already fits
+         * the levels to the image, so they are not repeated.
+         */
+        [[nodiscard]] bool isLooped() const {
+            return loopLevels && isManualLinear() &&
+                   (hasLongerPeriod() || levels.front().periodMultiplier > 1);
+        }
+
+        /**
+         * Whether the strength of the layers depends on the range of the iterations. The level is almost a single color if
+         * its period is much longer than the image, so it becomes transparent.
+         */
+        [[nodiscard]] bool isFadeRequired() const { return hasLongerPeriod() || isLooped(); }
 
         /**
          * Whether the strength of the layers is determined for each pixel by the gradient of the iterations. The rank
          * already divides the colors into the pixels, so it uses the same strength for all pixels.
          */
         [[nodiscard]] bool isFadedByPixel() const { return isFadeRequired() && !isEqualized(); }
+
+        /**
+         * Whether each pixel has only the remainder of the periods which are visible at the pixel, so the number of the
+         * periods is not limited. See PaletteLayerIteration
+         */
+        [[nodiscard]] bool isPickedByPixel() const { return isFadedByPixel() && isManualLinear(); }
+
+    private:
+        [[nodiscard]] bool isManualLinear() const {
+            return iterationColoring == ShdIterationColoringMethod::LINEAR && !autoInterval.use;
+        }
     };
 
     inline glm::vec4 ShdPaletteSettings::getMidColor(const float rat) const {
@@ -158,59 +177,23 @@ namespace merutilm::rff2 {
     }
 
     inline std::vector<ShdPaletteLayer> ShdPaletteSettings::createLayers() const {
-        std::vector<ShdPaletteLayer> layers = createLayers(0);
-        if (!fadeHighLevels || isEqualized())
-            return layers;
-        // The intermediate layers are more useful than the longest powers of the highest level, but no level must be ignored
-        // because of them. So fills all gaps if it is possible, or only the shorter ones.
-        for (const size_t maxIntermediates: {static_cast<size_t>(Constants::Fractal::MAX_PALETTE_LAYERS),
-                                             Constants::Fractal::MAX_PALETTE_LAYERS - layers.size()}) {
-            std::vector<ShdPaletteLayer> filled = createLayers(maxIntermediates);
-            if (filled.back().level == layers.back().level)
-                return filled;
-        }
-        return layers;
-    }
-
-    inline std::vector<ShdPaletteLayer> ShdPaletteSettings::createLayers(size_t maxIntermediates) const {
         std::vector<ShdPaletteLayer> layers;
-        double groupBegin = 1; // the shortest period of the current group
-        const auto appendLayer = [&](const size_t i, const uint32_t multiplier, const bool intermediate) {
+        const auto append = [&](const size_t i, const uint32_t multiplier) {
             const double period = layers.empty() ? 1 : layers.back().period * std::max(multiplier, 1u);
-            uint32_t group = layers.empty() ? 0 : layers.back().group;
-            if (period > groupBegin * Constants::Fractal::MAX_PALETTE_GROUP_RANGE) {
-                ++group;
-                groupBegin = period;
-            }
-            if (layers.size() == Constants::Fractal::MAX_PALETTE_LAYERS ||
-                group == Constants::Fractal::MAX_PALETTE_GROUPS)
+            if (layers.size() == Constants::Fractal::MAX_PALETTE_LAYERS)
                 return false;
+            if (!layers.empty())
+                layers.back().nextMultiplier = std::max(multiplier, 1u);
             const ShdPaletteLevel &level = levels[i];
             layers.push_back({.level = static_cast<uint32_t>(i),
-                              .group = group,
                               .colorOffset = level.colorOffset,
                               .colorCount = static_cast<uint32_t>(getLevelColorCount(i)),
-                              .opacity = intermediate ? 0 : level.opacity,
+                              .opacity = level.opacity,
                               .animationRatio = level.animationRatio,
                               .logPeriod = static_cast<float>(std::log10(period)),
-                              .intermediate = intermediate ? 1u : 0u,
+                              .levelOffset = level.offsetRatio,
                               .period = period});
             return true;
-        };
-        const auto append = [&](const size_t i, const uint32_t multiplier) {
-            uint32_t remained = multiplier;
-            if (!layers.empty() && maxIntermediates > 0) {
-                const uint32_t lowerLevel = layers.back().level;
-                std::vector<uint32_t> steps = createIntermediateSteps(multiplier);
-                steps.resize(std::min(steps.size(), maxIntermediates));
-                maxIntermediates -= steps.size();
-                for (const uint32_t step: steps) {
-                    if (!appendLayer(lowerLevel, step, true))
-                        return false;
-                    remained /= step;
-                }
-            }
-            return appendLayer(i, remained, false);
         };
         bool available = true;
         for (size_t i = 0; i < levels.size() && available; ++i) {
@@ -219,50 +202,23 @@ namespace merutilm::rff2 {
                 available = append(i, levels[i].powerBase);
             }
         }
+        if (isLooped())
+            layers.back().nextMultiplier = levels.front().periodMultiplier;
 
-        // the table was full, so there is no higher level above the gap
-        while (layers.back().intermediate == 1) {
-            layers.pop_back();
-        }
-
-        for (size_t i = layers.size(); i-- > 0;) {
-            ShdPaletteLayer &layer = layers[i];
-            const bool longest = i + 1 == layers.size() || layers[i + 1].group != layer.group;
-            layer.groupLength = longest ? iterationInterval * layer.period : layers[i + 1].groupLength;
+        for (ShdPaletteLayer &layer: layers) {
             // the offset is the ratio of the longest period
-            layer.offset = std::fmod(offsetRatio * (layers.back().period / layer.period), 1) +
-                           levels[layer.level].offsetRatio;
+            layer.shift = offsetRatio * (layers.back().period / layer.period);
         }
-        // there is nothing to be mixed below the lowest level
-        layers.front().opacity = 1;
         return layers;
     }
 
-    inline std::vector<uint32_t> ShdPaletteSettings::createIntermediateSteps(uint32_t multiplier) {
-        constexpr uint32_t GAP = Constants::Fractal::MAX_PALETTE_PERIOD_GAP;
-        constexpr uint32_t MAX_STEP = GAP * 4;
-        std::vector<uint32_t> steps;
-        uint32_t step = GAP;
-        while (multiplier > GAP && step > 1) {
-            // the logarithms of the steps are the same if it is possible
-            const double count = std::ceil(std::log(multiplier) / std::log(GAP) - 1e-9);
-            const double target = std::pow(multiplier, 1 / count);
-            const auto distance = [target](const uint32_t v) { return std::abs(std::log(v / target)); };
-            step = 1;
-            for (uint32_t i = 2; i <= std::min(MAX_STEP, multiplier - 1); ++i) {
-                // the periods must be divisors of the longest one
-                if (multiplier % i == 0 && (step == 1 || distance(i) < distance(step)))
-                    step = i;
-            }
-            if (step > 1) {
-                steps.push_back(step);
-                multiplier /= step;
-            }
-        }
-        return steps;
-    }
-
     inline double ShdPaletteSettings::calcTotalMultiplier() const { return createLayers().back().period; }
+
+    inline bool ShdPaletteSettings::hasLongerPeriod() const {
+        return std::ranges::any_of(levels, [this](const ShdPaletteLevel &level) {
+            return level.getPowerCount() > 0 || (&level != &levels.front() && level.periodMultiplier > 1);
+        });
+    }
 
     inline size_t ShdPaletteSettings::countLayers() const {
         size_t result = levels.size();

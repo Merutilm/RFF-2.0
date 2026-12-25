@@ -90,7 +90,6 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_UBO_ITERATION_NEXT_RANKS = TARGET_UBO_ITERATION_RANKS + 1;
         static constexpr uint32_t TARGET_UBO_ITERATION_STRENGTHS = TARGET_UBO_ITERATION_NEXT_RANKS + 1;
         static constexpr uint32_t TARGET_UBO_ITERATION_NEXT_STRENGTHS = TARGET_UBO_ITERATION_STRENGTHS + 1;
-        static constexpr uint32_t TARGET_UBO_ITERATION_GROUP_LENGTHS = TARGET_UBO_ITERATION_NEXT_STRENGTHS + 1;
 
         static constexpr uint32_t TARGET_SSBO_LOG_ITERATION_BUFFER = 0;
 
@@ -121,8 +120,6 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             for (const uint32_t target: {TARGET_UBO_ITERATION_STRENGTHS, TARGET_UBO_ITERATION_NEXT_STRENGTHS}) {
                 infoManager.reserveArray<glm::vec4>(target, Constants::Fractal::MAX_PALETTE_LAYERS / 4, 16);
             }
-            // the modular lengths of the palette groups, except for the first one. The last element is unused
-            infoManager.reserve<glm::dvec4>(TARGET_UBO_ITERATION_GROUP_LENGTHS, 32);
 
             auto bufferManager = vkh::HostDataObjectManager();
             bufferManager.reserveArray<double>(TARGET_SSBO_LOG_ITERATION_BUFFER, 1);
@@ -157,9 +154,15 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_PALETTE_SINGLE_SMOOTHING = 3;
         static constexpr uint32_t TARGET_PALETTE_ANIMATION_SPEED = 4;
         static constexpr uint32_t TARGET_PALETTE_FADED_BY_PIXEL = 5;
-        static constexpr uint32_t TARGET_PALETTE_LAYERS = 6;
-        static constexpr uint32_t TARGET_PALETTE_INTERIOR = 7;
-        static constexpr uint32_t TARGET_PALETTE_COLORS = 8;
+        static constexpr uint32_t TARGET_PALETTE_PICKED_BY_PIXEL = 6;
+        static constexpr uint32_t TARGET_PALETTE_LOOPED = 7;
+        static constexpr uint32_t TARGET_PALETTE_LOG_VISIBLE_BEGIN = 8;
+        static constexpr uint32_t TARGET_PALETTE_LOG_VISIBLE_END = 9;
+        static constexpr uint32_t TARGET_PALETTE_LOG_HIDDEN_BEGIN = 10;
+        static constexpr uint32_t TARGET_PALETTE_LOG_HIDDEN_END = 11;
+        static constexpr uint32_t TARGET_PALETTE_LAYERS = 12;
+        static constexpr uint32_t TARGET_PALETTE_INTERIOR = 13;
+        static constexpr uint32_t TARGET_PALETTE_COLORS = 14;
 
         void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
                        std::vector<vkh::DescriptorManager> &managers) override {
@@ -170,6 +173,12 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             bufferManager.reserve<uint32_t>(TARGET_PALETTE_SINGLE_SMOOTHING);
             bufferManager.reserve<float>(TARGET_PALETTE_ANIMATION_SPEED);
             bufferManager.reserve<uint32_t>(TARGET_PALETTE_FADED_BY_PIXEL);
+            bufferManager.reserve<uint32_t>(TARGET_PALETTE_PICKED_BY_PIXEL);
+            bufferManager.reserve<uint32_t>(TARGET_PALETTE_LOOPED);
+            bufferManager.reserve<float>(TARGET_PALETTE_LOG_VISIBLE_BEGIN);
+            bufferManager.reserve<float>(TARGET_PALETTE_LOG_VISIBLE_END);
+            bufferManager.reserve<float>(TARGET_PALETTE_LOG_HIDDEN_BEGIN);
+            bufferManager.reserve<float>(TARGET_PALETTE_LOG_HIDDEN_END);
             bufferManager.reserveArray<ShdPaletteLayer>(TARGET_PALETTE_LAYERS, Constants::Fractal::MAX_PALETTE_LAYERS);
             bufferManager.reserve<glm::vec4>(TARGET_PALETTE_INTERIOR, 16);
             bufferManager.reserveArray<glm::vec4>(TARGET_PALETTE_COLORS, 0, 16);

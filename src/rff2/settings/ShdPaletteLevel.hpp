@@ -38,7 +38,9 @@ namespace merutilm::rff2 {
     /** The palette which has its own period. The colors are stored in ShdPaletteSettings::colors. */
     struct ShdPaletteLevel {
         uint32_t colorOffset = 0; // the first color. It is available until the offset of the next level
-        uint32_t periodMultiplier = 1; // the period is this times the longest period of the lower levels
+        // The period is this times the longest period of the lower levels. If it is the lowest level, this is used only
+        // when the levels are looped, and the longest period of the highest level is multiplied.
+        uint32_t periodMultiplier = 1;
 
         // The same colors are repeated again with the period multiplied by powerBase^1, powerBase^2, ...
         uint32_t powerBase = 10;
@@ -57,19 +59,20 @@ namespace merutilm::rff2 {
         [[nodiscard]] uint32_t getPowerCount() const { return powerBase > 1 ? powerCount : 0; }
     };
 
-    /** The level, or its single power. The shader has the array of this, so the order and the alignment are the same. */
+    /**
+     * The level, or its single power. The shader has the array of this, so the order and the alignment are the same.
+     */
     struct ShdPaletteLayer {
         uint32_t level;
-        uint32_t group; // the layers of the same group share the remainder of the iteration
         uint32_t colorOffset;
         uint32_t colorCount;
         float opacity;
         float animationRatio;
         float logPeriod; // log10 of the period
-        uint32_t intermediate; // 1 if it is generated to fill the gap of the periods, only to hide the noise below it
+        uint32_t nextMultiplier = 1; // how many times the period of the next layer is longer than this
+        float levelOffset = 0; // the position of the first iteration by the offset of the level
         double period; // how many times it is longer than the period of the lowest level
-        double offset = 0; // the position of the first iteration, including the offset of the whole palette
-        double groupLength = 0; // the longest interval of the group, if the manual interval is used
+        double shift = 0; // the position of the first iteration by the offset of the whole palette
         alignas(16) glm::vec4 averageColor = {}; // set only for the shader. See ShdPaletteSettings::calcAverageColor()
     };
 } // namespace merutilm::rff2

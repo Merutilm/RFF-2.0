@@ -171,12 +171,6 @@ namespace merutilm::rff2::SharedDescriptorManager {
                 iterUBO.getHostObject().set<double>(target, lengths[i]);
                 iterUBO.update(target);
             }
-            glm::dvec4 groupLengths(0);
-            for (size_t i = PALETTE_GROUP_CHANNEL; i < ALL_MODULAR_CHANNELS; ++i) {
-                groupLengths[static_cast<int>(i - PALETTE_GROUP_CHANNEL)] = lengths[i];
-            }
-            iterUBO.getHostObject().set<glm::dvec4>(DescIteration::TARGET_UBO_ITERATION_GROUP_LENGTHS, groupLengths);
-            iterUBO.update(DescIteration::TARGET_UBO_ITERATION_GROUP_LENGTHS);
         }
 
         [[nodiscard]] const AutoIntervals &getAutoIntervals() const { return autoIntervals; }
@@ -343,6 +337,13 @@ namespace merutilm::rff2::SharedDescriptorManager {
                                           static_cast<uint32_t>(palette.singleIterationColoring));
             paletteSSBOHost.set<float>(DescPalette::TARGET_PALETTE_ANIMATION_SPEED, palette.animationSpeed);
             paletteSSBOHost.set<uint32_t>(DescPalette::TARGET_PALETTE_FADED_BY_PIXEL, palette.isFadedByPixel() ? 1 : 0);
+            paletteSSBOHost.set<uint32_t>(DescPalette::TARGET_PALETTE_PICKED_BY_PIXEL,
+                                          palette.isPickedByPixel() ? 1 : 0);
+            paletteSSBOHost.set<uint32_t>(DescPalette::TARGET_PALETTE_LOOPED, palette.isLooped() ? 1 : 0);
+            paletteSSBOHost.set<float>(DescPalette::TARGET_PALETTE_LOG_VISIBLE_BEGIN, std::log10(palette.visibleBegin));
+            paletteSSBOHost.set<float>(DescPalette::TARGET_PALETTE_LOG_VISIBLE_END, std::log10(palette.visibleEnd));
+            paletteSSBOHost.set<float>(DescPalette::TARGET_PALETTE_LOG_HIDDEN_BEGIN, std::log10(palette.hiddenBegin));
+            paletteSSBOHost.set<float>(DescPalette::TARGET_PALETTE_LOG_HIDDEN_END, std::log10(palette.hiddenEnd));
             paletteSSBOHost.set<glm::vec4>(DescPalette::TARGET_PALETTE_INTERIOR, palette.interiorColor);
             paletteSSBOHost.resizeArray<glm::vec4>(DescPalette::TARGET_PALETTE_COLORS, paletteLength);
             paletteSSBOHost.set<glm::vec4>(DescPalette::TARGET_PALETTE_COLORS, palette.colors);

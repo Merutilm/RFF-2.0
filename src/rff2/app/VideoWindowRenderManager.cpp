@@ -34,7 +34,7 @@ namespace merutilm::rff2 {
 
         const bool useModular = targetSettings.fractal.perturbation.modularIteration;
         const auto key = useModular ? ModularIterationKey::from(targetSettings.shader) : ModularIterationKey{};
-        for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
+        for (size_t i = 0; i < VIDEO_MODULAR_CHANNELS; ++i) {
             // the shader uses the next palette only if the interval of the palette is automatic
             if (i == NEXT_PALETTE_CHANNEL ? key.isDifference(static_cast<size_t>(ModularChannel::PALETTE))
                                           : key.isActive(i)) {
@@ -102,9 +102,7 @@ namespace merutilm::rff2 {
 
         //unique
         const bool useModular = targetSettings.fractal.perturbation.modularIteration;
-        const auto key = ModularIterationKey::from(targetSettings.shader);
-        renderer->computeCombine2Map->set2MapSize(videoExtent,
-                                                  useModular ? key.countChannels(VIDEO_MODULAR_CHANNELS) : 0);
+        renderer->computeCombine2Map->set2MapSize(videoExtent, useModular ? VIDEO_MODULAR_CHANNELS : 0);
         // the palette is already applied to the combined image
         renderer->descriptorStorage->iteration->resetModularBuffer(videoExtent.width, videoExtent.height,
                                                                    useModular ? MODULAR_CHANNELS : 0);

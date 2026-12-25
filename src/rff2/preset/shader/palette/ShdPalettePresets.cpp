@@ -156,27 +156,6 @@ namespace merutilm::rff2::ShdPalettePresets {
         return p;
     }
 
-    std::string Azure::getName() const {
-        return "Azure";
-    }
-
-    ShdPaletteSettings Azure::genPalette() const {
-        ShdPaletteSettings p = {};
-        for (uint8_t cnt = 0; cnt < 200; ++cnt) {
-            const float i = PI * cnt / 100;
-            const float r = 0.5f + 0.5f * std::sin(1.5f * std::sin(i) - 0.5f);
-            const float g = 0.5f + 0.5f * std::sin(1.5f * std::sin(i));
-            const float b = 0.5f + 0.5f * std::sin(1.5f * std::sin(i) + 0.5f);
-            p.colors.emplace_back(r, g, b, 1);
-        }
-        p.iterationInterval = 300;
-        p.offsetRatio = 0.7f;
-        p.iterationColoring = ShdIterationColoringMethod::LINEAR;
-        p.interiorColor = glm::vec4{0, 0, 0, 1};
-        p.singleIterationColoring = ShdPalSingleIterationColoringMethod::NORMAL;
-        return p;
-    }
-
     std::string Cinematic::getName() const {
         return "Cinematic";
     }
@@ -217,28 +196,6 @@ namespace merutilm::rff2::ShdPalettePresets {
         p.singleIterationColoring = ShdPalSingleIterationColoringMethod::NORMAL;
         return p;
     }
-
-    std::string Flame::getName() const {
-        return "Flame";
-    }
-
-    ShdPaletteSettings Flame::genPalette() const {
-        ShdPaletteSettings p = {};
-        for (uint8_t cnt = 0; cnt < 200; ++cnt) {
-            const float i = PI * cnt / 100;
-            const float r = 0.5f + 0.5f * std::sin(1.5f * std::sin(i) + 0.5f);
-            const float g = 0.5f + 0.5f * std::sin(1.5f * std::sin(i));
-            const float b = 0.5f + 0.5f * std::sin(1.5f * std::sin(i) - 0.5f);
-            p.colors.emplace_back(r, g, b, 1);
-        }
-        p.iterationInterval = 300;
-        p.offsetRatio = 0.7f;
-        p.iterationColoring = ShdIterationColoringMethod::LINEAR;
-        p.interiorColor = glm::vec4{0, 0, 0, 1};
-        p.singleIterationColoring = ShdPalSingleIterationColoringMethod::NORMAL;
-        return p;
-    }
-
 
     std::string LongRandom64::getName() const {
         return "Long Random 64";
@@ -505,37 +462,37 @@ namespace merutilm::rff2::ShdPalettePresets {
 
     ShdPaletteSettings LongStrata::genPalette() const {
         ShdPaletteSettings p = LongRandom64().genPalette();
-        const std::array<ShdPaletteLevel, 5> levels = {{{.periodMultiplier = 300,
-                                                         .powerBase = 1000,
+        const std::array<ShdPaletteLevel, 5> levels = {{{.periodMultiplier = 1000,
+                                                         .powerBase = 300,
                                                          .powerCount = 1,
                                                          .opacity = 0.5f,
                                                          .animationRatio = 10,
                                                          .source = ShdPaletteColorSource::GRADIENT,
                                                          .gradient = createNeonRainbowGradient()},
-                                                        {.periodMultiplier = 300,
-                                                         .powerBase = 1000,
+                                                        {.periodMultiplier = 1000,
+                                                         .powerBase = 300,
                                                          .powerCount = 1,
                                                          .opacity = 0.5f,
                                                          .animationRatio = 10,
                                                          .source = ShdPaletteColorSource::GRADIENT,
                                                          .gradient = createEmberGradient()},
-                                                        {.periodMultiplier = 300,
-                                                         .powerBase = 1000,
+                                                        {.periodMultiplier = 1000,
+                                                         .powerBase = 300,
                                                          .powerCount = 1,
                                                          .opacity = 0.5f,
                                                          .animationRatio = 10,
                                                          .source = ShdPaletteColorSource::GRADIENT,
                                                          .gradient = createSedimentGradient()},
-                                                        {.periodMultiplier = 300,
-                                                         .powerBase = 1000,
+                                                        {.periodMultiplier = 1000,
+                                                         .powerBase = 300,
                                                          .powerCount = 1,
                                                          .opacity = 0.5f,
                                                          .animationRatio = 10,
                                                          .source = ShdPaletteColorSource::GRADIENT,
                                                          .gradient = createAuroraGradient()},
-                                                        {.periodMultiplier = 300,
-                                                         .powerBase = 200,
-                                                         .powerCount = 22,
+                                                        {.periodMultiplier = 100,
+                                                         .powerBase = 300,
+                                                         .powerCount = 8,
                                                          .opacity = 0.5f,
                                                          .animationRatio = 10,
                                                          .source = ShdPaletteColorSource::GRADIENT,
@@ -544,6 +501,9 @@ namespace merutilm::rff2::ShdPalettePresets {
             p.insertLevel(p.levels.size(), level, PaletteGenerator::createColors(level));
         }
         p.animationSpeed = 0;
+        // the periods are repeated every 1.87e45 times
+        p.levels.front().periodMultiplier = 300;
+        p.loopLevels = true;
         return p;
     }
 }

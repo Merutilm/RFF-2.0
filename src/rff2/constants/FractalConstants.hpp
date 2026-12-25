@@ -21,15 +21,20 @@ namespace merutilm::rff2::Constants::Fractal {
     constexpr size_t MAX_PALETTE_LEVELS = 8;
     // the levels and their powers
     constexpr size_t MAX_PALETTE_LAYERS = 32; // Same as PALETTE_LAYER_COUNT of the shader
-    constexpr size_t MAX_PALETTE_GROUPS = 4; // Same as PALETTE_GROUP_COUNT of the shader
-    // The periods of the single group. The shorter one is found from the remainder of the longest one, so it must be
-    // precise enough. It is also the maximum multiplier, so two adjacent layers can always be in the same group.
-    constexpr uint32_t MAX_PALETTE_GROUP_RANGE = 10000000;
+    // The ratio of the longest period to the shortest period which is displayed by the pixel. The shorter one is found from
+    // the remainder of the longest one, so it must be precise enough. It is also the maximum multiplier, so two adjacent
+    // layers can always be displayed together.
+    constexpr uint32_t MAX_PALETTE_PERIOD_RANGE = 10000000; // Same as PALETTE_PERIOD_RANGE of the shader
+    // The center weight of the palette is 1 within this times the longer side, and it is proportional to the distance from
+    // the center outside. The edge is still proportional after it is zoomed out 2 times, so it must not exceed 1/4
+    constexpr float PALETTE_CENTER_RADIUS = 0.25f; // Same as PALETTE_CENTER_RADIUS of the shader
+    // How many times the period of the palette is repeated in the height of the image. See ShdPaletteSettings
+    constexpr float MIN_PALETTE_REPETITION = 0.1f;
+    constexpr float MAX_PALETTE_REPETITION = 1000;
+    // the end must be greater than the beginning, because the result of smoothstep() is undefined if they are the same
+    constexpr float MIN_PALETTE_REPETITION_RATIO = 1.1f;
     // Power Count is initialized to the largest one which does not exceed this
     constexpr uint32_t DEFAULT_PALETTE_POWER_RANGE = 1000000;
-    // The palette is filled by the intermediate periods if two adjacent periods are farther than this. Otherwise, there
-    // are pixels where the shorter one is noise and the longer one is a single color
-    constexpr uint32_t MAX_PALETTE_PERIOD_GAP = 20;
     // the lower levels are not visible at all if the level is opaque
     constexpr float DEFAULT_PALETTE_OPACITY = 0.5f;
     // the product of this and the 64-bit iteration is representable

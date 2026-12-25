@@ -22,6 +22,7 @@ namespace merutilm::rff2::Constants::UI {
     constexpr auto SELECTED_COLOR_HIGHLIGHT = IM_COL32(255, 255, 0, 255);
     constexpr float SELECTED_COLOR_THICKNESS = 2.0f;
     constexpr float PALETTE_BAR_WIDTH = 160;
+    constexpr float PALETTE_REPETITION_DRAG_SPEED = 2.5f; // the whole range is 400 pixels
     constexpr float GRADIENT_BAR_HEIGHT = 48;
     constexpr float GRADIENT_KEY_RADIUS = 6;
 

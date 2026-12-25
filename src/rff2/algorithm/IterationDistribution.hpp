@@ -387,7 +387,8 @@ namespace merutilm::rff2 {
             const double repetition = fade ? calcRepetition(palette, length) : 0;
             std::vector<float> strengths(layers.size());
             for (size_t i = 0; i < layers.size(); ++i) {
-                float strength = layers[i].opacity;
+                // the lowest layer is not transparent, but the opacity is used after the levels are looped
+                float strength = i > 0 ? layers[i].opacity : 1;
                 if (fade && i > 0)
                     strength *= calcFadeRatio(repetition / layers[i].period);
                 strengths[i] = strength;

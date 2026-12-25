@@ -20,6 +20,7 @@
 #include "IterationMapView.hpp"
 #include "IterationView.hpp"
 #include "ModularIteration.hpp"
+#include "PaletteLayerIteration.hpp"
 
 namespace merutilm::rff2 {
     /** The value of the log-iteration if the pixel is not computed yet. Same as GraphicsMatrixBuffer::fillDefault() */
@@ -39,9 +40,6 @@ namespace merutilm::rff2 {
         std::unique_ptr<GraphicsMatrixBuffer<double>> stripe1IterationBuf;
         std::unique_ptr<GraphicsMatrixBuffer<double>> stripe2IterationBuf;
         std::unique_ptr<GraphicsMatrixBuffer<double>> slopeIterationBuf;
-        // the palette groups except for the first one, allocated only if the palette requires them
-        std::array<std::unique_ptr<GraphicsMatrixBuffer<double>>, Constants::Fractal::MAX_PALETTE_GROUPS - 1>
-                paletteGroupBufs;
 
         // shared : render threads publishing their pixels
         // unique : regenerating whole pixels, or changing the modular lengths
@@ -49,6 +47,7 @@ namespace merutilm::rff2 {
         ModularIterationKey shaderKey; // requested by the shader
         ModularIterationKey modularKey; // same as shaderKey, or all channels are inactive if useModular is false
         ModularIteration modularIteration;
+        PaletteLayerIteration paletteLayerIteration; // generates the palette instead if its periods are picked by pixels
 
         mutable std::mutex rangeMutex;
         IterationRange iterationRange; // updated whenever the pixels are computed
@@ -71,6 +70,9 @@ namespace merutilm::rff2 {
         std::mutex gradientMutex;
         // the gradient of the slope is generated from the left column to this
         uint32_t gradientColumns = 0;
+        std::vector<bool> finishedGradients; // of each column. gradientColumns also includes the ones being generated
+        uint32_t finishedGradientColumns = 0; // the number of the consecutive finished columns from the left
+        uint32_t paletteLayerColumns = 0; // the layered palette is generated from the left column to this
 
         PaletteDistributionSource distributionSource;
         PaletteDistribution distribution; // empty if no pixels are computed. Accessed only by fill() and its caller
@@ -110,7 +112,6 @@ namespace merutilm::rff2 {
             std::unique_lock lock(publishMutex);
             rawIterationValid = false;
             defaultRemained = false;
-            gradientColumns = 0;
             setIterationRange({});
             try {
                 deallocateModular();
@@ -118,6 +119,7 @@ namespace merutilm::rff2 {
                 visibleLogIterationBuf = createBuffer(newWidth, newHeight);
                 width = newWidth;
                 height = newHeight;
+                setGradientColumns(0);
                 if (newUseModular)
                     allocateModular();
             } catch (...) {
@@ -160,12 +162,12 @@ namespace merutilm::rff2 {
                 return;
             std::unique_lock lock(publishMutex);
             if (useModular) {
-                for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
+                for (size_t i = 0; i < VIDEO_MODULAR_CHANNELS; ++i) {
                     if (i != static_cast<size_t>(ModularChannel::SLOPE) && hasModularBuf(i))
                         modularBuf(i).fillDefault();
                 }
             }
-            gradientColumns = 0;
+            setGradientColumns(0);
             regenerateGradient();
             visibleLogIterationBuf->fillDefault();
             std::ranges::fill(visibleDecIterationBuf, 0);
@@ -207,8 +209,8 @@ namespace merutilm::rff2 {
                     const double decIteration = useModular ? *view.decIteration : 0; // it does not exist if unused
                     const size_t index = view.logIteration - visibleLogIterationBuf->getData().data();
                     // the channels can be changed after the view is created
-                    std::array<double *, ALL_MODULAR_CHANNELS> modularPixel{};
-                    for (size_t c = 0; c < ALL_MODULAR_CHANNELS; ++c) {
+                    std::array<double *, VIDEO_MODULAR_CHANNELS> modularPixel{};
+                    for (size_t c = 0; c < VIDEO_MODULAR_CHANNELS; ++c) {
                         if (modularKey.isRemainder(c))
                             modularPixel[c] = &modularBuf(c)[index];
                     }
@@ -225,7 +227,8 @@ namespace merutilm::rff2 {
         }
 
         /**
-         * Generates the gradient of the slope, except for the last column which has no right column yet.
+         * Generates the gradient of the slope, except for the last column which has no right column yet. The layered
+         * palette is also generated if the gradients around the pixel are finished.
          * This can be called by the render threads at the same time, and each of them generates different columns.
          * @param columns the number of columns which are completely published, from the left
          */
@@ -241,6 +244,19 @@ namespace merutilm::rff2 {
             if (begin >= end || !modularKey.isActive(static_cast<size_t>(ModularChannel::SLOPE)))
                 return;
             createGradient().computeColumns(slopeIterationBuf->getData(), begin, end, 1);
+            uint32_t paletteBegin;
+            uint32_t paletteEnd;
+            {
+                std::scoped_lock gradientLock(gradientMutex);
+                std::fill(finishedGradients.begin() + begin, finishedGradients.begin() + end, true);
+                while (finishedGradientColumns < width && finishedGradients[finishedGradientColumns]) {
+                    ++finishedGradientColumns;
+                }
+                paletteBegin = paletteLayerColumns;
+                paletteEnd = std::max(paletteBegin, getPaletteLayerEnd());
+                paletteLayerColumns = paletteEnd;
+            }
+            computePaletteLayers(paletteBegin, paletteEnd, 1);
             markUpdate();
         }
 
@@ -282,7 +298,7 @@ namespace merutilm::rff2 {
             }
             rawIterationValid = true;
             regenerateModular();
-            gradientColumns = width;
+            setGradientColumns(width);
             regenerateGradient();
         }
 
@@ -305,7 +321,7 @@ namespace merutilm::rff2 {
             visibleLogIterationBuf->getData() = logIterations;
             defaultRemained = false;
             regenerateModular();
-            gradientColumns = width;
+            setGradientColumns(width);
             regenerateGradient();
         }
 
@@ -332,11 +348,14 @@ namespace merutilm::rff2 {
             constexpr auto SLOPE = static_cast<size_t>(ModularChannel::SLOPE);
             const bool gradientRequired = !modularKey.isActive(SLOPE) && key.isActive(SLOPE);
             modularKey = key;
-            allocatePaletteGroups();
             resetModularIteration();
             regenerateModular();
-            if (gradientRequired)
+            if (gradientRequired) {
+                setGradientColumns(gradientColumns);
                 regenerateGradient();
+            } else {
+                regeneratePaletteLayers();
+            }
             return !defaultRemained;
         }
 
@@ -345,7 +364,7 @@ namespace merutilm::rff2 {
             updateDistribution();
             defaultRemained = false;
             bool filled = visibleLogIterationBuf->fill();
-            for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
+            for (size_t i = 0; i < VIDEO_MODULAR_CHANNELS; ++i) {
                 if (modularKey.isActive(i))
                     filled |= modularBuf(i).fill();
             }
@@ -370,13 +389,11 @@ namespace merutilm::rff2 {
 
         /** The number of the channels required by the shader, 0 if the modular iteration is not used. */
         [[nodiscard]] size_t getModularChannels() const {
-            return useModular ? modularKey.countChannels(MODULAR_CHANNELS) : 0;
+            return useModular ? MODULAR_CHANNELS : 0;
         }
 
         [[nodiscard]] GraphicsMatrixBuffer<double> &modularBuf(const size_t channel) const {
             assert(hasModularBuf(channel));
-            if (channel >= PALETTE_GROUP_CHANNEL)
-                return *paletteGroupBufs[channel - PALETTE_GROUP_CHANNEL];
             switch (static_cast<ModularChannel>(channel)) {
                 using enum ModularChannel;
                 case PALETTE:
@@ -437,6 +454,7 @@ namespace merutilm::rff2 {
         /** modularIteration is generated again by the current period matrix and the key. The base is removed. */
         void resetModularIteration() {
             modularIteration = ModularIteration(modularKey, periodMat);
+            paletteLayerIteration = PaletteLayerIteration(modularKey.paletteLayers, periodMat);
             baseReady = false;
             resetDistribution();
         }
@@ -549,16 +567,7 @@ namespace merutilm::rff2 {
             visibleDecIterationBuf = std::vector<double>(static_cast<size_t>(width) * height);
             useModular = true;
             modularKey = shaderKey;
-            allocatePaletteGroups();
             resetModularIteration();
-        }
-
-        /** Allocates the palette groups of modularKey. They are kept until the modular iteration is not used. */
-        void allocatePaletteGroups() {
-            for (size_t i = 0; i < paletteGroupBufs.size(); ++i) {
-                if (modularKey.isActive(PALETTE_GROUP_CHANNEL + i) && paletteGroupBufs[i] == nullptr)
-                    paletteGroupBufs[i] = createBuffer(width, height);
-            }
         }
 
         void deallocateModular() {
@@ -566,13 +575,13 @@ namespace merutilm::rff2 {
             stripe1IterationBuf = nullptr;
             stripe2IterationBuf = nullptr;
             slopeIterationBuf = nullptr;
-            paletteGroupBufs = {};
             visibleDecIterationBuf = std::vector<double>();
             iterationBuf = std::vector<itt::ptb>();
             useModular = false;
             rawIterationValid = false;
             modularKey = {};
             modularIteration = {};
+            paletteLayerIteration = {};
             baseReady = false;
             resetDistribution();
         }
@@ -582,7 +591,7 @@ namespace merutilm::rff2 {
             visibleLogIterationBuf->markUpdate();
             if (!useModular)
                 return;
-            for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
+            for (size_t i = 0; i < VIDEO_MODULAR_CHANNELS; ++i) {
                 if (hasModularBuf(i))
                     modularBuf(i).markUpdate();
             }
@@ -590,15 +599,51 @@ namespace merutilm::rff2 {
 
         /** Whether the buffer of the channel is allocated. The next palette is used only by the video. */
         [[nodiscard]] bool hasModularBuf(const size_t channel) const {
-            return channel >= PALETTE_GROUP_CHANNEL ? paletteGroupBufs[channel - PALETTE_GROUP_CHANNEL] != nullptr
-                                                    : useModular && channel < MODULAR_CHANNELS;
+            return useModular && channel < MODULAR_CHANNELS;
         }
 
         [[nodiscard]] IterationGradient createGradient() const {
             return IterationGradient(periodMat, createMapView());
         }
 
-        /** publishMutex must be locked by the unique lock. The columns not published yet use the log-iterations. */
+        /** All gradients from the left column to this can be generated. publishMutex must be locked by the unique lock. */
+        void setGradientColumns(const uint32_t columns) {
+            gradientColumns = columns;
+            finishedGradientColumns = columns;
+            finishedGradients.assign(width, false);
+            std::fill_n(finishedGradients.begin(), columns, true);
+            paletteLayerColumns = getPaletteLayerEnd();
+        }
+
+        /** The number of the columns whose surrounding gradients are finished. */
+        [[nodiscard]] uint32_t getPaletteLayerEnd() const {
+            const uint32_t radius = PaletteLayerIteration::getRateRadius(height);
+            return finishedGradientColumns == width ? width
+                                                    : finishedGradientColumns - std::min(finishedGradientColumns, radius);
+        }
+
+        /** Generates the layered palette of the columns begin to end (exclusive). Nothing happens if it is not used. */
+        void computePaletteLayers(const uint32_t begin, const uint32_t end,
+                                  const uint32_t threads = std::max(1u, std::thread::hardware_concurrency())) {
+            if (modularKey.isPaletteLayered() && paletteLayerIteration.isAvailable())
+                paletteLayerIteration.computeColumns(paletteIterationBuf->getData(), slopeIterationBuf->getData(),
+                                                     createMapView(), begin, end, threads);
+        }
+
+        /** The gradients must be generated before this. publishMutex must be locked by the unique lock. */
+        void regeneratePaletteLayers() {
+            if (!useModular || !modularKey.isPaletteLayered())
+                return;
+            if (paletteLayerColumns < width || !paletteLayerIteration.isAvailable())
+                std::ranges::fill(paletteIterationBuf->getData(), PaletteLayerIteration::NOT_COMPUTED);
+            computePaletteLayers(0, paletteLayerColumns);
+            paletteIterationBuf->markUpdate();
+        }
+
+        /**
+         * The layered palette is also generated again. publishMutex must be locked by the unique lock. The columns not
+         * published yet use the log-iterations.
+         */
         void regenerateGradient() {
             if (!useModular || !modularKey.isActive(static_cast<size_t>(ModularChannel::SLOPE)))
                 return;
@@ -607,17 +652,18 @@ namespace merutilm::rff2 {
                 std::ranges::fill(gradient, IterationGradient::NOT_COMPUTED);
             createGradient().computeColumns(gradient, 0, gradientColumns);
             slopeIterationBuf->markUpdate();
+            regeneratePaletteLayers();
         }
 
-        /** Regenerates everything except for the gradient of the slope. */
+        /** Regenerates everything except for the gradient of the slope and the layered palette. */
         void regenerateModular() {
             if (!useModular) {
                 setIterationRange(IterationRange::from(visibleLogIterationBuf->getData(), logMaxIteration));
                 markUpdate();
                 return;
             }
-            std::array<std::span<double>, ALL_MODULAR_CHANNELS> out;
-            for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
+            std::array<std::span<double>, VIDEO_MODULAR_CHANNELS> out;
+            for (size_t i = 0; i < VIDEO_MODULAR_CHANNELS; ++i) {
                 if (hasModularBuf(i))
                     out[i] = modularBuf(i).getData();
             }

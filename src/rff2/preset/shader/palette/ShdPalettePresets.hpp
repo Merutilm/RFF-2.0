@@ -24,12 +24,6 @@ namespace merutilm::rff2::ShdPalettePresets {
         [[nodiscard]] ShdPaletteSettings genPalette() const override;
     };
 
-    struct Azure final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
     struct Cinematic final : Presets::ShaderPresets::PalettePreset {
         [[nodiscard]] std::string getName() const override;
 
@@ -41,14 +35,6 @@ namespace merutilm::rff2::ShdPalettePresets {
 
         [[nodiscard]] ShdPaletteSettings genPalette() const override;
     };
-
-
-    struct Flame final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
 
 
     struct LongRandom64 final : Presets::ShaderPresets::PalettePreset {
@@ -134,10 +120,8 @@ namespace merutilm::rff2::ShdPalettePresets {
     void forEach(F &&func) {
         func(Classic1());
         func(Classic2());
-        func(Azure());
         func(Cinematic());
         func(Desert());
-        func(Flame());
         func(LongRandom64());
         func(LongRainbow7());
         func(Rainbow());

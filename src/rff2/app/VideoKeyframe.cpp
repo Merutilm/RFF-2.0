@@ -9,6 +9,7 @@
 #include <span>
 
 #include "../algorithm/IterationGradient.hpp"
+#include "../algorithm/PaletteLayerIteration.hpp"
 #include "../parallel/ParallelRange.hpp"
 
 namespace merutilm::rff2 {
@@ -23,7 +24,7 @@ namespace merutilm::rff2 {
             if (!settings.fractal.perturbation.modularIteration)
                 return {};
             ModularIterationKey key = ModularIterationKey::from(settings.shader);
-            for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
+            for (size_t i = 0; i < VIDEO_MODULAR_CHANNELS; ++i) {
                 if (ModularIterationKey::isPalette(i) != palette) {
                     key.lengths[i] = 0;
                     key.automatic[i] = false;
@@ -55,8 +56,8 @@ namespace merutilm::rff2 {
 
         const size_t len = view.logIterations.size();
         const ModularIterationKey &key = modularIteration.getKey();
-        std::array<std::span<double>, ALL_MODULAR_CHANNELS> out;
-        for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
+        std::array<std::span<double>, VIDEO_MODULAR_CHANNELS> out;
+        for (size_t i = 0; i < VIDEO_MODULAR_CHANNELS; ++i) {
             if (key.isRemainder(i)) {
                 const auto values = std::make_shared<std::vector<double>>(ParallelRange::createArray<double>(len));
                 out[i] = *values;
@@ -77,7 +78,7 @@ namespace merutilm::rff2 {
     }
 
     void VideoKeyframeMap::continuePalettes(const VideoKeyframeMap &previous, const bool finished) {
-        for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
+        for (size_t i = 0; i < VIDEO_MODULAR_CHANNELS; ++i) {
             if (ModularIterationKey::isPalette(i))
                 modular[i] = previous.modular[i];
         }
@@ -148,6 +149,8 @@ namespace merutilm::rff2 {
         result.generateIntervals(settings, previous);
         if (createKey(settings, false).isActive(static_cast<size_t>(ModularChannel::SLOPE)))
             result.generateGradients(previous);
+        if (const ModularIterationKey key = createKey(settings, true); key.isPaletteLayered())
+            result.generatePaletteLayers(key.paletteLayers, previous);
         return result;
     }
 
@@ -281,6 +284,31 @@ namespace merutilm::rff2 {
         zoomed.modular[SLOPE_CHANNEL] = std::make_shared<const std::vector<double>>(
                 hasZoomed() ? generateGradient(zoomed)
                             : std::vector(normal.map->logIterations.size(), IterationGradient::NOT_COMPUTED));
+    }
+
+    void VideoKeyframe::generatePaletteLayers(const PaletteLayerKey &key, const VideoKeyframe *previous) {
+        normal.modular[PALETTE_CHANNEL] =
+                previous != nullptr ? previous->zoomed.modular[PALETTE_CHANNEL] : createPaletteLayers(key, normal);
+        if (hasZoomed())
+            zoomed.modular[PALETTE_CHANNEL] = createPaletteLayers(key, zoomed);
+        // the values do not depend on the base, so all palettes have the same values
+        for (VideoKeyframeMap *target: {&normal, &zoomed}) {
+            target->modular[NEXT_PALETTE_CHANNEL] = target->modular[PALETTE_CHANNEL];
+        }
+    }
+
+    std::shared_ptr<const std::vector<double>> VideoKeyframe::createPaletteLayers(const PaletteLayerKey &key,
+                                                                                  const VideoKeyframeMap &target) {
+        constexpr auto SLOPE_CHANNEL = static_cast<size_t>(ModularChannel::SLOPE);
+        const IterationMapView view = target.createView();
+        const PaletteLayerIteration iteration(key, target.map->periodMat);
+        const auto result = std::make_shared<std::vector<double>>(
+                ParallelRange::createArray<double>(view.logIterations.size()));
+        if (iteration.isAvailable())
+            iteration.computeColumns(*result, target.getChannel(SLOPE_CHANNEL), view, 0, view.width);
+        else
+            std::ranges::fill(*result, PaletteLayerIteration::NOT_COMPUTED);
+        return result;
     }
 
     std::vector<double> VideoKeyframe::generateGradient(const VideoKeyframeMap &target) {

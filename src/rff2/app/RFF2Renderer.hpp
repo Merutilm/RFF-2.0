@@ -259,7 +259,7 @@ namespace merutilm::rff2 {
                                                           ctx.buffer, 0, ctx.bufferSize, VK_PIPELINE_STAGE_TRANSFER_BIT,
                                                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
-                for (size_t i = 0; i < ALL_MODULAR_CHANNELS; ++i) {
+                for (size_t i = 0; i < VIDEO_MODULAR_CHANNELS; ++i) {
                     if (pixelIterationBuffer->getModularKey().isActive(i)) {
                         descriptorStorage->iteration->cmdRefreshModular(
                                 commandBuffer, pixelIterationBuffer->modularBuf(i).getContext(), i);

@@ -9,21 +9,20 @@
 // Same as ShdPaletteLayer of the CPU
 struct PaletteLayer {
     uint level;
-    // the layers of the same group share the modular iteration
-    uint group;
     uint color_offset;
     uint color_count;
     float opacity;
     float animation_ratio;
     // log10 of the period
     float log_period;
-    // 1 if it is generated to fill the gap of the periods, and its opacity is 0
-    uint intermediate;
+    // how many times the period of the next layer is longer than this
+    uint next_multiplier;
+    // the position of the first iteration by the offset of the level
+    float level_offset;
     // how many times it is longer than the shortest period
     double period;
-    double offset;
-    // the modular length of the group, if the manual interval is used
-    double group_length;
+    // the position of the first iteration by the offset of the whole palette
+    double shift;
     // (r, g, b) is weighted by the alpha, and the last element is the average of the alpha
     vec4 average_color;
 };
@@ -38,6 +37,16 @@ layout (set = DESC_PALETTE, binding = 0) buffer PaletteSSBO {
     float animation_speed;
     // 1 if the strength of the layers is determined by the gradient of each pixel
     uint faded_by_pixel;
+    // 1 if the modular iteration has the position in the periods which are picked for each pixel
+    uint picked_by_pixel;
+    // 1 if the first layer is repeated after the last one
+    uint looped;
+    // log10 of how many times the period is repeated in the height of the image. The longer period appears in the range of
+    // visible, and it hides the shorter ones in the range of hidden
+    float log_visible_begin;
+    float log_visible_end;
+    float log_hidden_begin;
+    float log_hidden_end;
     PaletteLayer layers[PALETTE_LAYER_COUNT];
     vec4 interior;
     vec4 palette[];

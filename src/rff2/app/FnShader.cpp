@@ -22,7 +22,8 @@ namespace merutilm::rff2 {
 
         ShdPaletteSettings &palette = app.getSettings().shader.palette;
         auto &[colors, interiorColor, iterationColoring, singleIterationColoring, iterationInterval, offsetRatio,
-               animationSpeed, autoInterval, intervalCycles, equalize, trimRatio, levels, fadeHighLevels] = palette;
+               animationSpeed, autoInterval, intervalCycles, equalize, trimRatio, levels, loopLevels, visibleBegin,
+               visibleEnd, hiddenBegin, hiddenEnd] = palette;
 
         // the callbacks of this frame must be paired even if the checkbox is changed
         const bool intervalDisabled = autoInterval.use;
@@ -479,7 +480,7 @@ namespace merutilm::rff2 {
                 if (layers[k].level == i)
                     strength = std::max(strength, strengths[k]);
             }
-            if (i == 0)
+            if (i == 0 && !palette.isLooped())
                 ImGui::Text("1");
             else if (fadedByPixel)
                 ImGui::Text("%zu  x%u  %.2f", i + 1, level.periodMultiplier, level.opacity);
@@ -493,22 +494,59 @@ namespace merutilm::rff2 {
         }
         // the layers can be changed by the buttons above
         const std::vector<ShdPaletteLayer> newLayers = palette.createLayers();
-        ImGui::Text("Longest Period : level 1 x %.4g", newLayers.back().period);
-        const auto displayed = static_cast<size_t>(std::ranges::count(newLayers, 0u, &ShdPaletteLayer::intermediate));
-        if (const size_t ignored = palette.countLayers() - displayed; ignored > 0) {
+        if (palette.isLooped())
+            ImGui::Text("Loop : every x %.4g", newLayers.back().period * levels.front().periodMultiplier);
+        else
+            ImGui::Text("Longest Period : level 1 x %.4g", newLayers.back().period);
+        if (const size_t ignored = palette.countLayers() - newLayers.size(); ignored > 0) {
             ImGui::SameLine();
             ImGui::Text("(%zu periods are ignored)", ignored);
         }
-        ImGuiUtils::HelpMarker("Up to 32 periods including the powers are available.");
-        if (ImGui::Checkbox("Fade High Levels", &palette.fadeHighLevels))
-            app.getRequests().requestShader();
-        ImGuiUtils::HelpMarker("The level becomes transparent if its period is too long, because it is almost a single "
-                               "color. The lower level is hidden if its period is too short, because it is only noise.\n"
+        ImGuiUtils::HelpMarker("Up to 32 periods including the powers are available.\n"
+                               "The level becomes transparent if its period is too long, because it is almost a single "
+                               "color. The lower level is hidden if the period of the higher level is repeated enough "
+                               "times.\n"
                                "This is determined for each pixel by the difference of the adjacent iterations.\n"
-                               "If the Period Multiplier is greater than 20, the colors of the lower level are repeated "
-                               "with the intermediate periods.\n"
                                "If Equalize is used or Modular Iteration is not used, the whole image has the same "
                                "opacity, and the numbers of the level are the current opacity and its maximum.");
+        ImGui::BeginDisabled(palette.autoInterval.use ||
+                             palette.iterationColoring != ShdIterationColoringMethod::LINEAR);
+        if (ImGui::Checkbox("Loop Levels", &palette.loopLevels))
+            app.getRequests().requestShader();
+        ImGui::EndDisabled();
+        ImGuiUtils::HelpMarker("Level 1 is used again after the highest level, with the longer period. This is repeated "
+                               "infinitely, so no more levels are required for the larger iterations.\n"
+                               "The Period Multiplier of level 1 is applied to the longest period of the highest level.\n"
+                               "Available only if the coloring is linear and the interval is manual.");
+
+        const auto repetitionRange = [&](const char *label, float &begin, float &end) {
+            using namespace Constants::Fractal;
+
+            ImGui::BeginDisabled(!fadedByPixel);
+            if (ImGui::DragFloatRange2(label, &begin, &end, Constants::UI::PALETTE_REPETITION_DRAG_SPEED,
+                                       MIN_PALETTE_REPETITION, MAX_PALETTE_REPETITION, "%.3g", nullptr,
+                                       ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp)) {
+                begin = std::min(begin, MAX_PALETTE_REPETITION / MIN_PALETTE_REPETITION_RATIO);
+                end = std::max(end, begin * MIN_PALETTE_REPETITION_RATIO);
+                app.getRequests().requestShader();
+            }
+            ImGui::EndDisabled();
+        };
+
+        repetitionRange("Visible Repetitions", palette.visibleBegin, palette.visibleEnd);
+        ImGuiUtils::HelpMarker("How many times the period is repeated in the height of the image.\n"
+                               "The higher level appears from the first one, and it has its opacity from the second one.\n"
+                               "Not available if the whole image has the same opacity.");
+
+        repetitionRange("Hide Lower Repetitions", palette.hiddenBegin, palette.hiddenEnd);
+        ImGuiUtils::HelpMarker("How many times the period is repeated in the height of the image.\n"
+                               "The lower levels are hidden from the first one, and they are completely hidden from the "
+                               "second one.\n"
+                               "If it is larger, the noise of the lower levels can be displayed longer.");
+
+        if (palette.visibleBegin >= palette.hiddenEnd)
+            ImGui::Text("The opacity has no effect, because the lower levels are already hidden.");
+
         ImGuiUtils::EndSettings();
     }
 
@@ -523,18 +561,19 @@ namespace merutilm::rff2 {
 
         ImGuiUtils::BeginSettings("Selected Level");
         ImGui::Text("Level %zu", index + 1);
-        if (index > 0) {
+        if (index > 0 || palette.loopLevels) {
             int multiplier = static_cast<int>(level.periodMultiplier);
             if (ImGui::InputInt("Period Multiplier", &multiplier)) {
                 level.periodMultiplier = static_cast<uint32_t>(
-                        std::clamp(multiplier, 1, static_cast<int>(Constants::Fractal::MAX_PALETTE_GROUP_RANGE)));
+                        std::clamp(multiplier, 1, static_cast<int>(Constants::Fractal::MAX_PALETTE_PERIOD_RANGE)));
                 changed = true;
             }
-            ImGuiUtils::HelpMarker("How many times the period is longer than the lower level.");
+            ImGuiUtils::HelpMarker("How many times the period is longer than the lower level.\n"
+                                   "The lower level of level 1 is the highest level, if the levels are looped.");
         }
         changed |= palettePowers(level, static_cast<uint32_t>(maxPowerCount));
 
-        if (index > 0 || level.powerCount > 0) {
+        if (index > 0 || level.powerCount > 0 || palette.isLooped()) {
             changed |= ImGui::SliderFloat("Opacity", &level.opacity, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         }
         changed |= ImGui::SliderFloat("Level Offset Ratio", &level.offsetRatio, 0, 1, "%.3f",
@@ -597,7 +636,7 @@ namespace merutilm::rff2 {
             int base = static_cast<int>(level.powerBase);
             if (ImGui::InputInt("Power Base", &base)) {
                 level.powerBase = static_cast<uint32_t>(
-                        std::clamp(base, 2, static_cast<int>(Constants::Fractal::MAX_PALETTE_GROUP_RANGE)));
+                        std::clamp(base, 2, static_cast<int>(Constants::Fractal::MAX_PALETTE_PERIOD_RANGE)));
                 changed = true;
             }
             int count = static_cast<int>(level.powerCount);

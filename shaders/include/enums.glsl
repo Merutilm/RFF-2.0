@@ -29,8 +29,6 @@
 // only the video has this channel
 #define IMC_NEXT_PALETTE 4
 #define IMC_VIDEO_COUNT 5
-// The palette groups except for the first one, which is IMC_PALETTE. Same as PALETTE_GROUP_CHANNEL of the CPU
-#define IMC_PALETTE_GROUP 5
 
 // Perturbation Main Iterator
 #define PMI_CPU 0

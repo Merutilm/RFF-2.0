@@ -21,7 +21,7 @@ namespace merutilm::rff2 {
         std::shared_ptr<const RFFDynamicMapBinary> map; // no data if the id is 0
         // The values of each channel, null if the channel is inactive. They are not changed after they are generated, so the
         // same array is shared with the next keyframe.
-        std::array<std::shared_ptr<const std::vector<double>>, ALL_MODULAR_CHANNELS> modular;
+        std::array<std::shared_ptr<const std::vector<double>>, VIDEO_MODULAR_CHANNELS> modular;
         IterationRange range; // of the stripe and the slope
         IterationRange paletteRange;
         IterationRange nextPaletteRange;
@@ -117,6 +117,12 @@ namespace merutilm::rff2 {
 
         /** The slope of the modular values is replaced by the gradient, because it does not depend on the shader. */
         void generateGradients(const VideoKeyframe *previous);
+
+        /** Generates the palettes whose periods are picked for each pixel. The gradients must be generated before this. */
+        void generatePaletteLayers(const PaletteLayerKey &key, const VideoKeyframe *previous);
+
+        [[nodiscard]] static std::shared_ptr<const std::vector<double>>
+        createPaletteLayers(const PaletteLayerKey &key, const VideoKeyframeMap &target);
 
         /**
          * Continues the palettes of the previous keyframe. If the normal map is the map of its next palette, the next

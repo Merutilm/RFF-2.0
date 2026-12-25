@@ -80,11 +80,29 @@ namespace merutilm::rff2 {
         }
         // the older version has only one level
         if (version >= 15)
-            readPaletteLevels(in, palette);
+            readPaletteLevels(in, palette, version);
     }
 
-    void RFFShaderBinary::readPaletteLevels(std::ifstream &in, ShdPaletteSettings &palette) {
-        IOUtilities::readAndDecode(in, &palette.fadeHighLevels);
+    void RFFShaderBinary::readPaletteLevels(std::ifstream &in, ShdPaletteSettings &palette, const uint32_t version) {
+        // the high levels are always faded since version 17
+        if (version <= 16)
+            in.ignore(sizeof(bool));
+        if (version >= 16)
+            IOUtilities::readAndDecode(in, &palette.loopLevels);
+
+        if (version >= 18) {
+            IOUtilities::readAndDecode(in, &palette.visibleBegin);
+            IOUtilities::readAndDecode(in, &palette.visibleEnd);
+            IOUtilities::readAndDecode(in, &palette.hiddenBegin);
+            IOUtilities::readAndDecode(in, &palette.hiddenEnd);
+        } else {
+            // the opacity has no effect in the older version
+            palette.visibleBegin = 100;
+            palette.visibleEnd = 1000;
+            palette.hiddenBegin = 10;
+            palette.hiddenEnd = 100;
+        }
+
         uint64_t count = 0;
         IOUtilities::readAndDecode(in, &count);
         std::vector<ShdPaletteLevel> levels(std::min<uint64_t>(count, Constants::Fractal::MAX_PALETTE_LEVELS));
@@ -311,7 +329,13 @@ namespace merutilm::rff2 {
     }
 
     void RFFShaderBinary::writePaletteLevels(std::ofstream &out, const ShdPaletteSettings &palette) {
-        IOUtilities::encodeAndWrite(out, palette.fadeHighLevels);
+        IOUtilities::encodeAndWrite(out, palette.loopLevels);
+
+        IOUtilities::encodeAndWrite(out, palette.visibleBegin);
+        IOUtilities::encodeAndWrite(out, palette.visibleEnd);
+        IOUtilities::encodeAndWrite(out, palette.hiddenBegin);
+        IOUtilities::encodeAndWrite(out, palette.hiddenEnd);
+
         IOUtilities::encodeAndWrite(out, static_cast<uint64_t>(palette.levels.size()));
         for (const ShdPaletteLevel &level: palette.levels) {
             IOUtilities::encodeAndWrite(out, level.colorOffset);
