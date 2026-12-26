@@ -102,13 +102,6 @@ namespace merutilm::rff2 {
                 backgroundThreads.notifyAll();
             }
         }
-        {
-            std::scoped_lock lock2(requests.createImageMutex);
-            if (requests.createImageRequested.exchange(false)) {
-                applyCreateImage();
-                backgroundThreads.notifyAll();
-            }
-        }
         if (requests.recomputeRequestedState == ComputeState::REQUESTED) {
             // the previous thread must be finished before the state is changed to RUNNING,
             // otherwise it overwrites the state of the next one to CANCELLED.
@@ -125,6 +118,15 @@ namespace merutilm::rff2 {
             // it is threaded, do not notify
         }
     }
+
+    void RFF2::resolveCreateImageRequest() {
+        std::scoped_lock lock(requests.createImageMutex);
+        if (requests.createImageRequested.exchange(false)) {
+            applyCreateImage();
+            backgroundThreads.notifyAll();
+        }
+    }
+
     RFFResult RFF2::createAppropriateRenderData(const bool computeShader, const double logZoomTest,
                                                 const double startTime, const FractalSettings &frt, const dex dcMax,
                                                 const int64_t exp10, const size_t refInitialCapacity) {
@@ -234,8 +236,14 @@ namespace merutilm::rff2 {
     void RFF2::update() {
         updateMouseInteraction();
         resolveRequests();
+
+        // The image is the last frame, so all pixels calculated before the request must be rendered first.
+        const bool createImage = requests.createImageRequested;
         invokeUpdaters();
         renderer->render();
+
+        if (createImage)
+            resolveCreateImageRequest();
     }
 
 

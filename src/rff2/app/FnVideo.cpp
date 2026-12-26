@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-06-08.
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "FnVideo.hpp"
@@ -35,7 +35,8 @@ namespace merutilm::rff2 {
 
         ImGui::Checkbox("Static data", &isStatic);
         ImGuiUtils::HelpMarker("Generates using .png image instead of data file. all shaders will be disabled "
-                                   "when trying to generate video data.");
+                                   "when trying to generate video data.\n"
+                                   "The keyframes of the HNRE loop can be generated only if this is turned on.");
         ImGuiUtils::EndSettings();
     }
     void FnVideo::animationSettings(RFF2 &app) {
@@ -74,8 +75,9 @@ namespace merutilm::rff2 {
     }
     void FnVideo::generateVidKeyframes(RFF2 &app) {
         if (!app.getKeyframeProgressInfo().keyframeGenerating) {
-            // the map file cannot contain the levels omitted by the loop
-            ImGui::BeginDisabled(app.getSettings().fractal.hnre.lockLocationForHNRELoop);
+            // the map file cannot contain the levels omitted by the loop, but the image does not require them
+            const bool isStatic = app.getSettings().video.data.isStatic;
+            ImGui::BeginDisabled(app.getSettings().fractal.hnre.lockLocationForHNRELoop && !isStatic);
             const bool clicked = ImGui::Button("Generate Video Keyframes", ImVec2(-FLT_MIN, 0));
             ImGui::EndDisabled();
             if (clicked) {
@@ -86,7 +88,8 @@ namespace merutilm::rff2 {
                 }
 
 
-                app.getBackgroundThreads().createThread([&app, dirPtr = std::move(dirPtr)](BackgroundThread &thread) {
+                app.getBackgroundThreads().createThread([&app, isStatic,
+                                                         dirPtr = std::move(dirPtr)](BackgroundThread &thread) {
                     auto &state = app.getState();
                     double &logZoom = app.getSettings().fractal.general.logZoom;
 
@@ -100,7 +103,7 @@ namespace merutilm::rff2 {
                     Settings &settings = app.getSettings();
                     const VideoSettings &videoSettings = settings.video;
 
-                    if (videoSettings.data.isStatic) {
+                    if (isStatic) {
                         settings.shader.stripe = ShdStripePresets::Disabled().genStripe();
                         settings.shader.surface = ShdSurfacePresets::Disabled().genSurface();
                         settings.shader.fog = ShdFogPresets::Disabled().genFog();
@@ -168,13 +171,15 @@ namespace merutilm::rff2 {
                         }
 
 
-                        if (videoSettings.data.isStatic) {
+                        if (isStatic) {
                             app.getRequests().requestCreateImage(
                                     IOUtilities::generateFilename(dir, Constants::File::EXT_IMAGE, nullptr).string());
                             thread.waitUntil([&app] { return !app.getRequests().createImageRequested; });
                             RFFStaticMapBinary(logZoom, app.getIterationBufferWidth(), app.getIterationBufferHeight())
                                     .exportAsKeyframe(dir);
-                            exportLocation(settings.fractal);
+                            // the zoom of the loop is not available as the location
+                            if (!settings.fractal.hnre.lockLocationForHNRELoop)
+                                exportLocation(settings.fractal);
                         } else {
                             waitSaving();
                             const auto data = app.getCurrentRenderData();

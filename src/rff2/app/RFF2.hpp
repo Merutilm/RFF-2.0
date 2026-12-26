@@ -259,6 +259,8 @@ namespace merutilm::rff2 {
 
         void resolveRequests();
 
+        void resolveCreateImageRequest();
+
         [[nodiscard]] RFFResult createAppropriateRenderData(bool computeShader, double logZoomTest, double startTime,
                                                             const FractalSettings &frt, dex dcMax, int64_t exp10,
                                                             uint64_t refInitialCapacity);

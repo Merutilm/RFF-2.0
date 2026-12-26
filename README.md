@@ -250,7 +250,7 @@ The video is encoded by `NVENC` if an NVIDIA GPU is available, otherwise by the 
 
 ### Since 3.0
 The code and some shaders have been rewritten based on `AI-generated code`. 
-This accounts for approximately `40.1%` of the total source code. All of the following were implemented with `Claude Opus 5.6`.
+This accounts for approximately `41.4%` of the total source code. All of the following were implemented with `Claude Opus 5.6`.
 
 #### Based on my theory, design or idea
 - `HNRE-General` : The period matrix, push/pop of the levels, and the conditions that detect interference and FPG escape are my own work.
@@ -271,6 +271,7 @@ repeating the levels infinitely, and searching the visible level of each pixel f
 
 #### Others
 - Gradient editor, wave and random generator of the palette.
+- 40 palette presets of the themes : Nature, Cosmos & Minerals, Metal & Retro, and Pastel & Patterns.
 - Port of `HNRE` and `Modular Iteration` to the Compute Shader.
 - Exact gradient of the slope, calculated from the iterations of each level.
 
