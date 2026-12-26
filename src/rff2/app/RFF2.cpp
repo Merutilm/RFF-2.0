@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-08-08.
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "RFF2.hpp"
@@ -18,7 +18,7 @@
 #include "../preset/shader/bloom/ShdBloomPresets.hpp"
 #include "../preset/shader/color/ShdColorPresets.hpp"
 #include "../preset/shader/fog/ShdFogPresets.hpp"
-#include "../preset/shader/palette/ShdPalettePresets.hpp"
+#include "../preset/shader/palette/ShdLegacyPalettePresets.hpp"
 #include "../preset/shader/stripe/ShdStripePresets.hpp"
 #include "../preset/shader/surface/ShdSurfacePresets.hpp"
 #include "../util/ImGuiUtils.hpp"
@@ -272,7 +272,8 @@ namespace merutilm::rff2 {
                                                                  Constants::Fractal::HNRE_INTERFERENCE_TOLERANCE_POWER}},
                         .render = {.display = RndDisplayPresets::Low().genDisplay(),
                                    .computeShader = RndComputePresets::None().genComputeShader()},
-                        .shader = {.palette = ShdPalettePresets::LongStrata().genPalette(),
+                        .shader = {.palette =
+                                           ShdLegacyPalettePresets(ShdLegacyPalettePresets::Type::LONG_STRATA).genPalette(),
                                    .stripe = ShdStripePresets::Disabled().genStripe(),
                                    .surface = ShdSurfacePresets::Disabled().genSurface(),
                                    .color = ShdColorPresets::Disabled().genColor(),
@@ -317,7 +318,8 @@ namespace merutilm::rff2 {
                                                             Constants::Fractal::HNRE_INTERFERENCE_TOLERANCE_POWER}},
                 .render = {.display = RndDisplayPresets::High().genDisplay(),
                            .computeShader = RndComputePresets::None().genComputeShader()},
-                .shader = {.palette = ShdPalettePresets::LongStrata().genPalette(),
+                .shader = {.palette =
+                                   ShdLegacyPalettePresets(ShdLegacyPalettePresets::Type::LONG_STRATA).genPalette(),
                            .stripe = ShdStripePresets::Disabled().genStripe(),
                            .surface = ShdSurfacePresets::Disabled().genSurface(),
                            .color = ShdColorPresets::Disabled().genColor(),

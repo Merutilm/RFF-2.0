@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 9/27/26.
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "RFFShaderBinary.hpp"
@@ -8,7 +8,7 @@
 #include "../preset/shader/bloom/ShdBloomPresets.hpp"
 #include "../preset/shader/color/ShdColorPresets.hpp"
 #include "../preset/shader/fog/ShdFogPresets.hpp"
-#include "../preset/shader/palette/ShdPalettePresets.hpp"
+#include "../preset/shader/palette/ShdLegacyPalettePresets.hpp"
 #include "../preset/shader/stripe/ShdStripePresets.hpp"
 #include "../preset/shader/surface/ShdSurfacePresets.hpp"
 #include "vulkan-helper/base/vkh.hpp"
@@ -16,7 +16,9 @@
 namespace merutilm::rff2 {
 
     const RFFShaderBinary RFFShaderBinary::DEFAULT =
-            RFFShaderBinary{ShaderSettings{.palette = ShdPalettePresets::LongRandom64().genPalette(),
+            RFFShaderBinary{ShaderSettings{.palette =
+                                                   ShdLegacyPalettePresets(ShdLegacyPalettePresets::Type::LONG_RANDOM_64)
+                                                           .genPalette(),
                                            .stripe = ShdStripePresets::Disabled().genStripe(),
                                            .surface = ShdSurfacePresets::Disabled().genSurface(),
                                            .color = ShdColorPresets::Disabled().genColor(),

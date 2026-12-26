@@ -1,137 +1,39 @@
 //
 // Created by Merutilm on 2025-05-27.
-// Modified by Claude Opus 5.6 on 2026-12-24.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
 
-#include "../../../settings/ShdPaletteSettings.h"
-#include "../../Presets.hpp"
+#include "ShdCosmosPalettePresets.hpp"
+#include "ShdLegacyPalettePresets.hpp"
+#include "ShdNaturePalettePresets.hpp"
+#include "ShdPatternPalettePresets.hpp"
+#include "ShdRetroPalettePresets.hpp"
 
 
 namespace merutilm::rff2::ShdPalettePresets {
 
-
-    struct Classic1 final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-    struct Classic2 final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-    struct Cinematic final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-    struct Desert final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-
-    struct LongRandom64 final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-    struct LongRainbow7 final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-
-    struct Rainbow final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-    // the palettes below have multiple levels, or the powers
-
-    struct Aurora final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-    struct Marble final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-    struct Neon final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-    struct NeonRainbow final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-    struct Sediment final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-    struct RecursiveEmber final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-    struct RecursiveSpectrum final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
-
-    /**
-     * The colors of the other presets are placed from the period of 1.8e7 to 1e35, and the highest level is repeated with
-     * the longer periods. It is for the maps which have both of very large and very small differences of the iterations.
-     */
-    struct LongStrata final : Presets::ShaderPresets::PalettePreset {
-        [[nodiscard]] std::string getName() const override;
-
-        [[nodiscard]] bool isIntervalFixed() const override;
-
-        [[nodiscard]] ShdPaletteSettings genPalette() const override;
-    };
+    /** Visits the palettes of a single theme. See forEach() */
+    template<typename Theme, typename H, typename F>
+    void forEachOf(H &&header, F &&func) {
+        header(Theme::THEME);
+        for (size_t i = 0; i < Theme::NAMES.size(); ++i) {
+            func(Theme(static_cast<Theme::Type>(i)));
+        }
+    }
 
     /**
      * Visits all palette presets in the order of the menu.
+     * @param header called with the name of the theme, before its presets
      * @param func called with the preset
      */
-    template<typename F>
-    void forEach(F &&func) {
-        func(Classic1());
-        func(Classic2());
-        func(Cinematic());
-        func(Desert());
-        func(LongRandom64());
-        func(LongRainbow7());
-        func(Rainbow());
-        func(Aurora());
-        func(Marble());
-        func(Neon());
-        func(NeonRainbow());
-        func(Sediment());
-        func(RecursiveEmber());
-        func(RecursiveSpectrum());
-        func(LongStrata());
+    template<typename H, typename F>
+    void forEach(H &&header, F &&func) {
+        forEachOf<ShdLegacyPalettePresets>(header, func);
+        forEachOf<ShdNaturePalettePresets>(header, func);
+        forEachOf<ShdCosmosPalettePresets>(header, func);
+        forEachOf<ShdRetroPalettePresets>(header, func);
+        forEachOf<ShdPatternPalettePresets>(header, func);
     }
 }

@@ -20,7 +20,11 @@ add_executable(
         ${CMAKE_SOURCE_DIR}/src/rff2/app/FnRender.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/app/FnShader.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/app/FnExplore.cpp
-        ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/palette/ShdPalettePresets.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/palette/ShdCosmosPalettePresets.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/palette/ShdLegacyPalettePresets.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/palette/ShdNaturePalettePresets.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/palette/ShdPatternPalettePresets.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/palette/ShdRetroPalettePresets.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/fog/ShdFogPresets.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/color/ShdColorPresets.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/surface/ShdSurfacePresets.cpp

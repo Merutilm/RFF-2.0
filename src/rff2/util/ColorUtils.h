@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-05-08.
-// Modified by Claude Opus 5.6 on 2026-12-24.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -18,6 +18,9 @@ namespace merutilm::rff2 {
         ColorUtils() = delete;
 
         static glm::vec4 random();
+
+        /** @param rgb 0xRRGGBB */
+        static glm::vec4 fromHex(uint32_t rgb);
 
         template<typename F> requires std::is_invocable_r_v<float, F, float>
         static glm::vec4 forEachExceptAlpha(const glm::vec4 &src, F &&func);
@@ -38,6 +41,10 @@ namespace merutilm::rff2 {
 
     inline glm::vec4 ColorUtils::random() {
         return glm::vec4{rff_random::random_f(), rff_random::random_f(), rff_random::random_f(), 1};
+    }
+
+    inline glm::vec4 ColorUtils::fromHex(const uint32_t rgb) {
+        return glm::vec4{(rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, 0xFF} / 255.0f;
     }
 
     template<typename F> requires std::is_invocable_r_v<float, F, float>

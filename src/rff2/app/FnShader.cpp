@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-05-16.
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "FnShader.hpp"
@@ -658,7 +658,7 @@ namespace merutilm::rff2 {
         if (!ImGui::BeginPopup("##levelPreset"))
             return false;
         bool changed = false;
-        ShdPalettePresets::forEach([&](const auto &preset) {
+        ShdPalettePresets::forEach(ImGui::SeparatorText, [&](const auto &preset) {
             if (!ImGui::Selectable(preset.getName().data()))
                 return;
             const ShdPaletteSettings source = preset.genPalette();

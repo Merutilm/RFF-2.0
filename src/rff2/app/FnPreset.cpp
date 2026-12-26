@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 7/14/26.
-// Modified by Claude Opus 5.6 on 2026-12-24.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "FnPreset.hpp"
@@ -84,9 +84,10 @@ namespace merutilm::rff2 {
     }
     void FnPreset::shader(RFF2 &app) {
         ImGuiUtils::BeginSettings("Shader");
-        if (ImGuiUtils::BeginPresetExecutor("Palette")) {
-            ShdPalettePresets::forEach([&](const auto &preset) { ImGuiUtils::AddPresetExecutor(app, preset); });
-            ImGuiUtils::EndPresetExecutor();
+        if (ImGuiUtils::BeginPresetDropdown("Palette")) {
+            ShdPalettePresets::forEach(ImGui::SeparatorText,
+                                       [&](const auto &preset) { ImGuiUtils::AddPresetDropdownItem(app, preset); });
+            ImGuiUtils::EndPresetDropdown();
         }
         if(ImGuiUtils::BeginPresetExecutor("Stripe")) {
             ImGuiUtils::AddPresetExecutor(app, ShdStripePresets::Disabled());

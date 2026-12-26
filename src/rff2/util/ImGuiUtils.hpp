@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 10/7/26.
-// Modified by Claude Opus 5.6 on 2026-12-24.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -161,6 +161,30 @@ namespace merutilm::rff2::ImGuiUtils {
         const std::string name = preset.getName();
         ImGui::TableNextColumn();
         if (ImGui::Button(name.data(), ImVec2(-FLT_MIN, 0))) {
+            app.applyPreset(preset);
+        }
+    }
+
+
+    /** Same as BeginPresetExecutor(), but the presets are in the dropdown. Use it if there are too many presets. */
+    static bool BeginPresetDropdown(const char *txt) {
+        BeginSettings(txt);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (!ImGui::BeginCombo("##preset", "Load Preset...", ImGuiComboFlags_HeightLarge)) {
+            EndSettings();
+            return false;
+        }
+        return true;
+    }
+    static void EndPresetDropdown() {
+        ImGui::EndCombo();
+        EndSettings();
+    }
+
+
+    template<typename App, typename Preset>
+    static void AddPresetDropdownItem(App &app, Preset preset) {
+        if (ImGui::Selectable(preset.getName().data())) {
             app.applyPreset(preset);
         }
     }
