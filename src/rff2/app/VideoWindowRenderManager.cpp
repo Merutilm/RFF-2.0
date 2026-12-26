@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-09-06.
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "VideoWindowRenderManager.hpp"
@@ -32,8 +32,7 @@ namespace merutilm::rff2 {
         combine.setLogIterations(true, keyframe->hasZoomed() ? std::span(zoomedMap.map->logIterations)
                                                              : std::span<const double>());
 
-        const bool useModular = targetSettings.fractal.perturbation.modularIteration;
-        const auto key = useModular ? ModularIterationKey::from(targetSettings.shader) : ModularIterationKey{};
+        const auto key = ModularIterationKey::from(targetSettings.shader);
         for (size_t i = 0; i < VIDEO_MODULAR_CHANNELS; ++i) {
             // the shader uses the next palette only if the interval of the palette is automatic
             if (i == NEXT_PALETTE_CHANNEL ? key.isDifference(static_cast<size_t>(ModularChannel::PALETTE))
@@ -51,13 +50,17 @@ namespace merutilm::rff2 {
     void VideoWindowRenderManager::applyAutoInterval(const double currentFrame, const double currentSec) const {
         // only the normal map is used if the frame is smaller than 1. The zoomed map is dominant at the integer frame.
         const double ratio = currentFrame < 1 ? 0 : 1 - (currentFrame - std::floor(currentFrame));
-        const auto sources = AutoIntervalSource::from(targetSettings.shader);
+        const auto sources = AutoIntervalSources::from(targetSettings.shader);
         const auto key = ModularIterationKey::from(targetSettings.shader);
         AutoIntervals intervals;
         for (size_t i = 0; i < MODULAR_CHANNELS; ++i) {
             intervals[i] = AutoInterval::interpolate(sources[i].iterationColoring, keyframe->normal.intervals[i],
                                                      keyframe->zoomed.intervals[i], ratio, key.lengths[i]);
         }
+        intervals.edgeGlow = AutoInterval::interpolate(sources.edgeGlow.iterationColoring,
+                                                       keyframe->normal.intervals.edgeGlow,
+                                                       keyframe->zoomed.intervals.edgeGlow, ratio,
+                                                       key.lengths[static_cast<size_t>(ModularChannel::SLOPE)]);
         // the palette is not interpolated, because all colors between two maps would be displayed
         const auto &[palette, nextPalette] = std::tie(keyframe->palette, keyframe->nextPalette);
         intervals[static_cast<size_t>(ModularChannel::PALETTE)] = palette.interval;
@@ -99,15 +102,16 @@ namespace merutilm::rff2 {
         renderer->descriptorStorage->color->set(targetSettings.shader.color);
         renderer->descriptorStorage->fog->set(targetSettings.shader.fog);
         renderer->descriptorStorage->bloom->set(targetSettings.shader.bloom);
+        renderer->descriptorStorage->lightRays->set(targetSettings.shader.lightRays);
+        renderer->descriptorStorage->toneMapping->set(targetSettings.shader.toneMapping);
         renderer->descriptorStorage->noiseReduction->set(targetSettings.shader.noiseReduction);
         renderer->descriptorStorage->video->setDefaultZoomIncrement(targetSettings.video.data.defaultZoomIncrement);
 
         //unique
-        const bool useModular = targetSettings.fractal.perturbation.modularIteration;
-        renderer->computeCombine2Map->set2MapSize(videoExtent, useModular ? VIDEO_MODULAR_CHANNELS : 0);
+        renderer->computeCombine2Map->set2MapSize(videoExtent);
         // the palette is already applied to the combined image
         renderer->descriptorStorage->iteration->resetModularBuffer(videoExtent.width, videoExtent.height,
-                                                                   useModular ? MODULAR_CHANNELS : 0);
+                                                                   MODULAR_CHANNELS);
     }
 
     void VideoWindowRenderManager::setTime(const double currentSec) const { renderer->currentSec = currentSec; }
@@ -196,6 +200,9 @@ namespace merutilm::rff2 {
                                                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                                                                  VK_IMAGE_USAGE_SAMPLED_BIT |
                                                                  VK_IMAGE_USAGE_STORAGE_BIT));
+        sharedImg.appendMultiframeImageContext(MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_LIGHT_RAYS,
+                                               iiiGetter(blurredImageExtent, VK_FORMAT_R8G8B8A8_UNORM,
+                                                         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT));
     }
 
 

@@ -1,5 +1,5 @@
 //
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 #pragma once
 #include <glm/glm.hpp>
@@ -26,5 +26,13 @@ namespace merutilm::rff2 {
         float waveStrength;
 
         ShdAutoIntervalSettings autoInterval = {}; // divides the difference of the iterations, before multiplying depth
+
+        // the colors of the thin film, like the soap bubble
+        float iridescenceStrength = 0;
+        float iridescenceThickness = 400; // in nanometers
+        float iridescenceVariation = 0.5f; // how much the thickness depends on the direction of the slope
+
+        float metallicStrength = 0;
+        float metallicRoughness = 0.3f;
     };
 }

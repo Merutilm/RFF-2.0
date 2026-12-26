@@ -8,56 +8,76 @@
 #include <format>
 
 #include <cassert>
-#include "../algorithm/MB2Locator.hpp"
-#include "../util/ImGuiUtils.hpp"
+#include "../../algorithm/MB2Locator.hpp"
+#include "SettingsPanel.hpp"
 
 namespace merutilm::rff2 {
 
 
-    void FnExplore::recompute(RFF2 &app) {
-        if (ImGui::Button("Recompute", ImVec2(-FLT_MIN, 0))) {
-            return app.getRequests().requestRecompute();
+    void FnExplore::recompute(RFF2 &app, const float width, const bool required) {
+        ImGui::PushStyleColor(ImGuiCol_Button,
+                              required ? Constants::UI::ACCENT_COLOR : ImGui::GetColorU32(ImGuiCol_Button));
+        if (ImGui::Button(required ? "Apply Changes##action" : "Recompute##action", ImVec2(width, 0))) {
+            app.getRequests().requestRecompute();
         }
+        ImGui::PopStyleColor();
+        if (required && ImGui::IsItemHovered())
+            ImGui::SetTooltip("The settings of the fractal are changed. They are applied by the next calculation.");
     }
-    void FnExplore::regenerateApprox(RFF2 &app) {
-        if (ImGui::Button("Regenerate Approximation", ImVec2(-FLT_MIN, 0))) {
-            return app.getRequests().requestRecompute(RecomputeMode::APPROX);
-        }
+
+    void FnExplore::regenerateApprox(RFF2 &app, SettingsPanel &panel) {
+        if (panel.button("Regenerate Approximation"))
+            app.getRequests().requestRecompute(RecomputeMode::APPROX);
     }
     void FnExplore::reset(RFF2 &app) {
+        if (ImGui::Button("Reset All"))
+            ImGui::OpenPopup("Reset All Settings");
+        if (!ImGui::BeginPopupModal("Reset All Settings", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            return;
 
-        if (ImGui::Button("Reset", ImVec2(-FLT_MIN, 0))) {
+        ImGui::TextUnformatted("The location and all settings will be the default.\nThis cannot be undone.");
+        ImGui::Spacing();
+        if (ImGui::Button("Reset", ImVec2(140, 0))) {
             app.getRequests().requestDefaultSettings();
             app.getRequests().requestResize(app.rootWindowContext->getSwapchain().getSwapchainExtent());
 
             app.getRequests().requestShader();
             app.getRequests().requestRecompute();
+            ImGui::CloseCurrentPopup();
         }
+        ImGui::SameLine();
+        if (ImGui::Button("Keep", ImVec2(140, 0)))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
     }
-    void FnExplore::cancelRender(RFF2 &app) {
-        if (ImGui::Button("Cancel", ImVec2(-FLT_MIN, 0))) {
+
+    void FnExplore::cancelRender(RFF2 &app, const float width) {
+        ImGui::PushStyleColor(ImGuiCol_Button, Constants::UI::CANCEL_COLOR);
+        if (ImGui::Button("Cancel##action", ImVec2(width, 0))) {
             app.getState().cancel();
         }
+        ImGui::PopStyleColor();
     }
-    void FnExplore::moveCursorToCenter(RFF2 &app) {
-        if (ImGui::Checkbox("Auto Move Cursor To Center", &app.getSettings().explore.autoMoveCursorToCenter) &&
+    void FnExplore::moveCursorToCenter(RFF2 &app, SettingsPanel &panel) {
+        if (panel.checkbox("Auto Move Cursor", &app.getSettings().explore.autoMoveCursorToCenter) &&
             app.getSettings().explore.autoMoveCursorToCenter) {
             app.moveCursorToCenter();
         }
+        panel.help("Moves the cursor to the center of the image after the location is changed.");
     }
 
-    void FnExplore::reuseReference(RFF2 &app) {
-        auto &frt = app.getSettings().fractal;
-        ImGui::Checkbox("Reuse Reference", &frt.reference.reuse);
+    void FnExplore::reuseReference(RFF2 &app, SettingsPanel &panel) {
+        panel.checkbox("Reuse Reference", &app.getSettings().fractal.reference.reuse);
+        panel.help("Keeps the current reference while moving, so only the pixels are calculated.");
     }
 
-    void FnExplore::moveToCenter(RFF2 &app) {
+    void FnExplore::moveToCenter(RFF2 &app, SettingsPanel &panel) {
         const auto renderData = app.getCurrentRenderData();
         auto &frt = app.getSettings().fractal;
         const bool disable = !renderData || !renderData->getReference() || frt.hnre.lockLocationForHNRELoop;
         if (disable)
             ImGui::BeginDisabled();
-        if (!frt.reference.reuse && ImGui::Button("Move To Center", ImVec2(-FLT_MIN, 0))) {
+        if (!frt.reference.reuse && panel.button("Move To Center", ImVec2(-FLT_MIN, 0))) {
             assert(renderData->getReference());
             const int64_t exp10 = Perturbator::logZoomToExp10(frt.general.logZoom);
             frt.reference.center.set_exp10(exp10);
@@ -70,7 +90,7 @@ namespace merutilm::rff2 {
     }
 
 
-    void FnExplore::goToOriginalReference(RFF2 &app) {
+    void FnExplore::goToOriginalReference(RFF2 &app, SettingsPanel &panel) {
 
         const auto renderData = app.getCurrentRenderData();
 
@@ -79,7 +99,7 @@ namespace merutilm::rff2 {
         const bool disable = !renderData || !renderData->getReference() || frt.hnre.lockLocationForHNRELoop;
         if (disable)
             ImGui::BeginDisabled();
-        if (frt.reference.reuse && ImGui::Button("Go to Original Reference", ImVec2(-FLT_MIN, 0))) {
+        if (frt.reference.reuse && panel.button("Go to Original Reference", ImVec2(-FLT_MIN, 0))) {
             assert(renderData->getReference());
             frt.reference.center = renderData->getReference()->c;
             frt.general.logZoom = renderData->getReference()->generalSettings.logZoom;
@@ -89,7 +109,7 @@ namespace merutilm::rff2 {
             ImGui::EndDisabled();
     }
 
-    void FnExplore::locateCenteredReference(RFF2 &app) {
+    void FnExplore::locateCenteredReference(RFF2 &app, SettingsPanel &panel) {
 
         const auto data = app.getCurrentRenderData();
         Settings &settings = app.getSettings();
@@ -98,7 +118,7 @@ namespace merutilm::rff2 {
         if (disable)
             ImGui::BeginDisabled();
 
-        if (!settings.fractal.reference.reuse && ImGui::Button("Locate Centered Reference", ImVec2(-FLT_MIN, 0))) {
+        if (!settings.fractal.reference.reuse && panel.button("Locate Centered Reference", ImVec2(-FLT_MIN, 0))) {
             ParallelRenderState &state = app.getState();
 
             state.createThread([&app, &settings, s = settings] {
@@ -133,7 +153,7 @@ namespace merutilm::rff2 {
             ImGui::EndDisabled();
     }
 
-    void FnExplore::locateMinibrot(RFF2 &app) {
+    void FnExplore::locateMinibrot(RFF2 &app, SettingsPanel &panel) {
 
         Settings &settings = app.getSettings();
         const auto data = app.getCurrentRenderData();
@@ -142,12 +162,13 @@ namespace merutilm::rff2 {
             ImGui::BeginDisabled();
 
         if (!settings.fractal.reference.reuse) {
-            ImGui::Separator();
+            if (!panel.isSearching())
+                ImGui::Spacing();
 
-            ImGui::Checkbox("Burst-locate", &settings.explore.locator.burst);
-            ImGuiUtils::HelpMarker("It significantly increases locate speed at the expense of stability.");
+            panel.checkbox("Burst-locate", &settings.explore.locator.burst);
+            panel.help("It significantly increases locate speed at the expense of stability.");
 
-            if (ImGui::Button("Locate Minibrot", ImVec2(-FLT_MIN, 0))) {
+            if (panel.button("Locate Minibrot", ImVec2(-FLT_MIN, 0), true)) {
 
                 app.getState().cancel();
                 app.getState().createThread([&app, &settings, s = settings] {
@@ -174,4 +195,16 @@ namespace merutilm::rff2 {
             ImGui::EndDisabled();
     }
 
+
+    void FnExplore::minibrot(RFF2 &app, SettingsPanel &panel) {
+        if (!panel.beginCard("Minibrot"))
+            return;
+        reuseReference(app, panel);
+        moveCursorToCenter(app, panel);
+        locateMinibrot(app, panel);
+        moveToCenter(app, panel);
+        goToOriginalReference(app, panel);
+        locateCenteredReference(app, panel);
+        panel.endCard();
+    }
 } // namespace merutilm::rff2

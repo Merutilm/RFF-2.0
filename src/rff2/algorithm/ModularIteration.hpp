@@ -109,10 +109,11 @@ namespace merutilm::rff2 {
                                 useStripe ? getLength(stripe.autoInterval, stripe.secondIntervalCycles,
                                                       stripe.secondInterval)
                                           : 0,
-                                surface.depth != 0 || palette.isFadedByPixel() ? 1.0 : 0.0},
+                                shader.isGradientUsed() ? 1.0 : 0.0},
                     .automatic = {palette.autoInterval.use && palette.iterationColoring == LINEAR,
                                   stripe.autoInterval.use && useStripe, stripe.autoInterval.use && useStripe,
-                                  surface.autoInterval.use && surface.depth != 0},
+                                  (surface.autoInterval.use && surface.depth != 0) ||
+                                          (shader.edgeGlow.autoInterval.use && shader.edgeGlow.isUsed())},
                     .singleIterationColoring = palette.singleIterationColoring,
                     .paletteLayers = PaletteLayerKey::from(palette, layers)};
         }

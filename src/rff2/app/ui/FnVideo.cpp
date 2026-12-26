@@ -7,78 +7,83 @@
 
 #include <future>
 
-#include "../constants/Constants.hpp"
-#include "../io/RFFLocationBinary.hpp"
-#include "../io/RFFStaticMapBinary.hpp"
-#include "../preset/shader/bloom/ShdBloomPresets.hpp"
-#include "../preset/shader/fog/ShdFogPresets.hpp"
-#include "../preset/shader/stripe/ShdStripePresets.hpp"
-#include "../preset/shader/surface/ShdSurfacePresets.hpp"
-#include "../util/Utilities.h"
-#include "IOUtilities.h"
-#include "VideoWindow.hpp"
-#include "../util/ImGuiUtils.hpp"
+#include "../../constants/Constants.hpp"
+#include "../../io/RFFLocationBinary.hpp"
+#include "../../io/RFFStaticMapBinary.hpp"
+#include "../../preset/shader/bloom/ShdBloomPresets.hpp"
+#include "../../preset/shader/fog/ShdFogPresets.hpp"
+#include "../../preset/shader/stripe/ShdStripePresets.hpp"
+#include "../../preset/shader/surface/ShdSurfacePresets.hpp"
+#include "../../util/Utilities.h"
+#include "../IOUtilities.h"
+#include "../VideoWindow.hpp"
+#include "SettingsPanel.hpp"
 
 
 namespace merutilm::rff2 {
 
-    void FnVideo::dataSettings(RFF2 &app) {
+    void FnVideo::dataSettings(RFF2 &app, SettingsPanel &panel) {
 
-        ImGuiUtils::BeginSettings("Data Settings");
+        if (!panel.beginCard("Keyframes"))
+            return;
         auto &[defaultZoomIncrement, isStatic] = app.getSettings().video.data;
 
-        if (ImGui::InputDouble("Default Zoom Increment", &defaultZoomIncrement)) {
+        if (panel.inputDouble("Zoom Increment", &defaultZoomIncrement)) {
             defaultZoomIncrement = std::clamp(defaultZoomIncrement, 1.25, 8.0);
         }
 
-        ImGuiUtils::HelpMarker("Set the log-Zoom interval between two adjacent video keyframes.");
+        panel.help("Set the log-Zoom interval between two adjacent video keyframes.");
 
-        ImGui::Checkbox("Static data", &isStatic);
-        ImGuiUtils::HelpMarker("Generates using .png image instead of data file. all shaders will be disabled "
-                                   "when trying to generate video data.\n"
-                                   "The keyframes of the HNRE loop can be generated only if this is turned on.");
-        ImGuiUtils::EndSettings();
+        panel.checkbox("Static Data", &isStatic);
+        panel.help("Generates using .png image instead of data file. all shaders will be disabled "
+                   "when trying to generate video data.\n"
+                   "The keyframes of the HNRE loop can be generated only if this is turned on.");
+        generateVidKeyframes(app, panel);
+        panel.endCard();
     }
-    void FnVideo::animationSettings(RFF2 &app) {
+    void FnVideo::animationSettings(RFF2 &app, SettingsPanel &panel) {
 
-        ImGuiUtils::BeginSettings("Animation Settings");
+        if (!panel.beginCard("Animation"))
+            return;
         auto &[overZoom, showText, mps, paletteSmoothing] = app.getSettings().video.animation;
-        ImGui::InputFloat("Over Zoom", &overZoom);
-        ImGuiUtils::HelpMarker("Zoom the final video data.");
+        panel.inputFloat("Over Zoom", &overZoom);
+        panel.help("Zoom the final video data.");
 
-        ImGui::Checkbox("Show Text", &showText);
-        ImGuiUtils::HelpMarker("Show the text on video.");
+        panel.checkbox("Show Text", &showText);
+        panel.help("Show the text on video.");
 
-        ImGui::InputFloat("Zoom Speed", &mps);
-        ImGuiUtils::HelpMarker("Sets the zoom speed, Number of Map(.rfm) data used per second in video");
+        panel.inputFloat("Zoom Speed", &mps);
+        panel.help("Sets the zoom speed, Number of Map(.rfm) data used per second in video");
 
-        if (ImGui::InputScalar("Palette Smoothing", ImGuiDataType_U32, &paletteSmoothing)) {
+        if (panel.inputScalar("Palette Smoothing", ImGuiDataType_U32, &paletteSmoothing)) {
             paletteSmoothing = std::clamp(paletteSmoothing, 1u, Constants::Fractal::MAX_PALETTE_SMOOTHING);
         }
-        ImGuiUtils::HelpMarker("Number of Map(.rfm) data to change the color of the same point, used by the automatic interval.\n"
-                               "The colors change slowly if this is large, but they are less evenly distributed.");
-        ImGuiUtils::EndSettings();
+        panel.help("Number of Map(.rfm) data to change the color of the same point, used by the automatic interval.\n"
+                   "The colors change slowly if this is large, but they are less evenly distributed.");
+        panel.endCard();
     }
-    void FnVideo::exportSettings(RFF2 &app) {
+    void FnVideo::exportSettings(RFF2 &app, SettingsPanel &panel) {
 
-        ImGuiUtils::BeginSettings("Export Settings");
+        if (!panel.beginCard("Export"))
+            return;
         auto &[fps, quality] = app.getSettings().video.exportation;
-        ImGui::InputFloat("FPS", &fps);
-        ImGuiUtils::HelpMarker("Set the fps of the video to export.");
-        if (ImGui::InputScalar("Quality", ImGuiDataType_U16, &quality)) {
+        panel.inputFloat("FPS", &fps);
+        panel.help("Set the fps of the video to export.");
+        if (panel.inputScalar("Quality", ImGuiDataType_U16, &quality)) {
             quality = std::clamp(quality, Constants::VideoConfig::MIN_QUALITY, Constants::VideoConfig::MAX_QUALITY);
         }
-        ImGuiUtils::HelpMarker("Sets the quality of the video to export, 1 to 51.\n"
-                               "The quality is better and the file is larger if this is small.\n"
-                               "It is used only if the video is encoded by the GPU (NVENC).");
-        ImGuiUtils::EndSettings();
+        panel.help("Sets the quality of the video to export, 1 to 51.\n"
+                   "The quality is better and the file is larger if this is small.\n"
+                   "It is used only if the video is encoded by the GPU (NVENC).");
+        exportZoomingVideo(app, panel);
+        panel.endCard();
     }
-    void FnVideo::generateVidKeyframes(RFF2 &app) {
+    void FnVideo::generateVidKeyframes(RFF2 &app, SettingsPanel &panel) {
         if (!app.getKeyframeProgressInfo().keyframeGenerating) {
             // the map file cannot contain the levels omitted by the loop, but the image does not require them
             const bool isStatic = app.getSettings().video.data.isStatic;
             ImGui::BeginDisabled(app.getSettings().fractal.hnre.lockLocationForHNRELoop && !isStatic);
-            const bool clicked = ImGui::Button("Generate Video Keyframes", ImVec2(-FLT_MIN, 0));
+            const bool clicked = panel.button("Generate Video Keyframes", ImVec2(-FLT_MIN, 0), true);
             ImGui::EndDisabled();
             if (clicked) {
                 auto dirPtr = IOUtilities::ioDirectoryDialog();
@@ -104,10 +109,13 @@ namespace merutilm::rff2 {
                     const VideoSettings &videoSettings = settings.video;
 
                     if (isStatic) {
-                        settings.shader.stripe = ShdStripePresets::Disabled().genStripe();
-                        settings.shader.surface = ShdSurfacePresets::Disabled().genSurface();
-                        settings.shader.fog = ShdFogPresets::Disabled().genFog();
-                        settings.shader.bloom = ShdBloomPresets::Disabled().genBloom();
+                        settings.shader.stripe = ShdStripePresets(ShdStripePresets::Type::DISABLED).genStripe();
+                        settings.shader.surface = ShdSurfacePresets(ShdSurfacePresets::Type::DISABLED).genSurface();
+                        settings.shader.edgeGlow = {};
+                        settings.shader.fog = ShdFogPresets(ShdFogPresets::Type::DISABLED).genFog();
+                        settings.shader.bloom = ShdBloomPresets(ShdBloomPresets::Type::DISABLED).genBloom();
+                        settings.shader.lightRays = {};
+                        settings.shader.toneMapping = {};
                         app.getRequests().requestShader();
                         thread.waitUntil([&app] { return !app.getRequests().shaderRequested; });
                     }
@@ -204,15 +212,15 @@ namespace merutilm::rff2 {
 
 
         if (app.getKeyframeProgressInfo().keyframeGenerating) {
-            if (ImGui::Button("Mark Current Keyframe As Completed", ImVec2(-FLT_MIN, 0))) {
+            if (panel.button("Mark Current Keyframe As Completed", ImVec2(-FLT_MIN, 0))) {
                 std::scoped_lock lock(app.getKeyframeProgressInfo().mutex);
                 app.getKeyframeProgressInfo().setCurrentframeAsCompleted = true;
                 app.getBackgroundThreads().notifyAll();
             }
         }
     }
-    void FnVideo::exportZoomingVideo(RFF2 &app) {
-        if (ImGui::Button("Export Zooming Video", ImVec2(-FLT_MIN, 0))) {
+    void FnVideo::exportZoomingVideo(RFF2 &app, SettingsPanel &panel) {
+        if (panel.button("Export Zooming Video", ImVec2(-FLT_MIN, 0), true)) {
             auto openPtr = IOUtilities::ioDirectoryDialog();
 
             if (openPtr == nullptr) {
@@ -237,7 +245,7 @@ namespace merutilm::rff2 {
         if (ratio > 0) {
             std::scoped_lock lock(mutex);
             ImGui::ProgressBar(static_cast<float>(ratio));
-            ImGui::Text("%s", remainedTimeStr.data());
+            panel.text("%s", remainedTimeStr.data());
         }
     }
 

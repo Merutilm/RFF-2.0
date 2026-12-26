@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 8/29/26.
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -212,6 +212,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
 
                 setAutoInterval(iterUBOHost, i, interval, phase, sources[i].period);
             }
+            iterUBOHost.set<double>(DescIteration::TARGET_UBO_ITERATION_EDGE_GLOW_LENGTH, intervals.edgeGlow.length);
             autoIntervals = intervals;
             iterUBO.update();
         }
@@ -387,6 +388,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
             stripeUBOHost.set(DescStripe::TARGET_STRIPE_OFFSET, stripe.offset);
             stripeUBOHost.set(DescStripe::TARGET_STRIPE_ANIMATION_SPEED, stripe.animationSpeed);
             stripeUBOHost.set(DescStripe::TARGET_STRIPE_ITERATION_COLORING, stripe.iterationColoring);
+            stripeUBOHost.set(DescStripe::TARGET_STRIPE_LINE_WIDTH, stripe.lineWidth);
             stripeUBO.update();
         }
     };
@@ -411,7 +413,26 @@ namespace merutilm::rff2::SharedDescriptorManager {
             surfaceUBOHost.set<glm::vec2>(DescFractalSurface::TARGET_SURFACE_WAVE_OFFSET, surface.waveOffset * mouseAdditionalZoom + mouseZoomOffset);
             surfaceUBOHost.set<float>(DescFractalSurface::TARGET_SURFACE_WAVE_SPEED, surface.waveSpeed);
             surfaceUBOHost.set<float>(DescFractalSurface::TARGET_SURFACE_WAVE_STRENGTH, surface.waveStrength);
+            surfaceUBOHost.set<float>(DescFractalSurface::TARGET_SURFACE_IRIDESCENCE_STRENGTH, surface.iridescenceStrength);
+            surfaceUBOHost.set<float>(DescFractalSurface::TARGET_SURFACE_IRIDESCENCE_THICKNESS, surface.iridescenceThickness);
+            surfaceUBOHost.set<float>(DescFractalSurface::TARGET_SURFACE_IRIDESCENCE_VARIATION, surface.iridescenceVariation);
+            surfaceUBOHost.set<float>(DescFractalSurface::TARGET_SURFACE_METALLIC_STRENGTH, surface.metallicStrength);
+            surfaceUBOHost.set<float>(DescFractalSurface::TARGET_SURFACE_METALLIC_ROUGHNESS, surface.metallicRoughness);
             surfaceUBO.updateMF(frameIndex);
+        }
+    };
+    struct DescManagerEdgeGlow : vkh::DescriptorTemplateManager {
+        using DescriptorTemplateManager::DescriptorTemplateManager;
+
+        void set(const ShdEdgeGlowSettings &edgeGlow, const float mouseAdditionalZoom, const uint32_t frameIndex) const {
+            using namespace SharedDescriptorTemplate;
+            auto &edgeGlowUBO = desc.get<vkh::Uniform>(0, DescEdgeGlow::BINDING_UBO_EDGE_GLOW);
+            auto &edgeGlowUBOHost = edgeGlowUBO.getHostObject();
+            edgeGlowUBOHost.set<float>(DescEdgeGlow::TARGET_EDGE_GLOW_STRENGTH, edgeGlow.strength);
+            edgeGlowUBOHost.set<float>(DescEdgeGlow::TARGET_EDGE_GLOW_DEPTH, edgeGlow.depth * mouseAdditionalZoom);
+            edgeGlowUBOHost.set<float>(DescEdgeGlow::TARGET_EDGE_GLOW_SHARPNESS, edgeGlow.sharpness);
+            edgeGlowUBOHost.set<glm::vec3>(DescEdgeGlow::TARGET_EDGE_GLOW_COLOR, edgeGlow.color);
+            edgeGlowUBO.updateMF(frameIndex);
         }
     };
     struct DescManagerColor : vkh::DescriptorTemplateManager {
@@ -457,6 +478,7 @@ namespace merutilm::rff2::SharedDescriptorManager {
             bloomUBOHost.set<float>(DescBloom::TARGET_BLOOM_RADIUS, bloom.radius);
             bloomUBOHost.set<float>(DescBloom::TARGET_BLOOM_SOFTNESS, bloom.softness);
             bloomUBOHost.set<float>(DescBloom::TARGET_BLOOM_INTENSITY, bloom.intensity);
+            bloomUBOHost.set<float>(DescBloom::TARGET_BLOOM_SATURATION, bloom.saturation);
             bloomUBO.update();
             vkh::BufferImageContextUtils::localize(wc.getCommandPool(), bloomUBO.getBufferContext());
             vkh::DescriptorUpdateQueue queue = vkh::DescriptorUpdater::createQueue();
@@ -464,6 +486,31 @@ namespace merutilm::rff2::SharedDescriptorManager {
                 desc.queue(queue, i, {}, {DescBloom::BINDING_UBO_BLOOM});
             }
             vkh::DescriptorUpdater::write(wc.core.getLogicalDevice().getLogicalDeviceHandle(), queue);
+        }
+    };
+    struct DescManagerLightRays : vkh::DescriptorTemplateManager {
+        using DescriptorTemplateManager::DescriptorTemplateManager;
+
+        void set(const ShdLightRaysSettings &lightRays) const {
+            using namespace SharedDescriptorTemplate;
+            auto &lightRaysUBO = desc.get<vkh::Uniform>(0, DescLightRays::BINDING_UBO_LIGHT_RAYS);
+            auto &lightRaysUBOHost = lightRaysUBO.getHostObject();
+            lightRaysUBOHost.set<float>(DescLightRays::TARGET_LIGHT_RAYS_INTENSITY, lightRays.intensity);
+            lightRaysUBOHost.set<float>(DescLightRays::TARGET_LIGHT_RAYS_LENGTH, lightRays.length);
+            lightRaysUBOHost.set<float>(DescLightRays::TARGET_LIGHT_RAYS_DECAY, lightRays.decay);
+            lightRaysUBOHost.set<glm::vec2>(DescLightRays::TARGET_LIGHT_RAYS_CENTER, lightRays.center);
+            lightRaysUBO.update();
+        }
+    };
+    struct DescManagerToneMapping : vkh::DescriptorTemplateManager {
+        using DescriptorTemplateManager::DescriptorTemplateManager;
+
+        void set(const ShdToneMappingSettings &toneMapping) const {
+            using namespace SharedDescriptorTemplate;
+            auto &toneMappingUBO = desc.get<vkh::Uniform>(0, DescToneMapping::BINDING_UBO_TONE_MAPPING);
+            auto &toneMappingUBOHost = toneMappingUBO.getHostObject();
+            toneMappingUBOHost.set<float>(DescToneMapping::TARGET_TONE_MAPPING_KNEE, toneMapping.knee);
+            toneMappingUBO.update();
         }
     };
     struct DescManagerNoiseReduction : vkh::DescriptorTemplateManager {

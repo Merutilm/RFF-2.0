@@ -71,7 +71,7 @@ These options are in `HNRE` in `Fractal` menu.
 The period must be at least `1000`, and at least `1000` times longer than the previous captured period.
 2. Keep zooming **inside the area of the captured Minibrot**. The matrix is generated automatically. \
 If you zoom out far from the captured Minibrot, the last captured period is ignored automatically, and `Reuse Reference` is turned off.
-3. `HNRE Interference Tolerance Power` is the strictness of the interference check. `2` means `1e-2`, and it is the default value. \
+3. `Interference Tolerance` is the strictness of the interference check. `2` means `1e-2`, and it is the default value. \
 `0` disables the check, which means `HNRE-Special`.
 
 - Set the tolerance **before** zooming. If you change it at a deep location, the location will be shifted.
@@ -250,7 +250,16 @@ The video is encoded by `NVENC` if an NVIDIA GPU is available, otherwise by the 
 
 ### Since 3.0
 The code and some shaders have been rewritten based on `AI-generated code`. 
-This accounts for approximately `41.4%` of the total source code. All of the following were implemented with `Claude Opus 5.6`.
+The lines of the source code are divided as follows. The lines which are only moved to another file are not counted as the AI.
+
+| | Lines | Ratio |
+|---|---:|---|
+| Implemented by me | 20,080 | `53.2%` of the current code |
+| Modified by AI | 1,648 | `4.4%` of the current code |
+| Added by AI | 16,048 | `42.5%` of the current code |
+| Deleted by AI | 2,193 | `9.4%` of the code before 3.0 |
+
+All of the following were implemented with `Claude Opus 5.6`.
 
 #### Based on my theory, design or idea
 - `HNRE-General` : The period matrix, push/pop of the levels, and the conditions that detect interference and FPG escape are my own work.
@@ -272,6 +281,8 @@ repeating the levels infinitely, and searching the visible level of each pixel f
 #### Others
 - Gradient editor, wave and random generator of the palette.
 - 40 palette presets of the themes : Nature, Cosmos & Minerals, Metal & Retro, and Pastel & Patterns.
+- Shader effects : Edge Glow, Iridescence, Metallic, Contour and other stripes, Light Rays, Tone Mapping, and their presets.
+- Settings panel : pages, cards, search and animations. The contents of the cards are based on the previous menus.
 - Port of `HNRE` and `Modular Iteration` to the Compute Shader.
 - Exact gradient of the slope, calculated from the iterations of each level.
 

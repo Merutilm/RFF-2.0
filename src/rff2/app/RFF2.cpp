@@ -21,18 +21,10 @@
 #include "../preset/shader/palette/ShdLegacyPalettePresets.hpp"
 #include "../preset/shader/stripe/ShdStripePresets.hpp"
 #include "../preset/shader/surface/ShdSurfacePresets.hpp"
-#include "../util/ImGuiUtils.hpp"
 #include "../util/Utilities.h"
 #include "../vulkan/GPCDownsampleForBlur.hpp"
 #include "../vulkan/SharedImageContextIndices.hpp"
 #include "../vulkan/desc/SharedDescriptorTemplate.hpp"
-#include "FnExplore.hpp"
-#include "FnFile.hpp"
-#include "FnFractal.hpp"
-#include "FnPreset.hpp"
-#include "FnRender.hpp"
-#include "FnShader.hpp"
-#include "FnVideo.hpp"
 #include "IOUtilities.h"
 #include "imgui.h"
 #include "nfd.hpp"
@@ -268,7 +260,6 @@ namespace merutilm::rff2 {
                                                 .mpa = ClcApproxPresets::UltraFast().genMPA(),
                                                 .perturbation = {.logMaxIteration = 3,
                                                                  .smoothIteration = true,
-                                                                 .modularIteration = true,
                                                                  .autoMaxIteration = true,
                                                                  .interiorDetectRadiusPower = 9,
                                                                  .autoIterationMultiplier = 100,
@@ -282,11 +273,11 @@ namespace merutilm::rff2 {
                                    .computeShader = RndComputePresets::None().genComputeShader()},
                         .shader = {.palette =
                                            ShdLegacyPalettePresets(ShdLegacyPalettePresets::Type::LONG_STRATA).genPalette(),
-                                   .stripe = ShdStripePresets::Disabled().genStripe(),
-                                   .surface = ShdSurfacePresets::Disabled().genSurface(),
-                                   .color = ShdColorPresets::Disabled().genColor(),
-                                   .fog = ShdFogPresets::Disabled().genFog(),
-                                   .bloom = ShdBloomPresets::Disabled().genBloom(),
+                                   .stripe = ShdStripePresets(ShdStripePresets::Type::DISABLED).genStripe(),
+                                   .surface = ShdSurfacePresets(ShdSurfacePresets::Type::DISABLED).genSurface(),
+                                   .color = ShdColorPresets(ShdColorPresets::Type::DISABLED).genColor(),
+                                   .fog = ShdFogPresets(ShdFogPresets::Type::DISABLED).genFog(),
+                                   .bloom = ShdBloomPresets(ShdBloomPresets::Type::DISABLED).genBloom(),
                                    .noiseReduction = {true, 2, 0.1f},
                                    .fractal3D = {false, 85, 0, 1, 0, 10.f}},
                         .video = {.data = {.defaultZoomIncrement = 2, .isStatic = false},
@@ -314,7 +305,6 @@ namespace merutilm::rff2 {
                                            .mpa = ClcApproxPresets::UltraFast().genMPA(),
                                            .perturbation = {.logMaxIteration = 3,
                                                             .smoothIteration = true,
-                                                            .modularIteration = true,
                                                             .autoMaxIteration = true,
                                                             .interiorDetectRadiusPower = 9,
                                                             .autoIterationMultiplier = 100,
@@ -328,11 +318,11 @@ namespace merutilm::rff2 {
                            .computeShader = RndComputePresets::None().genComputeShader()},
                 .shader = {.palette =
                                    ShdLegacyPalettePresets(ShdLegacyPalettePresets::Type::LONG_STRATA).genPalette(),
-                           .stripe = ShdStripePresets::Disabled().genStripe(),
-                           .surface = ShdSurfacePresets::Disabled().genSurface(),
-                           .color = ShdColorPresets::Disabled().genColor(),
-                           .fog = ShdFogPresets::Disabled().genFog(),
-                           .bloom = ShdBloomPresets::Disabled().genBloom(),
+                           .stripe = ShdStripePresets(ShdStripePresets::Type::DISABLED).genStripe(),
+                           .surface = ShdSurfacePresets(ShdSurfacePresets::Type::DISABLED).genSurface(),
+                           .color = ShdColorPresets(ShdColorPresets::Type::DISABLED).genColor(),
+                           .fog = ShdFogPresets(ShdFogPresets::Type::DISABLED).genFog(),
+                           .bloom = ShdBloomPresets(ShdBloomPresets::Type::DISABLED).genBloom(),
                            .noiseReduction = {.use = true, .similarCountThreshold = 2, .differenceThreshold = 0.1f},
                            .fractal3D = {.use = false,
                                          .altitude = 85,
@@ -581,6 +571,8 @@ namespace merutilm::rff2 {
         renderer->descriptorStorage->color->set(s.shader.color);
         renderer->descriptorStorage->fog->set(s.shader.fog);
         renderer->descriptorStorage->bloom->set(s.shader.bloom);
+        renderer->descriptorStorage->lightRays->set(s.shader.lightRays);
+        renderer->descriptorStorage->toneMapping->set(s.shader.toneMapping);
         renderer->descriptorStorage->noiseReduction->set(s.shader.noiseReduction);
         if (renderer->pixelIterationBuffer->applyShader(s.shader)) {
             renderer->updateStagingBuffer |= renderer->pixelIterationBuffer->fill();
@@ -702,125 +694,8 @@ namespace merutilm::rff2 {
 
 
     void RFF2::renderImGui() {
-
-        renderControlImGui();
-        renderStatusImGui();
-    }
-
-
-    void RFF2::renderControlImGui() {
-        if (!showControl)
-            return;
-        ImGui::SetNextWindowSizeConstraints(ImVec2(300, 200), ImVec2(1920, 1080));
-        ImGui::Begin("Control", nullptr);
-        if (ImGui::BeginTabBar("Control")) {
-            if (ImGuiUtils::BeginTabItem("File")) {
-                FnFile::saveShader(*this);
-                FnFile::saveMap(*this);
-                FnFile::saveImage(*this);
-                FnFile::saveLocation(*this);
-                FnFile::loadShader(*this);
-                FnFile::loadMap(*this);
-                FnFile::loadLocation(*this);
-                FnFile::autoSaveBackup(*this);
-                ImGuiUtils::EndTabItem();
-            }
-            if (ImGuiUtils::BeginTabItem("Fractal")) {
-                FnFractal::reference(*this);
-                FnFractal::iterations(*this);
-                FnFractal::mpa(*this);
-                FnFractal::automaticIterations(*this);
-                FnFractal::absoluteIterationMode(*this);
-                FnFractal::hnre(*this);
-
-                ImGuiUtils::EndTabItem();
-            }
-            if (ImGuiUtils::BeginTabItem("Render")) {
-                FnRender::setResolutionProperties(*this);
-                FnRender::setRenderProperties(*this);
-                FnRender::setComputeShader(*this);
-                ImGuiUtils::EndTabItem();
-            }
-            if (ImGuiUtils::BeginTabItem("Presets")) {
-                FnPreset::calculation(*this);
-                FnPreset::render(*this);
-                FnPreset::resolution(*this);
-                FnPreset::shader(*this);
-
-                ImGuiUtils::EndTabItem();
-            }
-            if (ImGuiUtils::BeginTabItem("Shader")) {
-                FnShader::palette(*this);
-                FnShader::stripe(*this);
-                FnShader::surface(*this);
-                FnShader::color(*this);
-                FnShader::fog(*this);
-                FnShader::bloom(*this);
-                FnShader::noiseReduction(*this);
-#ifdef USE_EXPERIMENTAL_3D
-                FnShader::fractal3D(*this);
-#endif
-                ImGuiUtils::EndTabItem();
-            }
-            if (ImGuiUtils::BeginTabItem("Video")) {
-                FnVideo::dataSettings(*this);
-                FnVideo::animationSettings(*this);
-                FnVideo::exportSettings(*this);
-                FnVideo::generateVidKeyframes(*this);
-                FnVideo::exportZoomingVideo(*this);
-                ImGuiUtils::EndTabItem();
-            }
-            if (ImGuiUtils::BeginTabItem("Explore")) {
-                FnExplore::recompute(*this);
-                FnExplore::regenerateApprox(*this);
-                FnExplore::reset(*this);
-                FnExplore::cancelRender(*this);
-                FnExplore::moveCursorToCenter(*this);
-                FnExplore::reuseReference(*this);
-                FnExplore::moveToCenter(*this);
-                FnExplore::goToOriginalReference(*this);
-                FnExplore::locateCenteredReference(*this);
-                FnExplore::locateMinibrot(*this);
-                ImGuiUtils::EndTabItem();
-            }
-            ImGui::EndTabBar();
-        }
-
-        ImGui::End();
-    }
-
-    void RFF2::renderStatusImGui() {
-
-        const float height = ImGui::GetTextLineHeight() + ImGui::GetStyle().WindowPadding.y * 2;
-
-        ImGui::SetNextWindowPos(ImVec2(0, ImGui::GetIO().DisplaySize.y - height));
-        ImGui::SetNextWindowSize(ImVec2(ImGui::GetIO().DisplaySize.x, height));
-
-        ImGui::Begin("##StatusBar", nullptr,
-                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-
-        if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            showControl = !showControl;
-        }
-
-        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(0, 0));
-        if (ImGui::BeginTable("StatusBarTable", static_cast<int>(statusInfos.size()), ImGuiTableFlags_BordersInner)) {
-            for (auto &statusInfo: statusInfos) {
-                ImGui::TableNextColumn();
-                ImGui::TextUnformatted(statusInfo.status.c_str());
-
-                if (ImGui::IsItemHovered() && !statusInfo.tooltip.empty()) {
-                    ImGui::BeginTooltip();
-                    ImGui::TextUnformatted(statusInfo.tooltip.c_str());
-                    ImGui::EndTooltip();
-                }
-            }
-            ImGui::EndTable();
-        }
-
-        ImGui::PopStyleVar();
-        ImGui::End();
+        settingsPanel.render(*this);
+        bottomPanel.render(settingsPanel);
     }
 
     void RFF2::refreshSharedImgContexts(const VkExtent2D extent) {
@@ -875,6 +750,9 @@ namespace merutilm::rff2 {
                                                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                                                                  VK_IMAGE_USAGE_SAMPLED_BIT |
                                                                  VK_IMAGE_USAGE_STORAGE_BIT));
+        sharedImg.appendMultiframeImageContext(MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_LIGHT_RAYS,
+                                               iiiGetter(blurredImageExtent, VK_FORMAT_R8G8B8A8_UNORM,
+                                                         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT));
     }
 
     void RFF2::overwriteMatrixFromMap(const RFFDynamicMapBinary &map) const {

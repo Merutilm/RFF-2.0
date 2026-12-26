@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-05-28.
-// Modified by Claude Opus 5.6 on 2026-12-24.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -12,10 +12,13 @@
 #include "../settings/RenderSettings.h"
 #include "../settings/ShdBloomSettings.h"
 #include "../settings/ShdColorSettings.h"
+#include "../settings/ShdEdgeGlowSettings.h"
 #include "../settings/ShdFogSettings.h"
+#include "../settings/ShdLightRaysSettings.h"
 #include "../settings/ShdPaletteSettings.h"
 #include "../settings/ShdStripeSettings.h"
 #include "../settings/ShdSurfaceSettings.h"
+#include "../settings/ShdToneMappingSettings.h"
 
 
 namespace merutilm::rff2 {
@@ -99,6 +102,12 @@ namespace merutilm::rff2 {
                 [[nodiscard]] virtual ShdSurfaceSettings genSurface() const = 0;
             };
 
+            struct EdgeGlowPreset : ShaderPreset {
+                ~EdgeGlowPreset() override = default;
+
+                [[nodiscard]] virtual ShdEdgeGlowSettings genEdgeGlow() const = 0;
+            };
+
             struct ColorPreset : ShaderPreset {
                 ~ColorPreset() override = default;
 
@@ -115,6 +124,18 @@ namespace merutilm::rff2 {
                 ~BloomPreset() override = default;
 
                 [[nodiscard]] virtual ShdBloomSettings genBloom() const = 0;
+            };
+
+            struct LightRaysPreset : ShaderPreset {
+                ~LightRaysPreset() override = default;
+
+                [[nodiscard]] virtual ShdLightRaysSettings genLightRays() const = 0;
+            };
+
+            struct ToneMappingPreset : ShaderPreset {
+                ~ToneMappingPreset() override = default;
+
+                [[nodiscard]] virtual ShdToneMappingSettings genToneMapping() const = 0;
             };
         }
     }

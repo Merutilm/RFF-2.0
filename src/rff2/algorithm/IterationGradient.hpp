@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -72,7 +73,7 @@ namespace merutilm::rff2 {
                 for (uint32_t k = 0; k < chunk.validLen; ++k) {
                     const uint32_t x = xBegin + chunk.data[k].x;
                     const uint32_t y = chunk.data[k].y;
-                    out[map.getIndex(x, y)] = map.levels == 0 ? NOT_COMPUTED : compute(x, y);
+                    out[map.getIndex(x, y)] = compute(x, y);
                 }
             };
             // it must not be interrupted by the fractal calculation, so uses its own state
@@ -122,11 +123,12 @@ namespace merutilm::rff2 {
                     rest += static_cast<double>(weight) * (map.decIterations[p] - map.decIterations[n]);
                 } else {
                     rest += static_cast<double>(weight) *
-                            (IterationRange::toLimitedIteration(map.logIterations[p]) -
-                             IterationRange::toLimitedIteration(map.logIterations[n]));
+                            IterationRange::toLimitedDifference(map.logIterations[p], map.logIterations[n]);
                 }
             }
-            return periodMat.expandDifference<Num>(differences) + Num(rest) / static_cast<Num>(periodMat.getUnit());
+            const Num decimal = Num(rest) / static_cast<Num>(periodMat.getUnit());
+            // the map can have only the log-iterations
+            return map.levels == 0 ? decimal : periodMat.expandDifference<Num>(differences) + decimal;
         }
 
         template<Number Num>

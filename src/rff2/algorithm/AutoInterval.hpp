@@ -23,20 +23,41 @@ namespace merutilm::rff2 {
         double cycles; // how many times it is repeated from the minimum to the maximum
         double animationSpeed;
         double period = 1; // the colors are the same if it is repeated this many times
-
-        /** The order is the same as ModularChannel. */
-        [[nodiscard]] static std::array<AutoIntervalSource, MODULAR_CHANNELS> from(const ShaderSettings &shader) {
-            const auto &[palette, stripe, surface] = std::tie(shader.palette, shader.stripe, shader.surface);
-            return {{{palette.autoInterval, palette.iterationColoring, palette.autoIntervalCycles,
-                      palette.animationSpeed, palette.calcTotalMultiplier()},
-                     {stripe.autoInterval, stripe.iterationColoring, stripe.firstIntervalCycles, stripe.animationSpeed},
-                     {stripe.autoInterval, stripe.iterationColoring, stripe.secondIntervalCycles,
-                      stripe.animationSpeed},
-                     {surface.autoInterval, ShdIterationColoringMethod::LINEAR, 1, 0}}};
-        }
     };
 
-    using AutoIntervalSources = std::array<AutoIntervalSource, MODULAR_CHANNELS>;
+    /**
+     * The values of the channels, the order is the same as ModularChannel. The edge glow has no values per pixel, so it
+     * is not the channel. It uses the values of the slope instead.
+     */
+    template<typename T>
+    struct AutoIntervalArray {
+        std::array<T, MODULAR_CHANNELS> channels = {};
+        T edgeGlow = {};
+
+        [[nodiscard]] T &operator[](const size_t channel) { return channels[channel]; }
+
+        [[nodiscard]] const T &operator[](const size_t channel) const { return channels[channel]; }
+    };
+
+    struct AutoIntervalSources : AutoIntervalArray<AutoIntervalSource> {
+        [[nodiscard]] static AutoIntervalSources from(const ShaderSettings &shader) {
+            const auto &[palette, stripe, surface] = std::tie(shader.palette, shader.stripe, shader.surface);
+            constexpr auto LINEAR = ShdIterationColoringMethod::LINEAR;
+
+            AutoIntervalSources sources;
+            sources.channels = {{{palette.autoInterval, palette.iterationColoring, palette.autoIntervalCycles,
+                                  palette.animationSpeed, palette.calcTotalMultiplier()},
+                                 {stripe.autoInterval, stripe.iterationColoring, stripe.firstIntervalCycles,
+                                  stripe.animationSpeed},
+                                 {stripe.autoInterval, stripe.iterationColoring, stripe.secondIntervalCycles,
+                                  stripe.animationSpeed},
+                                 {surface.autoInterval, LINEAR, 1, 0}}};
+
+            sources.edgeGlow = {shader.edgeGlow.autoInterval, LINEAR, 1, 0};
+            sources.edgeGlow.settings.use &= shader.edgeGlow.isUsed();
+            return sources;
+        }
+    };
 
     /**
      * The interval and its first iteration, determined by the range of the iterations.
@@ -169,7 +190,7 @@ namespace merutilm::rff2 {
         }
     };
 
-    using AutoIntervals = std::array<AutoInterval, MODULAR_CHANNELS>;
+    using AutoIntervals = AutoIntervalArray<AutoInterval>;
 
     /** What the automatic intervals depend on, except for the settings. The default value has no pixels. */
     struct AutoIntervalRanges {
@@ -204,6 +225,8 @@ namespace merutilm::rff2 {
                                                   modularAvailable ? modularStarts[i]
                                                                    : AutoInterval::MODULAR_UNAVAILABLE);
             }
+            intervals.edgeGlow = AutoInterval::from(sources.edgeGlow, ranges[static_cast<size_t>(ModularChannel::SLOPE)],
+                                                    AutoInterval::MODULAR_UNAVAILABLE);
             return intervals;
         }
     };

@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-08-08.
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -13,11 +13,12 @@
 #include "ComputeShaderRenderManager.hpp"
 #include "CursorManager.hpp"
 #include "RFF2Renderer.hpp"
-#include "StatusBarInfo.hpp"
 #include "UpdateRequests.hpp"
 #include "VideoKeyframeProgressInfo.hpp"
 #include "VideoProgressInfo.hpp"
 #include "ZoomAnimationInfo.hpp"
+#include "ui/BottomPanel.hpp"
+#include "ui/SettingsPanel.hpp"
 
 #include "../algorithm/MB2Locator.hpp"
 #include "../algorithm/MB2Perturbator.h"
@@ -40,12 +41,12 @@ namespace merutilm::rff2 {
         UpdateRequests requests = {};
         RFF2Renderer *renderer = nullptr;
 
-        bool showControl = true;
+        SettingsPanel settingsPanel = {};
+        BottomPanel bottomPanel = {};
 
         std::atomic<bool> recomputeFirstRefresh = false;
         std::atomic<bool> updateFractalFrame = false;
 
-        std::array<StatusBarInfo, Constants::Status::LENGTH> statusInfos = {};
         std::shared_ptr<MB2RenderDataBase> renderData = nullptr;
         std::unique_ptr<CachedMemoryPool> memoryPool = nullptr;
         std::unique_ptr<CursorManager> cursorManager = nullptr;
@@ -113,8 +114,7 @@ namespace merutilm::rff2 {
          * there is no advantage to use the modular iteration.
          */
         [[nodiscard]] static bool useModularIteration(const Settings &s) {
-            return s.fractal.perturbation.modularIteration &&
-                   (!s.render.computeShader.use || s.fractal.hnre.hnrePeriodRequests.levels() > 0);
+            return !s.render.computeShader.use || s.fractal.hnre.hnrePeriodRequests.levels() > 0;
         }
 
         void refreshModularIteration();
@@ -183,11 +183,11 @@ namespace merutilm::rff2 {
 
 
         void setStatusMessage(const int index, std::string &&message) {
-            statusInfos[index].status = std::string("  ").append(std::move(message));
+            bottomPanel.setStatusMessage(index, std::move(message));
         }
 
-        void setTooltipMessage(const int index, const std::string &&tooltip) {
-            statusInfos[index].tooltip = std::move(tooltip);
+        void setTooltipMessage(const int index, std::string &&tooltip) {
+            bottomPanel.setTooltipMessage(index, std::move(tooltip));
         }
 
 
@@ -286,8 +286,6 @@ namespace merutilm::rff2 {
 
     private:
         static void initImGui();
-        void renderControlImGui();
-        void renderStatusImGui();
     };
 
     template<Number Num>
@@ -594,6 +592,11 @@ namespace merutilm::rff2 {
                 surface.autoInterval = settings.shader.surface.autoInterval;
                 settings.shader.surface = surface;
             }
+            if constexpr (std::is_base_of_v<Presets::ShaderPresets::EdgeGlowPreset, P>) {
+                ShdEdgeGlowSettings edgeGlow = preset.genEdgeGlow();
+                edgeGlow.autoInterval = settings.shader.edgeGlow.autoInterval;
+                settings.shader.edgeGlow = edgeGlow;
+            }
             if constexpr (std::is_base_of_v<Presets::ShaderPresets::ColorPreset, P>) {
                 settings.shader.color = preset.genColor();
             }
@@ -602,6 +605,12 @@ namespace merutilm::rff2 {
             }
             if constexpr (std::is_base_of_v<Presets::ShaderPresets::BloomPreset, P>) {
                 settings.shader.bloom = preset.genBloom();
+            }
+            if constexpr (std::is_base_of_v<Presets::ShaderPresets::LightRaysPreset, P>) {
+                settings.shader.lightRays = preset.genLightRays();
+            }
+            if constexpr (std::is_base_of_v<Presets::ShaderPresets::ToneMappingPreset, P>) {
+                settings.shader.toneMapping = preset.genToneMapping();
             }
             requests.requestShader();
         }

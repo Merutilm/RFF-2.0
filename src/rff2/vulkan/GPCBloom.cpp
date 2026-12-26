@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-08-30.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "GPCBloom.hpp"
@@ -28,10 +29,15 @@ namespace merutilm::rff2 {
             sic.getImageContextMF(
                 SharedImageContextIndices::MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_SECONDARY)
         );
+        bloomDesc.get<vkh::CombinedImageSampler>(0, BINDING_BLOOM_CANVAS_LIGHT_RAYS).setImageContextMF(
+            sic.getImageContextMF(
+                SharedImageContextIndices::MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_LIGHT_RAYS)
+        );
 
 
         writeDescriptorMF([&bloomDesc](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
-            bloomDesc.queue(queue, frameIndex, {}, {BINDING_BLOOM_CANVAS_ORIGINAL, BINDING_BLOOM_CANVAS_BLURRED});
+            bloomDesc.queue(queue, frameIndex, {}, {BINDING_BLOOM_CANVAS_ORIGINAL, BINDING_BLOOM_CANVAS_BLURRED,
+                                                 BINDING_BLOOM_CANVAS_LIGHT_RAYS});
         });
     }
 
@@ -74,7 +80,12 @@ namespace merutilm::rff2 {
                                                         VK_SHADER_STAGE_FRAGMENT_BIT,
                                                         std::make_unique<vkh::CombinedImageSampler>(
                                                             wc.core, sampler, true));
+        descManager.appendCombinedImgSampler(BINDING_BLOOM_CANVAS_LIGHT_RAYS,
+                                                        VK_SHADER_STAGE_FRAGMENT_BIT,
+                                                        std::make_unique<vkh::CombinedImageSampler>(
+                                                            wc.core, sampler, true));
         appendUniqueDescriptor(SET_BLOOM_CANVAS, descriptors, std::move(descManager));
         appendDescriptor<DescBloom>(SET_BLOOM, descriptors);
+        appendDescriptor<DescToneMapping>(SET_TONE_MAPPING, descriptors);
     }
 }

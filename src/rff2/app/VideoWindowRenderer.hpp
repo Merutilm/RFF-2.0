@@ -1,12 +1,13 @@
 //
 // Created by Merutilm on 2025-09-06.
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
 #include <vulkan-helper/util/RenderContextUtils.hpp>
 #include "../util/RendererUtils.hpp"
 #include "../vulkan/CPCBoxBlur.hpp"
+#include "../vulkan/CPCLightRays.hpp"
 #include "../vulkan/CPCCombine2Map.hpp"
 #include "../vulkan/CPCImageRGBA2BGRA.hpp"
 #include "../vulkan/RenderGraph2.hpp"
@@ -40,6 +41,7 @@ namespace merutilm::rff2 {
 
         CPCCombine2Map *computeCombine2Map = nullptr;
         CPCBoxBlur *computeBoxBlur = nullptr;
+        CPCLightRays *computeLightRays = nullptr;
         CPCImageRGBA2BGRA *computeImageRGBA2BGRA = nullptr;
 
         std::unique_ptr<SharedDescriptorStorage> descriptorStorage;
@@ -81,6 +83,8 @@ namespace merutilm::rff2 {
                     configurators, engine, wc);
             computeBoxBlur =
                     vkh::ComputePipelineConfigurator::createComputePipeline<CPCBoxBlur>(configurators, engine, wc);
+            computeLightRays =
+                    vkh::ComputePipelineConfigurator::createComputePipeline<CPCLightRays>(configurators, engine, wc);
 
             rcStatic2 = vkh::RenderContextUtils::attachRenderContext<RenderGraphStatic2Image>(
                     &rgStatic2, configurators, engine, wc, [this] { return videoExtent; }, swapchainImageContextGetter);
@@ -104,6 +108,7 @@ namespace merutilm::rff2 {
         void beforeCmdRender() override {
             descriptorStorage->time->setTimeManually(currentSec, frameIndex);
             descriptorStorage->surface->set(settings.shader.surface, 1, {}, frameIndex);
+            descriptorStorage->edgeGlow->set(settings.shader.edgeGlow, 1, frameIndex);
             descriptorStorage->video->setCurrentFrame(currentFrame, frameIndex);
             computeBoxBlur->setBlurInfo(CPCBoxBlur::DESC_INDEX_BLUR_TARGET_FOG, settings.shader.fog.radius,
                                         frameIndex);
@@ -149,13 +154,11 @@ namespace merutilm::rff2 {
                                                           VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                                                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
-                if (settings.fractal.perturbation.modularIteration) {
-                    const auto &outputModularBuffer = descriptorStorage->iteration->getModularIterationBuffer();
-                    vkh::BarrierUtils::cmdBufferMemoryBarrier(
-                            cbh, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, outputModularBuffer.buffer, 0,
-                            outputModularBuffer.bufferSize, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-                }
+                const auto &outputModularBuffer = descriptorStorage->iteration->getModularIterationBuffer();
+                vkh::BarrierUtils::cmdBufferMemoryBarrier(
+                        cbh, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, outputModularBuffer.buffer, 0,
+                        outputModularBuffer.bufferSize, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
                 vkh::BarrierUtils::cmdImageMemoryBarrier(
                         cbh, mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_PRIMARY), VK_ACCESS_SHADER_WRITE_BIT,
                         VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0,
@@ -236,10 +239,12 @@ namespace merutilm::rff2 {
                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
                 // [BARRIER] DOWNSAMPLED_PRIMARY
 
+                computeLightRays->cmdLightRays(frameIndex);
                 computeBoxBlur->cmdGaussianBlur(frameIndex, CPCBoxBlur::DESC_INDEX_BLUR_TARGET_BLOOM);
 
                 // [IN] DOWNSAMPLED_PRIMARY
                 // [OUT] DOWNSAMPLED_SECONDARY
+                // [OUT] DOWNSAMPLED_LIGHT_RAYS
 
                 vkh::BarrierUtils::cmdSynchronizeImageWriteToRead(
                         cbh, mfg(SharedImageContextIndices::MF_MAIN_RENDER_IMAGE_SECONDARY),
@@ -250,15 +255,22 @@ namespace merutilm::rff2 {
                         VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_GENERAL,
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                vkh::BarrierUtils::cmdImageMemoryBarrier(
+                        cbh, mfg(SharedImageContextIndices::MF_MAIN_RENDER_DOWNSAMPLED_IMAGE_LIGHT_RAYS),
+                        VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_GENERAL,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
                 // [BARRIER] SECONDARY
                 // [BARRIER] DOWNSAMPLED_SECONDARY
+                // [BARRIER] DOWNSAMPLED_LIGHT_RAYS
 
 
                 vkh::RenderPassFullscreenRecorder::cmdFullscreenInternalRenderPass(wc, *rc4, frameIndex);
 
                 // [IN] SECONDARY
                 // [IN] DOWNSAMPLED_SECONDARY
+                // [IN] DOWNSAMPLED_LIGHT_RAYS
                 // [OUT] SECONDARY
 
                 vkh::BarrierUtils::cmdSynchronizeImageWriteToRead(

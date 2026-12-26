@@ -1,5 +1,5 @@
 //
-// Modified by Claude Opus 5.6 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 #ifndef ENUMS_INCLUDE
 #define ENUMS_INCLUDE
@@ -19,6 +19,10 @@
 #define ST_SINGLE_DIRECTION 1
 #define ST_SMOOTH 2
 #define ST_SMOOTH_SQUARED 3
+#define ST_TRIANGLE 4
+#define ST_PULSE 5
+#define ST_DOUBLE 6
+#define ST_CONTOUR 7
 
 // Iteration Modular Channel
 #define IMC_PALETTE 0

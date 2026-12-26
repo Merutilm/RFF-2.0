@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -65,6 +66,18 @@ namespace merutilm::rff2 {
         [[nodiscard]] static double toLimitedIteration(const double logIteration) {
             constexpr double MAX_LOG = 300;
             return std::pow(10.0, std::min(logIteration, MAX_LOG));
+        }
+
+        /**
+         * The difference of two iterations, or 0 if it has no meaning because it is smaller than the error of the
+         * logarithm. Same as get_iteration_difference() of the shader.
+         */
+        [[nodiscard]] static double toLimitedDifference(const double logA, const double logB) {
+            constexpr double LOG_ERROR = 1e-15; // the error of the logarithm is proportional to itself
+            const double greatest = std::max(logA, logB);
+            const double difference = toLimitedIteration(logA) - toLimitedIteration(logB);
+            const double error = toLimitedIteration(greatest) * std::max(greatest, 1.0) * LOG_ERROR;
+            return std::abs(difference) > error ? difference : 0;
         }
 
         /** Converts the difference to double without overflow. */

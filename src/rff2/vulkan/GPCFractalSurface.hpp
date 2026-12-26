@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-08-15.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -14,6 +15,7 @@ namespace merutilm::rff2 {
         static constexpr uint32_t SET_ITERATION = 1;
         static constexpr uint32_t SET_SURFACE = 2;
         static constexpr uint32_t SET_TIME = 3;
+        static constexpr uint32_t SET_EDGE_GLOW = 4;
 
         explicit GPCFractalSurface(vkh::Engine &engine, vkh::WindowContext &wc) :
             GeneralPostProcessGraphicsPipelineConfigurator(engine, wc, "vk_fractal_surface.frag") {}

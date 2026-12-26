@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -37,11 +38,11 @@ namespace merutilm::rff2 {
          * Computes the active channels, except for the slope.
          * @param paletteChannel the channel to store the values of the palette
          */
-        IterationRange computeModular(const ModularIteration &modularIteration, bool useModular,
+        IterationRange computeModular(const ModularIteration &modularIteration,
                                       size_t paletteChannel = static_cast<size_t>(ModularChannel::PALETTE));
 
         /** Same as computeModular() for the next palette, but the values of the palette are shared if they are the same. */
-        void computeNextPalette(const ModularIteration &modularIteration, bool useModular);
+        void computeNextPalette(const ModularIteration &modularIteration);
 
         /**
          * Shares the values of the palettes with the same map of the previous keyframe.

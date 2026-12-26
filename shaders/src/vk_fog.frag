@@ -1,3 +1,6 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-26.
+//
 #version 450
 #include <common.glsl>
 
@@ -6,6 +9,7 @@
 // include descriptors
 
 // include utilities
+#include <utils_grayscale.glsl>
 
 
 layout (set = 0, binding = 0) uniform sampler2D fog_canvas;
@@ -21,10 +25,6 @@ layout (location = 0) in vec3 fragColor;
 layout (location = 1) in vec2 fragTexcoord;
 
 layout (location = 0) out vec4 color;
-
-float grayScale(vec3 c) {
-    return c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
-}
 
 void main() {
 
@@ -44,8 +44,8 @@ void main() {
 
     vec3 cf = color.rgb - (color.rgb - blurredColor) * fog_settings.opacity;
 
-    float cg = grayScale(color.rgb);
-    float cfg = grayScale(cf);
+    float cg = grayscale(color.rgb);
+    float cfg = grayscale(cf);
 
     if (cg < cfg) {
         color = vec4(cf, 1);

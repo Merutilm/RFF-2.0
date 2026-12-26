@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-07-19.
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -92,6 +92,7 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_UBO_ITERATION_NEXT_STRENGTHS = TARGET_UBO_ITERATION_STRENGTHS + 1;
         static constexpr uint32_t TARGET_UBO_ITERATION_LOG_UNIT = TARGET_UBO_ITERATION_NEXT_STRENGTHS + 1;
         static constexpr uint32_t TARGET_UBO_ITERATION_SKIPPED_LOOPS = TARGET_UBO_ITERATION_LOG_UNIT + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_EDGE_GLOW_LENGTH = TARGET_UBO_ITERATION_SKIPPED_LOOPS + 1;
 
         static constexpr uint32_t TARGET_SSBO_LOG_ITERATION_BUFFER = 0;
 
@@ -124,6 +125,7 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             }
             infoManager.reserve<double>(TARGET_UBO_ITERATION_LOG_UNIT);
             infoManager.reserve<double>(TARGET_UBO_ITERATION_SKIPPED_LOOPS);
+            infoManager.reserve<double>(TARGET_UBO_ITERATION_EDGE_GLOW_LENGTH);
 
             auto bufferManager = vkh::HostDataObjectManager();
             bufferManager.reserveArray<double>(TARGET_SSBO_LOG_ITERATION_BUFFER, 1);
@@ -209,6 +211,7 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_STRIPE_OFFSET = 4;
         static constexpr uint32_t TARGET_STRIPE_ANIMATION_SPEED = 5;
         static constexpr uint32_t TARGET_STRIPE_ITERATION_COLORING = 6;
+        static constexpr uint32_t TARGET_STRIPE_LINE_WIDTH = 7;
 
 
         void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
@@ -221,6 +224,7 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             bufferManager.reserve<float>(TARGET_STRIPE_OFFSET);
             bufferManager.reserve<float>(TARGET_STRIPE_ANIMATION_SPEED);
             bufferManager.reserve<uint32_t>(TARGET_STRIPE_ITERATION_COLORING);
+            bufferManager.reserve<float>(TARGET_STRIPE_LINE_WIDTH);
             auto ubo = std::make_unique<vkh::Uniform>(core, std::move(bufferManager),
                                                       vkh::BufferLocalization::BIDIRECTIONAL, false);
             auto descManager = vkh::DescriptorManager();
@@ -250,6 +254,11 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_SURFACE_WAVE_OFFSET = 11;
         static constexpr uint32_t TARGET_SURFACE_WAVE_SPEED = 12;
         static constexpr uint32_t TARGET_SURFACE_WAVE_STRENGTH = 13;
+        static constexpr uint32_t TARGET_SURFACE_IRIDESCENCE_STRENGTH = 14;
+        static constexpr uint32_t TARGET_SURFACE_IRIDESCENCE_THICKNESS = 15;
+        static constexpr uint32_t TARGET_SURFACE_IRIDESCENCE_VARIATION = 16;
+        static constexpr uint32_t TARGET_SURFACE_METALLIC_STRENGTH = 17;
+        static constexpr uint32_t TARGET_SURFACE_METALLIC_ROUGHNESS = 18;
 
 
         void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
@@ -269,6 +278,11 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             bufferManager.reserve<glm::vec2>(TARGET_SURFACE_WAVE_OFFSET, 8);
             bufferManager.reserve<float>(TARGET_SURFACE_WAVE_SPEED);
             bufferManager.reserve<float>(TARGET_SURFACE_WAVE_STRENGTH);
+            bufferManager.reserve<float>(TARGET_SURFACE_IRIDESCENCE_STRENGTH);
+            bufferManager.reserve<float>(TARGET_SURFACE_IRIDESCENCE_THICKNESS);
+            bufferManager.reserve<float>(TARGET_SURFACE_IRIDESCENCE_VARIATION);
+            bufferManager.reserve<float>(TARGET_SURFACE_METALLIC_STRENGTH);
+            bufferManager.reserve<float>(TARGET_SURFACE_METALLIC_ROUGHNESS);
             auto ubo = std::make_unique<vkh::Uniform>(core, std::move(bufferManager),
                                                       vkh::BufferLocalization::BIDIRECTIONAL, true);
             auto descManager = vkh::DescriptorManager();
@@ -341,6 +355,7 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_BLOOM_RADIUS = 1;
         static constexpr uint32_t TARGET_BLOOM_SOFTNESS = 2;
         static constexpr uint32_t TARGET_BLOOM_INTENSITY = 3;
+        static constexpr uint32_t TARGET_BLOOM_SATURATION = 4;
 
 
         void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
@@ -350,6 +365,7 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             bufferManager.reserve<float>(TARGET_BLOOM_RADIUS);
             bufferManager.reserve<float>(TARGET_BLOOM_SOFTNESS);
             bufferManager.reserve<float>(TARGET_BLOOM_INTENSITY);
+            bufferManager.reserve<float>(TARGET_BLOOM_SATURATION);
             auto ubo = std::make_unique<vkh::Uniform>(core, std::move(bufferManager),
                                                       vkh::BufferLocalization::BIDIRECTIONAL, false);
             auto descManager = vkh::DescriptorManager();
@@ -481,6 +497,81 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             auto uniform =
                     std::make_unique<vkh::Uniform>(core, std::move(hdm), vkh::BufferLocalization::BIDIRECTIONAL, false);
             descManager.appendUBO(BINDING_SMOOTH_ZOOM_UBO, STAGE, std::move(uniform));
+            managers.emplace_back(std::move(descManager));
+        }
+    };
+
+    struct DescEdgeGlow final : public vkh::DescriptorTemplate {
+        static constexpr uint32_t ID = 15;
+        static constexpr VkShaderStageFlags STAGE = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+        static constexpr uint32_t BINDING_UBO_EDGE_GLOW = 0;
+
+        static constexpr uint32_t TARGET_EDGE_GLOW_STRENGTH = 0;
+        static constexpr uint32_t TARGET_EDGE_GLOW_DEPTH = 1;
+        static constexpr uint32_t TARGET_EDGE_GLOW_SHARPNESS = 2;
+        static constexpr uint32_t TARGET_EDGE_GLOW_COLOR = 3;
+
+
+        void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
+                       std::vector<vkh::DescriptorManager> &managers) override {
+            auto bufferManager = vkh::HostDataObjectManager();
+            bufferManager.reserve<float>(TARGET_EDGE_GLOW_STRENGTH);
+            bufferManager.reserve<float>(TARGET_EDGE_GLOW_DEPTH);
+            bufferManager.reserve<float>(TARGET_EDGE_GLOW_SHARPNESS);
+            bufferManager.reserve<glm::vec3>(TARGET_EDGE_GLOW_COLOR, 16);
+            auto ubo = std::make_unique<vkh::Uniform>(core, std::move(bufferManager),
+                                                      vkh::BufferLocalization::BIDIRECTIONAL, true);
+            auto descManager = vkh::DescriptorManager();
+            descManager.appendUBO(BINDING_UBO_EDGE_GLOW, STAGE, std::move(ubo));
+            managers.emplace_back(std::move(descManager));
+        }
+    };
+
+    struct DescLightRays final : public vkh::DescriptorTemplate {
+        static constexpr uint32_t ID = 16;
+        static constexpr VkShaderStageFlags STAGE = VK_SHADER_STAGE_COMPUTE_BIT;
+
+        static constexpr uint32_t BINDING_UBO_LIGHT_RAYS = 0;
+
+        static constexpr uint32_t TARGET_LIGHT_RAYS_INTENSITY = 0;
+        static constexpr uint32_t TARGET_LIGHT_RAYS_LENGTH = 1;
+        static constexpr uint32_t TARGET_LIGHT_RAYS_DECAY = 2;
+        static constexpr uint32_t TARGET_LIGHT_RAYS_CENTER = 3;
+
+
+        void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
+                       std::vector<vkh::DescriptorManager> &managers) override {
+            auto bufferManager = vkh::HostDataObjectManager();
+            bufferManager.reserve<float>(TARGET_LIGHT_RAYS_INTENSITY);
+            bufferManager.reserve<float>(TARGET_LIGHT_RAYS_LENGTH);
+            bufferManager.reserve<float>(TARGET_LIGHT_RAYS_DECAY);
+            bufferManager.reserve<glm::vec2>(TARGET_LIGHT_RAYS_CENTER, 8);
+            auto ubo = std::make_unique<vkh::Uniform>(core, std::move(bufferManager),
+                                                      vkh::BufferLocalization::BIDIRECTIONAL, false);
+            auto descManager = vkh::DescriptorManager();
+            descManager.appendUBO(BINDING_UBO_LIGHT_RAYS, STAGE, std::move(ubo));
+            managers.emplace_back(std::move(descManager));
+        }
+    };
+
+    struct DescToneMapping final : public vkh::DescriptorTemplate {
+        static constexpr uint32_t ID = 17;
+        static constexpr VkShaderStageFlags STAGE = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+        static constexpr uint32_t BINDING_UBO_TONE_MAPPING = 0;
+
+        static constexpr uint32_t TARGET_TONE_MAPPING_KNEE = 0;
+
+
+        void configure(vkh::Core &core, vkh::SharedResource &sharedResource,
+                       std::vector<vkh::DescriptorManager> &managers) override {
+            auto bufferManager = vkh::HostDataObjectManager();
+            bufferManager.reserve<float>(TARGET_TONE_MAPPING_KNEE);
+            auto ubo = std::make_unique<vkh::Uniform>(core, std::move(bufferManager),
+                                                      vkh::BufferLocalization::BIDIRECTIONAL, false);
+            auto descManager = vkh::DescriptorManager();
+            descManager.appendUBO(BINDING_UBO_TONE_MAPPING, STAGE, std::move(ubo));
             managers.emplace_back(std::move(descManager));
         }
     };

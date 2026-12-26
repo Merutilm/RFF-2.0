@@ -19,11 +19,11 @@ namespace merutilm::rff2 {
             RFFShaderBinary{ShaderSettings{.palette =
                                                    ShdLegacyPalettePresets(ShdLegacyPalettePresets::Type::LONG_RANDOM_64)
                                                            .genPalette(),
-                                           .stripe = ShdStripePresets::Disabled().genStripe(),
-                                           .surface = ShdSurfacePresets::Disabled().genSurface(),
-                                           .color = ShdColorPresets::Disabled().genColor(),
-                                           .fog = ShdFogPresets::Disabled().genFog(),
-                                           .bloom = ShdBloomPresets::Disabled().genBloom(),
+                                           .stripe = ShdStripePresets(ShdStripePresets::Type::DISABLED).genStripe(),
+                                           .surface = ShdSurfacePresets(ShdSurfacePresets::Type::DISABLED).genSurface(),
+                                           .color = ShdColorPresets(ShdColorPresets::Type::DISABLED).genColor(),
+                                           .fog = ShdFogPresets(ShdFogPresets::Type::DISABLED).genFog(),
+                                           .bloom = ShdBloomPresets(ShdBloomPresets::Type::DISABLED).genBloom(),
                                            .noiseReduction = {true, 2, 0.1f},
                                            .fractal3D = {false, 85, 0, 1, 0, 10.f}
 
@@ -45,7 +45,12 @@ namespace merutilm::rff2 {
         readSurfaceSettings(in, shaderSettings.surface, version);
         readColorSettings(in, shaderSettings.color);
         readFogSettings(in, shaderSettings.fog);
-        readBloomSettings(in, shaderSettings.bloom);
+        readBloomSettings(in, shaderSettings.bloom, version);
+        if (version >= 19) {
+            readEdgeGlowSettings(in, shaderSettings.edgeGlow);
+            readLightRaysSettings(in, shaderSettings.lightRays);
+            readToneMappingSettings(in, shaderSettings.toneMapping);
+        }
         readNoiseReductionSettings(in, shaderSettings.noiseReduction);
         readFractal3DSettings(in, shaderSettings.fractal3D);
 
@@ -157,6 +162,8 @@ namespace merutilm::rff2 {
             IOUtilities::readAndDecode(in, &stripe.firstIntervalCycles);
             IOUtilities::readAndDecode(in, &stripe.secondIntervalCycles);
         }
+        if (version >= 19)
+            IOUtilities::readAndDecode(in, &stripe.lineWidth);
     }
 
     void RFFShaderBinary::readSurfaceSettings(std::ifstream &in, ShdSurfaceSettings &surface, uint32_t version) {
@@ -199,6 +206,13 @@ namespace merutilm::rff2 {
 
         if (version >= 12)
             readAutoIntervalSettings(in, surface.autoInterval);
+        if (version >= 19) {
+            IOUtilities::readAndDecode(in, &surface.iridescenceStrength);
+            IOUtilities::readAndDecode(in, &surface.iridescenceThickness);
+            IOUtilities::readAndDecode(in, &surface.iridescenceVariation);
+            IOUtilities::readAndDecode(in, &surface.metallicStrength);
+            IOUtilities::readAndDecode(in, &surface.metallicRoughness);
+        }
     }
 
     void RFFShaderBinary::readAutoIntervalSettings(std::ifstream &in, ShdAutoIntervalSettings &autoInterval) {
@@ -224,12 +238,36 @@ namespace merutilm::rff2 {
         IOUtilities::readAndDecode(in, &fog.opacity);
     }
 
-    void RFFShaderBinary::readBloomSettings(std::ifstream &in, ShdBloomSettings &bloom) {
+    void RFFShaderBinary::readBloomSettings(std::ifstream &in, ShdBloomSettings &bloom, const uint32_t version) {
 
         IOUtilities::readAndDecode(in, &bloom.threshold);
         IOUtilities::readAndDecode(in, &bloom.radius);
         IOUtilities::readAndDecode(in, &bloom.softness);
         IOUtilities::readAndDecode(in, &bloom.intensity);
+        if (version >= 19)
+            IOUtilities::readAndDecode(in, &bloom.saturation);
+    }
+
+    void RFFShaderBinary::readEdgeGlowSettings(std::ifstream &in, ShdEdgeGlowSettings &edgeGlow) {
+
+        IOUtilities::readAndDecode(in, &edgeGlow.strength);
+        IOUtilities::readAndDecode(in, &edgeGlow.depth);
+        IOUtilities::readAndDecode(in, &edgeGlow.sharpness);
+        IOUtilities::readAndDecode(in, &edgeGlow.color);
+        readAutoIntervalSettings(in, edgeGlow.autoInterval);
+    }
+
+    void RFFShaderBinary::readLightRaysSettings(std::ifstream &in, ShdLightRaysSettings &lightRays) {
+
+        IOUtilities::readAndDecode(in, &lightRays.intensity);
+        IOUtilities::readAndDecode(in, &lightRays.length);
+        IOUtilities::readAndDecode(in, &lightRays.decay);
+        IOUtilities::readAndDecode(in, &lightRays.center);
+    }
+
+    void RFFShaderBinary::readToneMappingSettings(std::ifstream &in, ShdToneMappingSettings &toneMapping) {
+
+        IOUtilities::readAndDecode(in, &toneMapping.knee);
     }
 
     void RFFShaderBinary::readNoiseReductionSettings(std::ifstream &in,
@@ -280,6 +318,7 @@ namespace merutilm::rff2 {
         writeAutoIntervalSettings(out, stripe.autoInterval);
         IOUtilities::encodeAndWrite(out, stripe.firstIntervalCycles);
         IOUtilities::encodeAndWrite(out, stripe.secondIntervalCycles);
+        IOUtilities::encodeAndWrite(out, stripe.lineWidth);
 
         const auto &surface = shaderSettings.surface;
         IOUtilities::encodeAndWrite(out, surface.depth);
@@ -297,6 +336,11 @@ namespace merutilm::rff2 {
         IOUtilities::encodeAndWrite(out, surface.waveSpeed);
         IOUtilities::encodeAndWrite(out, surface.waveStrength);
         writeAutoIntervalSettings(out, surface.autoInterval);
+        IOUtilities::encodeAndWrite(out, surface.iridescenceStrength);
+        IOUtilities::encodeAndWrite(out, surface.iridescenceThickness);
+        IOUtilities::encodeAndWrite(out, surface.iridescenceVariation);
+        IOUtilities::encodeAndWrite(out, surface.metallicStrength);
+        IOUtilities::encodeAndWrite(out, surface.metallicRoughness);
 
         const auto &color = shaderSettings.color;
         IOUtilities::encodeAndWrite(out, color.gamma);
@@ -315,6 +359,23 @@ namespace merutilm::rff2 {
         IOUtilities::encodeAndWrite(out, bloom.radius);
         IOUtilities::encodeAndWrite(out, bloom.softness);
         IOUtilities::encodeAndWrite(out, bloom.intensity);
+        IOUtilities::encodeAndWrite(out, bloom.saturation);
+
+        const auto &edgeGlow = shaderSettings.edgeGlow;
+        IOUtilities::encodeAndWrite(out, edgeGlow.strength);
+        IOUtilities::encodeAndWrite(out, edgeGlow.depth);
+        IOUtilities::encodeAndWrite(out, edgeGlow.sharpness);
+        IOUtilities::encodeAndWrite(out, edgeGlow.color);
+        writeAutoIntervalSettings(out, edgeGlow.autoInterval);
+
+        const auto &lightRays = shaderSettings.lightRays;
+        IOUtilities::encodeAndWrite(out, lightRays.intensity);
+        IOUtilities::encodeAndWrite(out, lightRays.length);
+        IOUtilities::encodeAndWrite(out, lightRays.decay);
+        IOUtilities::encodeAndWrite(out, lightRays.center);
+
+        const auto &toneMapping = shaderSettings.toneMapping;
+        IOUtilities::encodeAndWrite(out, toneMapping.knee);
 
         const auto &noiseReduction = shaderSettings.noiseReduction;
         IOUtilities::encodeAndWrite(out, noiseReduction.use);

@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-06-23.
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -24,7 +24,7 @@ namespace merutilm::rff2 {
 
     struct RFFBinary {
 
-        static constexpr uint32_t VERSION = 18;
+        static constexpr uint32_t VERSION = 19;
 
         static uint32_t readVersion(std::ifstream &in, std::byte *raw = nullptr) {
 

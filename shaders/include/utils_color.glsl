@@ -1,12 +1,11 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-26.
+//
 #include <desc_color.glsl>
+#include <utils_grayscale.glsl>
 
 #ifndef UTILS_COLOR_INCLUDE
 #define UTILS_COLOR_INCLUDE
-
-
-float grayscale(vec3 c) {
-    return c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
-}
 
 vec3 fix_color(vec3 col) {
     return clamp(col, vec3(0, 0, 0), vec3(1, 1, 1));
@@ -114,8 +113,7 @@ vec3 color_apply(vec3 c){
     c = fix_color(pow(c, vec3(1 / color_settings.gamma)));
     c = fix_color(c * (1 + color_settings.exposure) / (1 - color_settings.exposure));
     c = fix_color(add_hue(c, color_settings.hue));
-    float gray = grayscale(c);
-    c = fix_color(c + (c - vec3(gray, gray, gray)) * color_settings.saturation);
+    c = fix_color(saturate_color(c, color_settings.saturation));
     c = fix_color(c + color_settings.brightness);
     return fix_color((c - 0.5) / (1 - color_settings.contrast) * (1 + color_settings.contrast) + 0.5);
 }

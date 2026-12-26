@@ -1,5 +1,5 @@
 //
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 #ifndef DESC_ITERATION_INCLUDE
 #define DESC_ITERATION_INCLUDE
@@ -51,6 +51,8 @@ layout (set = DESC_ITERATION, binding = 0) uniform IterUBO {
     double log_unit;
     // the picked periods are counted from the end of these loops of the palette
     double palette_skipped_loops;
+    // the automatic interval of the edge glow, 0 if it is not used
+    double edge_glow_length;
 } iteration_info_settings;
 
 layout (set = DESC_ITERATION, binding = 1) DESC_ITERATION_BUFFER_ACCESS buffer IterSSBO {

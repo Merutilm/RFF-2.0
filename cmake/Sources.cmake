@@ -15,11 +15,11 @@ add_executable(
         ${CMAKE_SOURCE_DIR}/src/rff2/io/BytePlaneCodec.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/parallel/ParallelRenderState.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/algorithm/MPAInfo.cpp
-        ${CMAKE_SOURCE_DIR}/src/rff2/app/FnFile.cpp
-        ${CMAKE_SOURCE_DIR}/src/rff2/app/FnFractal.cpp
-        ${CMAKE_SOURCE_DIR}/src/rff2/app/FnRender.cpp
-        ${CMAKE_SOURCE_DIR}/src/rff2/app/FnShader.cpp
-        ${CMAKE_SOURCE_DIR}/src/rff2/app/FnExplore.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/app/ui/FnFile.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/app/ui/FnFractal.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/app/ui/FnRender.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/app/ui/FnShader.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/app/ui/FnExplore.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/palette/ShdCosmosPalettePresets.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/palette/ShdLegacyPalettePresets.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/palette/ShdNaturePalettePresets.cpp
@@ -30,13 +30,16 @@ add_executable(
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/surface/ShdSurfacePresets.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/stripe/ShdStripePresets.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/bloom/ShdBloomPresets.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/edge_glow/ShdEdgeGlowPresets.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/light_rays/ShdLightRaysPresets.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/preset/shader/tone_mapping/ShdToneMappingPresets.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/resolution/ResolutionPresets.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/render/compute/RndComputePresets.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/render/display/RndDisplayPresets.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/calc/sync/ClcSyncPresets.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/calc/compress/ClcCompressPresets.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/preset/calc/approx/ClcApproxPresets.cpp
-        ${CMAKE_SOURCE_DIR}/src/rff2/app/FnVideo.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/app/ui/FnVideo.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/app/IOUtilities.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/io/RFFStaticMapBinary.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/io/RFFLocationBinary.cpp
@@ -50,6 +53,7 @@ add_executable(
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPCDownsampleForBlur.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPCBloomThreshold.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/CPCBoxBlur.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/CPCLightRays.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPCBloom.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPCNoiseReduction.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPCPresent.cpp
@@ -61,7 +65,10 @@ add_executable(
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/CPCCombine2Map.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPCStaticImage2Map.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/CPCImageRGBA2BGRA.cpp
-        ${CMAKE_SOURCE_DIR}/src/rff2/app/FnPreset.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/app/ui/FnPreset.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/app/ui/BottomPanel.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/app/ui/PanelAnimationManager.cpp
+        ${CMAKE_SOURCE_DIR}/src/rff2/app/ui/SettingsPanel.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPC3DFractal.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPCSmoothZoom.cpp
         ${CMAKE_SOURCE_DIR}/src/rff2/vulkan/GPCResample.cpp

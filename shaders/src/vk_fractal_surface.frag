@@ -1,3 +1,6 @@
+//
+// Modified by Claude Opus 5.6 on 2026-12-26.
+//
 #version 450
 #include <common.glsl>
 
@@ -5,9 +8,11 @@
 #define DESC_ITERATION 1
 #define DESC_FRACTAL_SURFACE 2
 #define DESC_TIME 3
+#define DESC_EDGE_GLOW 4
 // include descriptors
 #include <desc_iteration.glsl>
 #include <desc_fractal_surface.glsl>
+#include <desc_edge_glow.glsl>
 #include <desc_time.glsl>
 
 // include utilities

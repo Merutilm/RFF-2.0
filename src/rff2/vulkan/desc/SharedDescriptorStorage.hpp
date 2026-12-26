@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 8/29/26.
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -30,9 +30,12 @@ namespace merutilm::rff2 {
         std::unique_ptr<SharedDescriptorManager::DescManagerPalette> palette;
         std::unique_ptr<SharedDescriptorManager::DescManagerStripe> stripe;
         std::unique_ptr<SharedDescriptorManager::DescManagerFractalSurface> surface;
+        std::unique_ptr<SharedDescriptorManager::DescManagerEdgeGlow> edgeGlow;
         std::unique_ptr<SharedDescriptorManager::DescManagerColor> color;
         std::unique_ptr<SharedDescriptorManager::DescManagerFog> fog;
         std::unique_ptr<SharedDescriptorManager::DescManagerBloom> bloom;
+        std::unique_ptr<SharedDescriptorManager::DescManagerLightRays> lightRays;
+        std::unique_ptr<SharedDescriptorManager::DescManagerToneMapping> toneMapping;
         std::unique_ptr<SharedDescriptorManager::DescManagerNoiseReduction> noiseReduction;
         std::unique_ptr<SharedDescriptorManager::DescManagerVideo> video;
         std::unique_ptr<SharedDescriptorManager::DescManagerBatchResult> batchResult;
@@ -68,9 +71,12 @@ namespace merutilm::rff2 {
             palette = pickAndQueue<DescPalette, DescManagerPalette>(queue);
             stripe = pickAndQueue<DescStripe, DescManagerStripe>(queue);
             surface = pickAndQueue<DescFractalSurface, DescManagerFractalSurface>(queue);
+            edgeGlow = pickAndQueue<DescEdgeGlow, DescManagerEdgeGlow>(queue);
             color = pickAndQueue<DescColor, DescManagerColor>(queue);
             fog = pickAndQueue<DescFog, DescManagerFog>(queue);
             bloom = pickAndQueue<DescBloom, DescManagerBloom>(queue);
+            lightRays = pickAndQueue<DescLightRays, DescManagerLightRays>(queue);
+            toneMapping = pickAndQueue<DescToneMapping, DescManagerToneMapping>(queue);
             noiseReduction = pickAndQueue<DescNoiseReduction, DescManagerNoiseReduction>(queue);
             video = pickAndQueue<DescVideo, DescManagerVideo>(queue);
             batchResult = pickAndQueue<DescBatchResult, DescManagerBatchResult>(queue);

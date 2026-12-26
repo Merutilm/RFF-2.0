@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-09-06.
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -65,8 +65,7 @@ namespace merutilm::rff2 {
          */
         void moveZoomedToNormal();
 
-        /** @param modularChannels the number of the channels, 0 if the modular iteration is not used */
-        void set2MapSize(const VkExtent2D &extent, size_t modularChannels);
+        void set2MapSize(const VkExtent2D &extent);
 
     protected:
         void configurePushConstant(vkh::PipelineLayoutManager &pipelineLayoutManager) override;

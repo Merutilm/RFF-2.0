@@ -1,6 +1,6 @@
 //
 // Created by Merutilm on 2025-09-06.
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "CPCCombine2Map.hpp"
@@ -93,7 +93,7 @@ namespace merutilm::rff2 {
         }
     }
 
-    void CPCCombine2Map::set2MapSize(const VkExtent2D &extent, const size_t modularChannels) {
+    void CPCCombine2Map::set2MapSize(const VkExtent2D &extent) {
         using namespace SharedDescriptorTemplate;
         const auto &[width, height] = extent;
         setExtent(extent);
@@ -101,12 +101,10 @@ namespace merutilm::rff2 {
         destroyMapBuffers();
         for (uint32_t i = 0; i < mapBuffers.size(); ++i) {
             const bool isModular = i >= BINDING_I2MAP_SSBO_NORMAL_MODULAR;
-            if (!isModular || modularChannels > 0) {
-                mapBuffers[i] = vkh::BufferContext::createContext(
-                        wc.core, {.size = isModular ? size * modularChannels : size,
-                                  .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                  .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
-            }
+            mapBuffers[i] = vkh::BufferContext::createContext(
+                    wc.core, {.size = isModular ? size * VIDEO_MODULAR_CHANNELS : size,
+                              .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                              .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
         }
         updateMapDescriptors();
         stagingBuffer = vkh::BufferContext::createContext(

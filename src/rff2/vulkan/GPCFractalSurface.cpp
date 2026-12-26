@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-08-15.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "GPCFractalSurface.hpp"
@@ -66,5 +67,6 @@ namespace merutilm::rff2 {
         appendDescriptor<DescIteration>(SET_ITERATION, descriptors);
         appendDescriptor<DescFractalSurface>(SET_SURFACE, descriptors);
         appendDescriptor<DescTime>(SET_TIME, descriptors);
+        appendDescriptor<DescEdgeGlow>(SET_EDGE_GLOW, descriptors);
     }
 }

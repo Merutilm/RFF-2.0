@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "VideoKeyframe.hpp"
@@ -16,13 +17,8 @@ namespace merutilm::rff2 {
     namespace {
         constexpr auto PALETTE_CHANNEL = static_cast<size_t>(ModularChannel::PALETTE);
 
-        /**
-         * All channels are inactive if the modular iteration is not used.
-         * @param palette whether only the palette is active, or only the others are active
-         */
+        /** @param palette whether only the palette is active, or only the others are active */
         ModularIterationKey createKey(const Settings &settings, const bool palette) {
-            if (!settings.fractal.perturbation.modularIteration)
-                return {};
             ModularIterationKey key = ModularIterationKey::from(settings.shader);
             for (size_t i = 0; i < VIDEO_MODULAR_CHANNELS; ++i) {
                 if (ModularIterationKey::isPalette(i) != palette) {
@@ -48,12 +44,9 @@ namespace merutilm::rff2 {
         return modular[channel] == nullptr ? std::span<const double>() : std::span(*modular[channel]);
     }
 
-    IterationRange VideoKeyframeMap::computeModular(const ModularIteration &modularIteration, const bool useModular,
+    IterationRange VideoKeyframeMap::computeModular(const ModularIteration &modularIteration,
                                                     const size_t paletteChannel) {
         const IterationMapView view = createView();
-        if (!useModular)
-            return IterationRange::from(view.logIterations, view.logMaxIteration);
-
         const size_t len = view.logIterations.size();
         const ModularIterationKey &key = modularIteration.getKey();
         std::array<std::span<double>, VIDEO_MODULAR_CHANNELS> out;
@@ -67,10 +60,10 @@ namespace merutilm::rff2 {
         return modularIteration.computeAll(out, view);
     }
 
-    void VideoKeyframeMap::computeNextPalette(const ModularIteration &modularIteration, const bool useModular) {
+    void VideoKeyframeMap::computeNextPalette(const ModularIteration &modularIteration) {
         // the values depend on the base only if the interval is automatic, otherwise all palettes have the same values
         if (modularIteration.getKey().isDifference(PALETTE_CHANNEL)) {
-            nextPaletteRange = computeModular(modularIteration, useModular, NEXT_PALETTE_CHANNEL);
+            nextPaletteRange = computeModular(modularIteration, NEXT_PALETTE_CHANNEL);
         } else {
             modular[NEXT_PALETTE_CHANNEL] = modular[PALETTE_CHANNEL];
             nextPaletteRange = paletteRange;
@@ -106,7 +99,7 @@ namespace merutilm::rff2 {
                                                  return values.empty() ? AutoInterval::MODULAR_UNAVAILABLE
                                                                        : values[index];
                                              })
-                            .createIntervals(AutoIntervalSource::from(shader));
+                            .createIntervals(AutoIntervalSources::from(shader));
     }
 
     VideoPalette VideoPalette::create(const uint32_t id, const std::shared_ptr<const RFFDynamicMapBinary> &map,
@@ -123,8 +116,9 @@ namespace merutilm::rff2 {
             PaletteDistribution::refineBase(iteration, view);
 
         // the values of the manual interval are not used by the distribution, so only the range is required
-        const bool useModular = settings.fractal.perturbation.modularIteration && key.isDifference(PALETTE_CHANNEL);
-        const IterationRange range = target.computeModular(iteration, useModular);
+        const IterationRange range = key.isDifference(PALETTE_CHANNEL)
+                                             ? target.computeModular(iteration)
+                                             : IterationRange::from(view.logIterations, view.logMaxIteration);
         VideoPalette result = {
                 .id = id,
                 .distribution = PaletteDistribution::from(source, iteration, view, target.getChannel(PALETTE_CHANNEL))};
@@ -178,7 +172,6 @@ namespace merutilm::rff2 {
 
     void VideoKeyframe::generateIntervals(const Settings &settings, const VideoKeyframe *previous) {
         const ShaderSettings &shader = settings.shader;
-        const bool useModular = settings.fractal.perturbation.modularIteration;
         const ModularIterationKey key = createKey(settings, false);
         ModularIteration iteration(key, normal.map->periodMat);
         if (key.usesDifference())
@@ -188,19 +181,18 @@ namespace merutilm::rff2 {
         if (previous != nullptr && !key.usesDifference())
             normal.continueStripe(previous->zoomed);
         else
-            normal.range = normal.computeModular(iteration, useModular);
+            normal.range = normal.computeModular(iteration);
         normal.generateIntervals(shader, key, normal.range, {});
         if (hasZoomed()) {
-            zoomed.range = zoomed.computeModular(changeMap(iteration, normal, zoomed), useModular);
+            zoomed.range = zoomed.computeModular(changeMap(iteration, normal, zoomed));
             zoomed.generateIntervals(shader, key, zoomed.range, {});
         }
-        continueIntervals(AutoIntervalSource::from(shader), key.lengths, previous);
+        continueIntervals(AutoIntervalSources::from(shader), key.lengths, previous);
     }
 
     void VideoKeyframe::generatePalettes(const std::filesystem::path &directory, const Settings &settings,
                                          const VideoKeyframe *previous) {
         const ShdPaletteSettings &shader = settings.shader.palette;
-        const bool useModular = settings.fractal.perturbation.modularIteration;
         if (previous != nullptr) {
             palette = previous->palette;
             nextPalette = previous->nextPalette;
@@ -221,7 +213,7 @@ namespace merutilm::rff2 {
         if (previous != nullptr)
             normal.continuePalettes(previous->zoomed, finished);
         else
-            normal.paletteRange = normal.computeModular(palette.normalIteration, useModular);
+            normal.paletteRange = normal.computeModular(palette.normalIteration);
         if (finished && hasZoomed()) {
             const IterationRange &range = normal.paletteRange;
             const double visibleValue = palette.distribution.modular && !range.isEmpty()
@@ -230,14 +222,14 @@ namespace merutilm::rff2 {
             generateNextPalette(directory, settings, visibleValue);
         }
         if (finished || previous == nullptr)
-            normal.computeNextPalette(nextPalette.normalIteration, useModular);
+            normal.computeNextPalette(nextPalette.normalIteration);
         if (!hasZoomed())
             return;
 
         palette.zoomedIteration = changeMap(palette.normalIteration, normal, zoomed);
         nextPalette.zoomedIteration = changeMap(nextPalette.normalIteration, normal, zoomed);
-        zoomed.paletteRange = zoomed.computeModular(palette.zoomedIteration, useModular);
-        zoomed.computeNextPalette(nextPalette.zoomedIteration, useModular);
+        zoomed.paletteRange = zoomed.computeModular(palette.zoomedIteration);
+        zoomed.computeNextPalette(nextPalette.zoomedIteration);
     }
 
     void VideoKeyframe::generateNextPalette(const std::filesystem::path &directory, const Settings &settings,

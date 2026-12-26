@@ -1,5 +1,5 @@
 //
-// Modified by Claude Opus 5.6 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 #include <common.glsl>
 #include <desc_iteration.glsl>
@@ -178,5 +178,39 @@ double get_log_iteration(ivec2 iter_coord) {
     return iteration_settings.log_iterations[get_iteration_index(iter_coord, ivec2(0))];
 }
 
+// clockwise, from left-down
+const ivec2 SOBEL_OFFSETS[8] = ivec2[8](
+ivec2(-1, -1), ivec2(-1, 0), ivec2(-1, 1), ivec2(0, 1), ivec2(1, 1), ivec2(1, 0), ivec2(1, -1), ivec2(0, -1)
+);
+
+// the gradient from the log-iterations, if the exact gradient is not generated
+dvec2 get_log_gradient(ivec2 iter_coord) {
+    double logs[8];
+    for (int i = 0; i < 8; ++i) {
+        logs[i] = get_log_iteration(iter_coord, SOBEL_OFFSETS[i]);
+        // the pixels not computed yet are considered as flat
+        if (!is_computed(logs[i])) logs[i] = get_log_iteration(iter_coord);
+    }
+
+#define SLOPE_DIFF(a, b) get_iteration_difference(logs[a], logs[b])
+    // (rd + 2r + ru) - (ld + 2l + lu)
+    double dx = SLOPE_DIFF(6, 0) + 2.0lf * SLOPE_DIFF(5, 1) + SLOPE_DIFF(4, 2);
+    // (lu + 2u + ru) - (ld + 2d + rd)
+    double dy = SLOPE_DIFF(2, 0) + 2.0lf * SLOPE_DIFF(3, 7) + SLOPE_DIFF(4, 6);
+#undef SLOPE_DIFF
+    return dvec2(dx, dy);
+}
+
+// The gradient encoded as pack_gradient(), it is restored from the log-iterations if it is not generated.
+vec2 get_encoded_gradient(ivec2 iter_coord) {
+    if (is_modular_available(IMC_SLOPE)) {
+        vec2 encoded = unpack_gradient(get_modular_iteration(IMC_SLOPE, iter_coord));
+        if (is_gradient_computed(encoded)) return encoded;
+    }
+    // clamped before the conversion, to avoid the overflow of float
+    vec2 gradient = vec2(clamp(get_log_gradient(iter_coord), -1e30lf, 1e30lf));
+    float log_scale = -float(iteration_info_settings.log_unit);
+    return vec2(encode_scaled(gradient.x, log_scale), encode_scaled(gradient.y, log_scale));
+}
 
 #endif

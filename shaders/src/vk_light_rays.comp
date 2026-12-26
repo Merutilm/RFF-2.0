@@ -1,0 +1,60 @@
+//
+// Created by Claude Opus 5.6 on 2026-12-26.
+//
+#version 450
+#include <common.glsl>
+
+// define descriptors
+
+// include descriptors
+
+// include utilities
+
+
+layout (set = 0, binding = 0, rgba8) readonly uniform image2D srcImage;
+layout (set = 0, binding = 1, rgba8) writeonly uniform image2D dstImage;
+
+layout (set = 1, binding = 0) uniform LightRaysUBO {
+    float intensity;
+    float len;
+    float decay;
+    vec2 center;
+} light_rays_settings;
+
+layout (local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+// the color at the position between the pixels
+vec3 get_source(vec2 position, ivec2 size) {
+    vec2 origin = floor(position);
+    vec2 ratio = position - origin;
+    ivec2 begin = clamp(ivec2(origin), ivec2(0), size - 1);
+    ivec2 end = min(begin + 1, size - 1);
+    vec3 lower = mix(imageLoad(srcImage, begin).rgb, imageLoad(srcImage, ivec2(end.x, begin.y)).rgb, ratio.x);
+    vec3 upper = mix(imageLoad(srcImage, ivec2(begin.x, end.y)).rgb, imageLoad(srcImage, end).rgb, ratio.x);
+    return mix(lower, upper, ratio.y);
+}
+
+void main() {
+    ivec2 size = imageSize(srcImage);
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= size.x || gid.y >= size.y) {
+        return;
+    }
+    if (light_rays_settings.intensity <= 0) {
+        imageStore(dstImage, gid, vec4(0, 0, 0, 1));
+        return;
+    }
+
+    // the average of the colors from this pixel to the center, the farther one is darker
+    const int SAMPLES = 48;
+    vec2 position = vec2(gid);
+    vec2 interval = (light_rays_settings.center * vec2(size) - 0.5 - position) * light_rays_settings.len / SAMPLES;
+    float weight = 1;
+    vec3 sum = vec3(0);
+    for (int i = 0; i < SAMPLES; ++i) {
+        sum += get_source(position, size) * weight;
+        position += interval;
+        weight *= light_rays_settings.decay;
+    }
+    imageStore(dstImage, gid, vec4(sum / SAMPLES * light_rays_settings.intensity, 1));
+}
