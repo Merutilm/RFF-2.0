@@ -110,6 +110,9 @@ namespace merutilm::rff2 {
                     pixelIterationBuffer->getWidth(), pixelIterationBuffer->getHeight(),
                     pixelIterationBuffer->getModularChannels());
             descriptorStorage->iteration->setModularLengths(key.lengths);
+            descriptorStorage->iteration->setIterationUnit(
+                    rff_math::log10(pixelIterationBuffer->getPeriodMat().getUnit()),
+                    pixelIterationBuffer->getPaletteLayerIteration().getSkippedLoops());
 
             // keep the previous range if no pixels are computed yet
             if (const IterationRange range = pixelIterationBuffer->getIterationRange(); !range.isEmpty()) {

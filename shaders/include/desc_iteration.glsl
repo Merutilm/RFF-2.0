@@ -47,6 +47,10 @@ layout (set = DESC_ITERATION, binding = 0) uniform IterUBO {
     dvec2 palette_ranks[2 * PALETTE_RANK_COUNT];
     // the strengths of the layers, 4 layers for each vector. The next palette starts from PALETTE_LAYER_COUNT / 4
     vec4 palette_strengths[2 * PALETTE_LAYER_COUNT / 4];
+    // log10 of the unit of the gradients, 0 if no levels are omitted by the HNRE loop
+    double log_unit;
+    // the picked periods are counted from the end of these loops of the palette
+    double palette_skipped_loops;
 } iteration_info_settings;
 
 layout (set = DESC_ITERATION, binding = 1) DESC_ITERATION_BUFFER_ACCESS buffer IterSSBO {

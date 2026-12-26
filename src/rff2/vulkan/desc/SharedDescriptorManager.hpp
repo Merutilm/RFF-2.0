@@ -173,6 +173,21 @@ namespace merutilm::rff2::SharedDescriptorManager {
             }
         }
 
+        /**
+         * The gradients and the picked periods are relative to these values. Both of them are 0 if no levels are omitted.
+         * @param logUnit log10 of HNREPeriodMat::getUnit()
+         * @param skippedLoops see PaletteLayerIteration::getSkippedLoops()
+         */
+        void setIterationUnit(const double logUnit, const size_t skippedLoops) const {
+            using namespace SharedDescriptorTemplate;
+            auto &iterUBO = desc.get<vkh::Uniform>(0, DescIteration::BINDING_UBO_ITERATION_INFO);
+            iterUBO.getHostObject().set<double>(DescIteration::TARGET_UBO_ITERATION_LOG_UNIT, logUnit);
+            iterUBO.getHostObject().set<double>(DescIteration::TARGET_UBO_ITERATION_SKIPPED_LOOPS,
+                                                static_cast<double>(skippedLoops));
+            iterUBO.update(DescIteration::TARGET_UBO_ITERATION_LOG_UNIT);
+            iterUBO.update(DescIteration::TARGET_UBO_ITERATION_SKIPPED_LOOPS);
+        }
+
         [[nodiscard]] const AutoIntervals &getAutoIntervals() const { return autoIntervals; }
 
         /**

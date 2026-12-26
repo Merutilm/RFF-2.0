@@ -90,6 +90,8 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
         static constexpr uint32_t TARGET_UBO_ITERATION_NEXT_RANKS = TARGET_UBO_ITERATION_RANKS + 1;
         static constexpr uint32_t TARGET_UBO_ITERATION_STRENGTHS = TARGET_UBO_ITERATION_NEXT_RANKS + 1;
         static constexpr uint32_t TARGET_UBO_ITERATION_NEXT_STRENGTHS = TARGET_UBO_ITERATION_STRENGTHS + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_LOG_UNIT = TARGET_UBO_ITERATION_NEXT_STRENGTHS + 1;
+        static constexpr uint32_t TARGET_UBO_ITERATION_SKIPPED_LOOPS = TARGET_UBO_ITERATION_LOG_UNIT + 1;
 
         static constexpr uint32_t TARGET_SSBO_LOG_ITERATION_BUFFER = 0;
 
@@ -120,6 +122,8 @@ namespace merutilm::rff2::SharedDescriptorTemplate {
             for (const uint32_t target: {TARGET_UBO_ITERATION_STRENGTHS, TARGET_UBO_ITERATION_NEXT_STRENGTHS}) {
                 infoManager.reserveArray<glm::vec4>(target, Constants::Fractal::MAX_PALETTE_LAYERS / 4, 16);
             }
+            infoManager.reserve<double>(TARGET_UBO_ITERATION_LOG_UNIT);
+            infoManager.reserve<double>(TARGET_UBO_ITERATION_SKIPPED_LOOPS);
 
             auto bufferManager = vkh::HostDataObjectManager();
             bufferManager.reserveArray<double>(TARGET_SSBO_LOG_ITERATION_BUFFER, 1);

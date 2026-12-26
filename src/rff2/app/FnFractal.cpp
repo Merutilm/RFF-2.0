@@ -97,7 +97,7 @@ namespace merutilm::rff2 {
         }
         if (ImGui::Button("Apply Location Changes", ImVec2(-FLT_MIN, 0))) {
             if (locationChanged) {
-                if (!locked) {
+                if (!locked && !frt.hnre.lockLocationForHNRELoop) {
                     const int64_t exp10 = Perturbator::getExp10WithSettings(frt.reference, logZoom);
                     frt.reference.center = fixed_point_complex(real, imag, exp10);
                 }

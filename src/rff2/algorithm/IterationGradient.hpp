@@ -24,6 +24,7 @@ namespace merutilm::rff2 {
      * logarithm.
      *
      * (dx, dy) is encoded as sign(d) * log10(1 + |d|) to avoid overflow, and two floats are stored to a double.
+     * d is the ratio to HNREPeriodMat::getUnit(), because the float cannot have the logarithm of the extremely large one.
      */
     class IterationGradient {
         // clockwise from left-down, same as SOBEL_OFFSETS of the shader
@@ -125,7 +126,7 @@ namespace merutilm::rff2 {
                              IterationRange::toLimitedIteration(map.logIterations[n]));
                 }
             }
-            return periodMat.expandDifference<Num>(differences) + Num(rest);
+            return periodMat.expandDifference<Num>(differences) + Num(rest) / static_cast<Num>(periodMat.getUnit());
         }
 
         template<Number Num>

@@ -1,5 +1,6 @@
 //
 // Created by Merutilm on 2025-05-09.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -72,6 +73,18 @@ namespace merutilm::rff2::rff_math {
         const auto exp2 = static_cast<int64_t>(raw_exp2);
         return dex{exp2, std::exp2(raw_exp2 - exp2)};
     }
+
+    /** base ^ exponent, by repeated squaring. */
+    inline dex pow(dex base, uint64_t exponent) {
+        dex result = dex::ONE;
+        for (; exponent > 0; exponent >>= 1) {
+            if (exponent & 1)
+                result = try_normalized_value(result * base);
+            base = try_normalized_value(base * base);
+        }
+        return result;
+    }
+
     template<Number Num>
     Num sin(const Num v) {
         Num v2 = std::sin(static_cast<double>(v));

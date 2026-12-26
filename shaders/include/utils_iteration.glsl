@@ -81,6 +81,7 @@ double get_iteration_difference(double log_a, double log_b) {
     return abs(difference) > get_iteration_error(max(log_a, log_b)) ? difference : 0;
 }
 
+// The gradients are the ratio to 10^log_unit.
 // Same as IterationGradient::NOT_COMPUTED of the CPU. It is greater than all encoded values.
 const float GRADIENT_NOT_COMPUTED = 1e9;
 

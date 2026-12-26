@@ -373,6 +373,8 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] const HNREPeriodMat &getPeriodMat() const { return periodMat; }
 
+        [[nodiscard]] const PaletteLayerIteration &getPaletteLayerIteration() const { return paletteLayerIteration; }
+
         [[nodiscard]] uint32_t getWidth() const { return width; }
 
         [[nodiscard]] uint32_t getHeight() const { return height; }

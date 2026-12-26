@@ -105,7 +105,7 @@ float palette_get_median(float a, float b, float c) {
     return max(min(a, b), min(max(a, b), c));
 }
 
-// log10 of the difference between the adjacent pixels
+// log10 of the difference between the adjacent pixels, the ratio to log_unit
 float palette_get_log_rate(vec2 encoded_gradient) {
     const float MIN_LOG_RATE = -6;// the gradient of the local extremum is 0
     vec2 encoded = abs(encoded_gradient);
@@ -195,21 +195,31 @@ double palette_get_ratio(uint channel, double log_iteration, double modular_iter
     return iteration / double(palette_settings.interval);
 }
 
+// log10 of the ratio between the same layers of the adjacent loops
+double palette_get_log_loop() {
+    PaletteLayer last = palette_settings.layers[palette_settings.layer_count - 1];
+    return log10(last.period * last.next_multiplier);
+}
+
 // log10 of how many times the shortest period is repeated between the adjacent pixels
-float palette_get_log_cycles(uint channel, double log_iteration, float log_rate) {
+// picked : the shortest period of the first loop which is not skipped is used instead. Both of the logarithms are
+// extremely large in the HNRE loop, so they must be subtracted before the conversion to float
+float palette_get_log_cycles(uint channel, double log_iteration, float log_rate, bool picked) {
     double interval = is_auto_interval_used(channel) ? iteration_info_settings.auto_intervals[channel].len : double(palette_settings.interval);
-    float log_cycles = log_rate - float(log10(interval));
+    double log_unit = iteration_info_settings.log_unit - log10(interval);
+    if (picked && iteration_info_settings.palette_skipped_loops > 0) log_unit -= iteration_info_settings.palette_skipped_loops * palette_get_log_loop();
+    double log_cycles = double(log_rate) + log_unit;
 
     switch (palette_settings.coloring) {
         case ICM_SQUARE_ROOT:
             // d(sqrt(n)) = dn / (2 * sqrt(n))
-            return log_cycles - float(log_iteration) / 2 - log(2) / float(LN10);
+            return float(log_cycles - log_iteration / 2) - log(2) / float(LN10);
         case ICM_LOG:
             // d(log10(n)) = dn / (n * ln(10))
-            return log_cycles - float(log_iteration) - log(float(LN10)) / float(LN10);
+            return float(log_cycles - log_iteration) - log(float(LN10)) / float(LN10);
     }
 
-    return log_cycles;
+    return float(log_cycles);
 }
 
 // The single period of the palette.
@@ -218,7 +228,7 @@ struct PalettePeriod {
     // The ratio to the first period of the pixel, used only if the periods are picked for each pixel. It is not greater
     // than PALETTE_PERIOD_RANGE, so the integer is enough
     uint ratio;
-    // log10 of the ratio to the shortest period of the palette
+    // log10 of the ratio to the shortest period of the palette, except for the skipped loops
     float log_period;
 };
 
@@ -246,7 +256,7 @@ double palette_get_loop_multiplier() {
     return last.period * last.next_multiplier;
 }
 
-// Finds the period from its index.
+// Finds the period from its index, which does not contain the skipped loops.
 PalettePeriod palette_get_picked(uint index) {
     uint layer = index % palette_settings.layer_count;
     uint loops = index / palette_settings.layer_count;
@@ -265,7 +275,7 @@ double palette_get_picked_animation(double animation, uint index, PalettePeriod 
     if (animation == 0) return 0;
 
     double result = animation / palette_settings.layers[p.layer].period;
-    uint loops = index / palette_settings.layer_count;
+    double loops = iteration_info_settings.palette_skipped_loops + index / palette_settings.layer_count;
     if (loops == 0) return result;
 
     double multiplier = palette_get_loop_multiplier();
@@ -310,9 +320,9 @@ float palette_get_period_strength(PalettePeriod p, float log_cycles) {
 vec4 palette_get_color_at(uint channel, double log_iteration, double modular_iteration, float log_rate, double animation) {
     uint first = channel == IMC_NEXT_PALETTE ? PALETTE_LAYER_COUNT : 0;
     bool use_rate = log_rate < PALETTE_RATE_UNAVAILABLE;
-    float log_cycles = use_rate ? palette_get_log_cycles(channel, log_iteration, log_rate) : 0;
     bool picked = use_rate && palette_settings.picked_by_pixel == 1 && modular_iteration >= 0
     && is_modular_matched(channel, palette_settings.coloring, palette_get_length());
+    float log_cycles = use_rate ? palette_get_log_cycles(channel, log_iteration, log_rate, picked) : 0;
 
     uint last_layer = palette_settings.layer_count - 1;
     PalettePeriod current = PalettePeriod(last_layer, 1, palette_settings.layers[last_layer].log_period);

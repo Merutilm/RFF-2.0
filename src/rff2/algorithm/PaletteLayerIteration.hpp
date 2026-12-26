@@ -8,6 +8,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <gmp.h>
 #include <limits>
 #include <numbers>
 #include <span>
@@ -30,6 +31,7 @@ namespace merutilm::rff2 {
      * it to MAX_PALETTE_PERIOD_RANGE times it. The number of the periods in the image is not limited.
      *
      * The value is (index of the period) + (iteration mod L) / L, where L is the longest one of the stored periods.
+     * The index is counted from the loop of the palette which has the first stored period.
      *
      * The periods of the palette divide the longer ones, so the period of each level is written in the mixed radix of
      * them. All digits are integers, so the remainder is exact even if the iterations are extremely large.
@@ -38,7 +40,8 @@ namespace merutilm::rff2 {
 
         PaletteLayerKey key;
         size_t levels = 0; // of the period matrix
-        std::vector<float> logPeriods; // of the periods which can be picked
+        size_t firstPeriod = 0; // index of the shortest stored period, the shorter ones are always hidden
+        std::vector<float> logPeriods; // of the periods which can be picked, the ratio to the unit of the period matrix
         std::vector<uint32_t> longestIndices; // index of the longest period, stored together with each period
         std::vector<double> inversePeriods; // 1 / period
         // [period * (levels + 1) + i], (the unit of level i mod period) / period in the unit of 2^-64. So the product of
@@ -60,12 +63,21 @@ namespace merutilm::rff2 {
 
             // the iterations of the highest level are also included
             constexpr double MARGIN = 20;
-            generatePeriods(rff_math::log10(periodMat.mergedPeriodArray().back()) + MARGIN);
-            generateUnitRatios(periodMat);
+            const dex unit = periodMat.getUnit();
+            const dex shortest = skipHiddenPeriods(unit);
+
+            generatePeriods(rff_math::log10(shortest / unit),
+                            rff_math::log10(periodMat.mergedPeriodArray().back() / unit) + MARGIN);
+            generateUnitRatios(periodMat, shortest);
         }
 
         /** Whether the pixels can be computed by this. */
         [[nodiscard]] bool isAvailable() const { return !unitRatios.empty(); }
+
+        /** The number of the skipped loops of the palette, the indices of the periods are counted from the end of them. */
+        [[nodiscard]] size_t getSkippedLoops() const {
+            return firstPeriod == 0 ? 0 : firstPeriod / key.multipliers.size();
+        }
 
         /** The gradient of this many pixels around the pixel is required. */
         [[nodiscard]] static uint32_t getRateRadius(const uint32_t height) {
@@ -182,8 +194,9 @@ namespace merutilm::rff2 {
 
             // The ratio uses all digits which the index does not use, because the palette can have many colors. It must not
             // be rounded up to 1
-            const int ratioBits = std::numeric_limits<double>::digits - std::bit_width(picked);
-            return picked + std::ldexp(static_cast<double>(position >> (64 - ratioBits)), -ratioBits);
+            const size_t period = firstPeriod - getSkippedLoops() * key.multipliers.size() + picked;
+            const int ratioBits = std::numeric_limits<double>::digits - std::bit_width(period);
+            return static_cast<double>(period) + std::ldexp(static_cast<double>(position >> (64 - ratioBits)), -ratioBits);
         }
 
         [[nodiscard]] uint32_t getMultiplier(const size_t index) const {
@@ -193,13 +206,55 @@ namespace merutilm::rff2 {
         /** Whether the period of the given index has the longer one. */
         [[nodiscard]] bool hasNext(const size_t index) const { return key.looped || index < key.multipliers.size(); }
 
-        /** @param maxLogPeriod the longer ones are not required, except for the ones stored together */
-        void generatePeriods(const double maxLogPeriod) {
-            constexpr size_t MAX_PERIODS = 65536; // the ratio is stored with the index, so it loses the digits
-            double logPeriod = std::log10(key.interval);
+        /**
+         * The difference between the pixels is a multiple of the unit, so the periods much shorter than it are always
+         * hidden. The number of them is proportional to the zoom in the HNRE loop, so they must not be generated.
+         * If the unit is 1, nothing is skipped.
+         * @param unit the iterations of a single step of the lowest level
+         * @return the shortest period which is not skipped
+         */
+        [[nodiscard]] dex skipHiddenPeriods(const dex unit) {
+            constexpr double MARGIN = 8;
+            const double maxLogPeriod = rff_math::log10(unit) - MARGIN;
+            dex period(key.interval);
+            dex loopMultiplier = dex::ONE;
+
+            for (const uint32_t multiplier: key.multipliers) {
+                loopMultiplier = rff_math::try_normalized_value(loopMultiplier * dex(static_cast<double>(multiplier)));
+            }
+
+            const double logLoop = rff_math::log10(loopMultiplier);
+            if (!key.looped || logLoop <= 0)
+                return period;
+
+            const double loops = std::floor((maxLogPeriod - rff_math::log10(period)) / logLoop);
+            if (loops > 0) {
+                const auto count = static_cast<size_t>(loops);
+                period = rff_math::try_normalized_value(period * rff_math::pow(loopMultiplier, count));
+                firstPeriod = count * key.multipliers.size();
+            }
+
+            dex next = period * dex(static_cast<double>(getMultiplier(firstPeriod)));
+            while (rff_math::log10(next) <= maxLogPeriod) {
+                period = rff_math::try_normalized_value(next);
+                ++firstPeriod;
+                next = period * dex(static_cast<double>(getMultiplier(firstPeriod)));
+            }
+
+            return period;
+        }
+
+        /**
+         * Both of the arguments are the ratio to the unit of the period matrix.
+         * @param minLogPeriod log10 of the first period
+         * @param maxLogPeriod the longer ones are not required, except for the ones stored together
+         */
+        void generatePeriods(const double minLogPeriod, const double maxLogPeriod) {
+            constexpr size_t MAX_PERIODS = 65536;
+            double logPeriod = minLogPeriod;
             bool required = true;
 
-            for (size_t i = 0; required; ++i) {
+            for (size_t i = firstPeriod; required; ++i) {
                 logPeriods.push_back(static_cast<float>(logPeriod));
 
                 size_t longest = i;
@@ -210,34 +265,37 @@ namespace merutilm::rff2 {
                     ++longest;
                 }
 
-                longestIndices.push_back(static_cast<uint32_t>(longest));
+                longestIndices.push_back(static_cast<uint32_t>(longest - firstPeriod));
                 required = hasNext(i) && logPeriod <= maxLogPeriod && logPeriods.size() < MAX_PERIODS;
                 if (required)
                     logPeriod += std::log10(getMultiplier(i));
             }
         }
 
-        void generateUnitRatios(const HNREPeriodMat &periodMat) {
+        /** @param shortest the first period */
+        void generateUnitRatios(const HNREPeriodMat &periodMat, const dex shortest) {
             const size_t periods = longestIndices.back() + 1;
             inversePeriods.resize(periods);
-            inversePeriods[0] = 1 / key.interval;
+            inversePeriods[0] = static_cast<double>(dex::ONE / shortest);
 
             for (size_t i = 1; i < periods; ++i) {
-                inversePeriods[i] = inversePeriods[i - 1] / getMultiplier(i - 1);
+                inversePeriods[i] = inversePeriods[i - 1] / getMultiplier(firstPeriod + i - 1);
             }
 
-            // the interval is divided to integers, and the iterations are multiplied by 2^scale to be integers
+            // the first period is divided to integers, and the iterations are multiplied by 2^scale to be integers
             std::vector<uint32_t> radices;
-            const uint32_t scale = appendIntervalRadices(radices);
+            const bool skipped = firstPeriod > 0;
+            const uint32_t scale = skipped ? appendSkippedRadices(radices) : appendIntervalRadices(radices);
             const size_t intervalRadices = radices.size();
 
             for (size_t i = 0; i + 1 < periods; ++i) {
-                radices.push_back(getMultiplier(i));
+                radices.push_back(getMultiplier(firstPeriod + i));
             }
 
             // the unit of the lowest level is the product of the omitted periods, and the others are the periods of the matrix
             std::vector digits(levels + 1, std::vector<uint64_t>(radices.size()));
-            digits[0] = createLowestUnit(radices, periodMat.getOmittedPeriods(), scale);
+            digits[0] = skipped ? createLowestUnit(radices, static_cast<double>(periodMat.getUnit() / shortest), scale)
+                                : createLowestUnit(radices, periodMat.getOmittedPeriods(), scale);
             unitRatios.resize(periods * (levels + 1));
 
             for (size_t i = 0; i <= levels; ++i) {
@@ -265,33 +323,57 @@ namespace merutilm::rff2 {
 
         /** @return the digits of (product of the omitted periods) * 2^scale */
         [[nodiscard]] static std::vector<uint64_t> createLowestUnit(const std::span<const uint32_t> radices,
-                                                                    const std::span<const itt::ref> omittedPeriods,
+                                                                    const HNREOmittedPeriods &omittedPeriods,
                                                                     const uint32_t scale) {
             std::vector<uint64_t> digits(radices.size());
-            digits[0] = 1;
-            size_t used = 1; // the higher digits are zero
+            mpz_t remained, modulus;
+            mpz_init(remained);
+            mpz_init_set_ui(modulus, 1);
 
-            const auto multiply = [&](const itt::ref multiplier) {
-                itt::uint128_t carry = 0;
-                for (size_t k = 0; k < digits.size() && (k < used || carry > 0); ++k) {
-                    carry += static_cast<itt::uint128_t>(digits[k]) * multiplier;
-                    digits[k] = static_cast<uint64_t>(carry % radices[k]);
-                    carry /= radices[k];
-                    used = std::max(used, k + 1);
-                }
-            };
-
-            // the adjacent periods are multiplied at once
-            itt::ref merged = static_cast<itt::ref>(1) << scale;
-            for (const itt::ref period: omittedPeriods) {
-                if (static_cast<itt::uint128_t>(merged) * period > itt::REF_MAX) {
-                    multiply(merged);
-                    merged = 1;
-                }
-                merged *= period;
+            // the higher digits are zero if the modulus is longer than the result
+            const double resultBits = rff_math::log10(omittedPeriods.calcProduct()) / std::log10(2.0) + scale + 2;
+            for (size_t k = 0; k < radices.size() && static_cast<double>(mpz_sizeinbase(modulus, 2)) <= resultBits; ++k) {
+                mpz_mul_ui(modulus, modulus, radices[k]);
             }
-            multiply(merged);
+
+            omittedPeriods.calcRemainder(remained, modulus);
+            mpz_mul_2exp(remained, remained, scale);
+            mpz_mod(remained, remained, modulus);
+
+            for (size_t k = 0; k < digits.size() && mpz_sgn(remained) != 0; ++k) {
+                digits[k] = mpz_tdiv_q_ui(remained, remained, radices[k]);
+            }
+
+            mpz_clears(remained, modulus, nullptr);
             return digits;
+        }
+
+        /**
+         * Used if the shorter periods are skipped. All levels use the same rounded unit, so the pixels are still exact
+         * to each other.
+         * @param unit the ratio of the unit to the first period
+         * @return the digits of unit * 2^scale
+         */
+        [[nodiscard]] static std::vector<uint64_t> createLowestUnit(const std::span<const uint32_t> radices,
+                                                                    const double unit, const uint32_t scale) {
+            std::vector<uint64_t> digits(radices.size());
+            auto remained = static_cast<itt::uint128_t>(std::ldexp(unit, static_cast<int>(scale)));
+
+            for (size_t k = 0; k < digits.size(); ++k) {
+                digits[k] = static_cast<uint64_t>(remained % radices[k]);
+                remained /= radices[k];
+            }
+            return digits;
+        }
+
+        /**
+         * The first period is 1 if the shorter ones are skipped, so only the decimal part of the unit is required.
+         * @return log2 of what the unit is multiplied by, to be an integer
+         */
+        [[nodiscard]] static uint32_t appendSkippedRadices(std::vector<uint32_t> &radices) {
+            constexpr uint32_t SHIFT = 31;
+            radices.insert(radices.end(), 2, 1u << SHIFT);
+            return SHIFT * 2;
         }
 
         /**

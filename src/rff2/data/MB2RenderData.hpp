@@ -238,11 +238,28 @@ namespace merutilm::rff2 {
             centers.push_back((centers[i - 1] * reference->hnreData(i - 1).dcTransform).try_normalized_value());
         }
 
-        // the highest level which contains the whole view
+        // the highest level which contains the whole view, the loops are found by binary search
+        const auto containsView = [this, &maxRadius](const complex<dex> &scale) {
+            return scale.norm() * dcMax <= maxRadius;
+        };
+        std::vector<complex<dex>> loopTransforms; // [i] = 2^i loops
+        for (complex<dex> next = transform; containsView(next); next = (next * next).try_normalized_value()) {
+            loopTransforms.push_back(next);
+        }
+
         size_t top = 0;
         loopScale = complex<dex>::ONE;
-        for (complex<dex> next = reference->hnreData(0).dcTransform; next.norm() * dcMax <= maxRadius;
-             next = (next * reference->hnreData(top % count).dcTransform).try_normalized_value()) {
+        for (size_t i = loopTransforms.size(); i > 0; --i) {
+            const complex<dex> next = (loopScale * loopTransforms[i - 1]).try_normalized_value();
+            if (containsView(next)) {
+                loopScale = next;
+                top += count << (i - 1);
+            }
+        }
+
+        // the remaining rows, less than a loop
+        for (complex<dex> next = (loopScale * reference->hnreData(0).dcTransform).try_normalized_value();
+             containsView(next); next = (next * reference->hnreData(top % count).dcTransform).try_normalized_value()) {
             loopScale = next;
             ++top;
         }
@@ -253,9 +270,9 @@ namespace merutilm::rff2 {
             digits += std::log10(static_cast<double>(getPeriod(bottom - 1)));
         }
 
-        std::vector<itt::ref> omittedPeriods(bottom);
-        for (size_t i = 0; i < bottom; ++i) {
-            omittedPeriods[i] = getPeriod(i);
+        HNREOmittedPeriods omittedPeriods{.levels = bottom};
+        for (size_t i = 0; i < std::min(bottom, count); ++i) {
+            omittedPeriods.loop.push_back(getPeriod(i));
         }
         loopPeriodMat = HNREPeriodMat(std::move(omittedPeriods));
         loopChains.clear();

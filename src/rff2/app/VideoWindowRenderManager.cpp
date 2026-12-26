@@ -62,6 +62,8 @@ namespace merutilm::rff2 {
         const auto &[palette, nextPalette] = std::tie(keyframe->palette, keyframe->nextPalette);
         intervals[static_cast<size_t>(ModularChannel::PALETTE)] = palette.interval;
         renderer->descriptorStorage->iteration->setAutoIntervals(intervals, sources, currentSec);
+        // the levels are omitted only by the HNRE loop, and the map file cannot contain them
+        renderer->descriptorStorage->iteration->setIterationUnit(0, 0);
         renderer->descriptorStorage->iteration->setPaletteDistribution(
                 palette.distribution.ranks, palette.distribution.modular, targetSettings.shader.palette);
         const double paletteRatio = keyframe->getPaletteRatio(currentFrame);

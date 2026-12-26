@@ -250,7 +250,7 @@ The video is encoded by `NVENC` if an NVIDIA GPU is available, otherwise by the 
 
 ### Since 3.0
 The code and some shaders have been rewritten based on `AI-generated code`. 
-This accounts for approximately `39.5%` of the total source code. All of the following were implemented with `Claude Opus 5.6`.
+This accounts for approximately `40.1%` of the total source code. All of the following were implemented with `Claude Opus 5.6`.
 
 #### Based on my theory, design or idea
 - `HNRE-General` : The period matrix, push/pop of the levels, and the conditions that detect interference and FPG escape are my own work.

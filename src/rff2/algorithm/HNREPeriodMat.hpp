@@ -10,12 +10,13 @@
 #include <vector>
 #include "../calc/iteration_types.hpp"
 #include "../calc/rff_math.hpp"
+#include "HNREOmittedPeriods.hpp"
 namespace merutilm::rff2 {
 
     class HNREPeriodMat {
         std::vector<itt::ref> periodMat;
         size_t generatedLevels = 0;
-        std::vector<itt::ref> omittedPeriods;
+        HNREOmittedPeriods omittedPeriods;
         dex unit = dex::ONE; // the product of omittedPeriods
 
     public:
@@ -23,13 +24,10 @@ namespace merutilm::rff2 {
 
         /**
          * The levels below the lowest one are omitted, so a single iteration of the lowest level is the product of them.
-         * @param omittedPeriods the multipliers of the omitted levels
+         * @param omittedPeriods the periods of the omitted levels
          */
-        explicit HNREPeriodMat(std::vector<itt::ref> &&omittedPeriods) : omittedPeriods(std::move(omittedPeriods)) {
-            for (const itt::ref period: this->omittedPeriods) {
-                unit = rff_math::try_normalized_value(unit * dex(static_cast<double>(period)));
-            }
-        }
+        explicit HNREPeriodMat(HNREOmittedPeriods &&omittedPeriods) :
+            omittedPeriods(std::move(omittedPeriods)), unit(this->omittedPeriods.calcProduct()) {}
 
         /** Restores the matrix from raw data. The result is empty if the size is mismatched. */
         explicit HNREPeriodMat(std::vector<itt::ref> &&raw, const size_t levels) {
@@ -41,7 +39,7 @@ namespace merutilm::rff2 {
 
         [[nodiscard]] const std::vector<itt::ref> &getRaw() const { return periodMat; }
 
-        [[nodiscard]] const std::vector<itt::ref> &getOmittedPeriods() const { return omittedPeriods; }
+        [[nodiscard]] const HNREOmittedPeriods &getOmittedPeriods() const { return omittedPeriods; }
 
         /** The iterations of a single step of the lowest level. */
         [[nodiscard]] dex getUnit() const { return unit; }
@@ -172,12 +170,15 @@ namespace merutilm::rff2 {
             for (size_t i = 0; i < lhs.size(); ++i) {
                 levelDifferences[i] = static_cast<int64_t>(lhs[i] - rhs[i]);
             }
-            return expandDifference<Num>(levelDifferences);
+            const Num difference = expandDifference<Num>(levelDifferences);
+            return omittedPeriods.levels > 0 ? rff_math::try_normalized_value(difference * static_cast<Num>(unit))
+                                             : difference;
         }
 
         /**
          * Converts the difference of each level to the difference of the total iterations.
          * @param levelDifferences it can be the weighted sum of multiple differences
+         * @return the ratio to getUnit(), so it is not extremely large even if many levels are omitted
          */
         template<Number Num>
         [[nodiscard]] Num expandDifference(const std::span<const int64_t> levelDifferences) const {
@@ -194,9 +195,6 @@ namespace merutilm::rff2 {
                     differences[j] += upper * Num(static_cast<double>(period[j]));
                 }
             }
-            if (!omittedPeriods.empty())
-                differences[0] *= static_cast<Num>(unit);
-
             return rff_math::try_normalized_value(differences[0]);
         }
 

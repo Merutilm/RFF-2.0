@@ -42,7 +42,10 @@ vec2 get_gradient(ivec2 iter_coord) {
     if (is_modular_available(IMC_SLOPE)) {
         vec2 encoded = unpack_gradient(get_modular_iteration(IMC_SLOPE, iter_coord));
         if (is_gradient_computed(encoded)) {
-            float log_len = is_auto_interval_used(IMC_SLOPE) ? float(log10(len)) : 0.0;
+            // the slope is already vertical if the interval is much shorter than the unit
+            const double MIN_LOG_LENGTH = -30;
+            double log_interval = is_auto_interval_used(IMC_SLOPE) ? log10(len) : 0.0lf;
+            float log_len = float(max(log_interval - iteration_info_settings.log_unit, MIN_LOG_LENGTH));
             return sign(encoded) * vec2(exp10_difference(abs(encoded.x), log_len), exp10_difference(abs(encoded.y), log_len));
         }
     }

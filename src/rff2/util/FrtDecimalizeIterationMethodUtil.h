@@ -5,22 +5,46 @@
 
 #pragma once
 #include <cmath>
+#include <gmp.h>
 
 #include "../algorithm/HNREPeriodMat.hpp"
 #include "../constants/FractalConstants.hpp"
 
 namespace merutilm::rff2::FrtDecimalizeIterationMethodUtil {
 
+    /** The remainder of the product of the omitted periods. It is exact because paletteLength is (integer) * 2^exponent. */
+    [[nodiscard]] inline double getModularUnit(const HNREOmittedPeriods &omittedPeriods, const double paletteLength) {
+        if (omittedPeriods.levels == 0)
+            return 1;
+
+        constexpr int MANTISSA_BITS = std::numeric_limits<double>::digits;
+        int exponent;
+        const double mantissa = std::ldexp(std::frexp(paletteLength, &exponent), MANTISSA_BITS);
+        exponent -= MANTISSA_BITS;
+
+        mpz_t remainder, modulus;
+        mpz_init(remainder);
+        mpz_init_set_d(modulus, mantissa);
+        if (exponent > 0)
+            mpz_mul_2exp(modulus, modulus, exponent);
+
+        omittedPeriods.calcRemainder(remainder, modulus);
+        if (exponent < 0) {
+            mpz_mul_2exp(remainder, remainder, -exponent);
+            mpz_mod(remainder, remainder, modulus);
+        }
+
+        const double result = std::ldexp(mpz_get_d(remainder), std::min(exponent, 0));
+        mpz_clears(remainder, modulus, nullptr);
+        return result;
+    }
+
     /** @param result [i] is the remainder of a single iteration of level i, so the length is (levels + 1) */
     inline void getModularPeriods(std::vector<double> &result, const HNREPeriodMat &periodMat, const double paletteLength) {
         assert(paletteLength > 0);
         result.clear();
 
-        double unit = 1;
-        for (const itt::ref period: periodMat.getOmittedPeriods()) {
-            unit = std::fmod(unit * static_cast<double>(period), paletteLength);
-        }
-        result.push_back(unit);
+        result.push_back(getModularUnit(periodMat.getOmittedPeriods(), paletteLength));
 
         for (size_t i = 0; i < periodMat.levels(); ++i) {
             auto periodPolynomial = periodMat.getLevelPeriod(i);
