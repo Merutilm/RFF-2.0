@@ -250,14 +250,14 @@ The video is encoded by `NVENC` if an NVIDIA GPU is available, otherwise by the 
 
 ### Since 3.0
 The code and some shaders have been rewritten based on `AI-generated code`. 
-The lines of the source code are divided as follows. The lines which are only moved to another file are not counted as the AI.
+`Implemented by me` includes every line I have written, even if the AI modified or deleted it later. The lines which are only moved to another file are not counted as the AI.
 
 | | Lines | Ratio |
 |---|---:|---|
-| Implemented by me | 20,080 | `53.2%` of the current code |
-| Modified by AI | 1,648 | `4.4%` of the current code |
-| Added by AI | 16,048 | `42.5%` of the current code |
-| Deleted by AI | 2,193 | `9.4%` of the code before 3.0 |
+| Implemented by me | 23,921 | `59.8%` of all written lines |
+| Added by AI | 16,076 | `40.2%` of all written lines |
+| Modified by AI | 1,651 | `6.9%` of my lines |
+| Deleted by AI | 2,197 | `9.2%` of my lines |
 
 All of the following were implemented with `Claude Opus 5.6`.
 

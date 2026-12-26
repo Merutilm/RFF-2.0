@@ -331,7 +331,7 @@ namespace merutilm::rff2 {
             mpz_init_set_ui(modulus, 1);
 
             // the higher digits are zero if the modulus is longer than the result
-            const double resultBits = rff_math::log10(omittedPeriods.calcProduct()) / std::log10(2.0) + scale + 2;
+            const double resultBits = rff_math::log10(omittedPeriods.calcPeriod()) / std::log10(2.0) + scale + 2;
             for (size_t k = 0; k < radices.size() && static_cast<double>(mpz_sizeinbase(modulus, 2)) <= resultBits; ++k) {
                 mpz_mul_ui(modulus, modulus, radices[k]);
             }

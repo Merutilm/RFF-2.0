@@ -4,6 +4,7 @@
 //
 
 #pragma once
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -29,6 +30,7 @@ namespace merutilm::rff2 {
         std::vector<size_t> loopChains;
         std::vector<dex> loopPeriods;
         std::vector<dex> loopDcMax;
+        itt::ref loopHighestPeriod = 0; // steps of the highest level which are required by the current view
         HNREPeriodMat loopPeriodMat;
         std::vector<complex<dex>> loopOffs;
         complex<dex> loopScale = complex<dex>::ONE;
@@ -56,24 +58,39 @@ namespace merutilm::rff2 {
             return loopChains.empty() ? getReference()->levelRowStartChainIndices : loopChains;
         }
 
+        /** Whether the pixels use only one level, so HNRE is not required. */
+        [[nodiscard]] bool isSingleLevel() const { return getReference()->hnreCount() == 1 && loopChains.empty(); }
+
         /** The periods of getLevelChains(). */
         [[nodiscard]] const HNREPeriodMat &getPeriodMat() const {
             return loopChains.empty() ? getReference()->periodMat : loopPeriodMat;
         }
 
-        /** The entire period of the highest level. */
+        /** The entire period of the highest level, or the shorter one if it is enough for the current view. */
         [[nodiscard]] dex getMergedPeriod() const {
-            return loopChains.empty() ? getReference()->hnreMergedPeriod() : loopPeriods.back();
+            if (loopChains.empty())
+                return getReference()->hnreMergedPeriod();
+
+            const itt::ref period = loopPeriodMat.getLevelPeriod(loopChains.size() - 1).back();
+            if (loopHighestPeriod >= period)
+                return loopPeriods.back();
+
+            const dex step = loopChains.size() == 1 ? loopPeriodMat.getUnit() : loopPeriods[loopChains.size() - 2];
+            return rff_math::try_normalized_value(step * dex(static_cast<double>(loopHighestPeriod)));
         }
 
         /** Whether the captured rows can be repeated. The end of them must be the nucleus. */
         [[nodiscard]] bool isLoopAvailable() const {
             const ReferenceDataBase &reference = *getReference();
-            const size_t count = fractalSettings.hnre.hnrePeriodRequests.levels();
+            const HNREPeriodMat &requests = fractalSettings.hnre.hnrePeriodRequests;
+            const size_t count = requests.levels();
 
-            // the reference must be a simple chain, so the level never went down
-            return count > 0 && reference.hnreCount() > count && reference.chainCount() == reference.hnreCount() &&
-                   reference.periodMat.isDiagonal() && calcLogZoomPerLoop() > 0 &&
+            // the last captured period is the highest row if it is not repeated
+            if (count == 0 || reference.hnreCount() < count ||
+                !std::ranges::equal(reference.periodMat.getLevelPeriod(count - 1), requests.getLevelPeriod(count - 1)))
+                return false;
+
+            return calcLogZoomPerLoop() > 0 &&
                    static_cast<complex<dex>>(reference.hnreData(count - 1).nextCInput).norm() <=
                            dex(Constants::Fractal::HNRE_LOOP_MAX_NUCLEUS_OFFSET);
         }
@@ -126,6 +143,8 @@ namespace merutilm::rff2 {
         void connectLoop();
 
         void removeLoop();
+
+        [[nodiscard]] itt::ref calcHighestPeriod(const HNREReferenceChain<Num> &chain, Num dcMax) const;
     };
 
 
@@ -185,6 +204,10 @@ namespace merutilm::rff2 {
         if (!loopChains.empty()) {
             perturbator->levelPeriods = loopPeriods;
             perturbator->levelDcMax = loopDcMax;
+            // the highest row can be much longer than the period which is found at the current zoom
+            perturbator->levelMaxIterations.back() =
+                    std::min(perturbator->levelMaxIterations.back(),
+                             static_cast<itt::ptb>(loopHighestPeriod) * fractalSettings.hnre.hnreMaxIterationMultiplier);
         }
     }
 
@@ -221,8 +244,19 @@ namespace merutilm::rff2 {
     void MB2RenderData<Num>::connectLoop() {
         const size_t count = fractalSettings.hnre.hnrePeriodRequests.levels();
         const dex maxRadius = rff_math::exp10(Constants::Fractal::HNRE_LOOP_LOG_MAX_RADIUS);
-        const auto getPeriod = [this, count](const size_t level) {
-            return reference->periodMat.getLevelPeriod(level % count).back();
+        const auto getRow = [this, count](const size_t level) {
+            return std::as_const(reference->periodMat).getLevelPeriod(level % count);
+        };
+        // the lowest level which is used by the row, it is always in the same loop
+        const auto getLowestLevel = [this, count, &getRow](const size_t level) {
+            const size_t row = level % count;
+            const std::span<const itt::ref> periods = getRow(level);
+            size_t lowest = std::ranges::find_if(periods, [](const itt::ref v) { return v != 0; }) - periods.begin();
+
+            for (size_t i = reference->levelRowStartChainIndices[row]; i < reference->levelRowEndChainIndices(row); ++i) {
+                lowest = std::min(lowest, reference->hnreReferenceChains[i].levelCol);
+            }
+            return level - row + lowest;
         };
 
         complex<dex> transform = complex<dex>::ONE;
@@ -264,29 +298,36 @@ namespace merutilm::rff2 {
             ++top;
         }
 
-        // the iterations of the lower levels are too small to be visible
-        size_t bottom = top;
+        // The pixels which follow the whole row are different from the lowest level of it, because the iterations before
+        // that are all the same. From there, the iterations of the lower levels are too small to be visible.
+        size_t bottom = getLowestLevel(top);
         for (double digits = 0; bottom > 0 && digits < Constants::Fractal::HNRE_LOOP_LOG_PRECISION; --bottom) {
-            digits += std::log10(static_cast<double>(getPeriod(bottom - 1)));
+            digits += std::log10(static_cast<double>(getRow(bottom - 1).back()));
+        }
+
+        // but they are required if the remaining rows go down to them
+        for (size_t i = top + 1; i > bottom; --i) {
+            bottom = std::min(bottom, getLowestLevel(i - 1));
         }
 
         HNREOmittedPeriods omittedPeriods{.levels = bottom};
         for (size_t i = 0; i < std::min(bottom, count); ++i) {
-            omittedPeriods.loop.push_back(getPeriod(i));
+            omittedPeriods.loop.emplace_back(getRow(i).begin(), getRow(i).end());
         }
         loopPeriodMat = HNREPeriodMat(std::move(omittedPeriods));
         loopChains.clear();
-        loopPeriods.clear();
         loopOffs.clear();
 
-        dex period = loopPeriodMat.getUnit();
         for (size_t i = bottom; i <= top; ++i) {
-            period = rff_math::try_normalized_value(period * dex(static_cast<double>(getPeriod(i))));
-            loopPeriodMat.getLevelPeriod(loopPeriodMat.appendNew()).back() = getPeriod(i);
+            // the coefficients of the previous loops and the omitted levels are always 0
+            const std::span<const itt::ref> row = getRow(i);
+            const std::span<itt::ref> target = loopPeriodMat.getLevelPeriod(loopPeriodMat.appendNew());
+            const size_t length = std::min(row.size(), target.size());
+            std::ranges::copy(row.last(length), target.last(length).begin());
             loopOffs.push_back(centers[i % count]);
             loopChains.push_back(reference->levelRowStartChainIndices[i % count]);
-            loopPeriods.push_back(period);
         }
+        loopPeriods = loopPeriodMat.mergedPeriodArray();
 
         dex radius = loopScale.norm() * dcMax;
         loopDcMax.resize(loopChains.size());
@@ -296,6 +337,37 @@ namespace merutilm::rff2 {
 
             loopDcMax[i - 1] = rff_math::try_normalized_value(radius);
         }
+
+        loopHighestPeriod = calcHighestPeriod(reference->hnreReferenceChains[loopChains.back()],
+                                              static_cast<Num>(loopDcMax.back()));
+    }
+
+    /**
+     * The captured rows are always completed, but the reference without the loop ends at the shorter period if a
+     * Minibrot larger than the captured one is in the view. It finds the same period, see tryUpdateDerivatives() of the
+     * reference generator.
+     * @param chain the first chain of the highest row
+     * @param dcMax the radius of the view in the highest level
+     * @return the period, or that of the entire row if it is not found
+     */
+    template<Number Num>
+    itt::ref MB2RenderData<Num>::calcHighestPeriod(const HNREReferenceChain<Num> &chain, const Num dcMax) const {
+        const itt::ref length = chain.longestPeriod();
+        HNREReferenceView<Num> view = chain.makeReferenceView();
+        complex<Num> fpgBn = complex<Num>::ONE;
+        bool found = false;
+        itt::ref period = 0;
+
+        // highest level approx period fpg
+        while (!found && period < length) {
+            view.next();
+            ++period;
+
+            const complex<Num> z = view.get();
+            fpgBn = (fpgBn * z * Num(2) + Num(1)).try_normalized_value();
+            found = fpgBn.max() * dcMax > z.norm_sqr();
+        }
+        return found ? period : loopPeriodMat.getLevelPeriod(loopPeriodMat.levels() - 1).back();
     }
 
     template<Number Num>
@@ -303,6 +375,7 @@ namespace merutilm::rff2 {
         loopChains.clear();
         loopPeriods.clear();
         loopDcMax.clear();
+        loopHighestPeriod = 0;
         loopOffs.clear();
         loopScale = complex<dex>::ONE;
     }

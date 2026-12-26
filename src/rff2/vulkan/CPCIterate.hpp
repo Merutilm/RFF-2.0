@@ -273,16 +273,22 @@ namespace merutilm::rff2 {
         }
 
         if (!perturbator.mpa.loopedHNREList.empty()) {
-            // the same chain as the highest level, but the table is different
+            // the same chains as the row of the highest level, but the table of the highest level is different
             const size_t highest = perturbator.hnreFirstReferenceChainIndices.back();
-            const HNREMPAData<Num> &mpa = perturbator.mpa.loopedHNREList[highest];
+            const size_t end = chains[highest].levelRowEndChainIndex;
+            const size_t copiedEnd = chains.size() + end - highest;
             levels.back().firstReferenceChainIndex = static_cast<uint32_t>(chains.size());
 
-            ComputeShaderHNREChain chain = chains[highest];
-            chain.tableOffset = static_cast<uint32_t>(mpa.tableOffset);
-            chain.mapperOffset = static_cast<uint32_t>(mpa.mapperOffset);
-            chain.tableSize = static_cast<uint32_t>(mpa.tableSize);
-            chains.push_back(chain);
+            for (size_t i = highest; i < end; ++i) {
+                ComputeShaderHNREChain chain = chains[i];
+                chain.levelRowEndChainIndex = static_cast<uint32_t>(copiedEnd);
+                if (const HNREMPAData<Num> &mpa = perturbator.mpa.loopedHNREList[i]; mpa.hnreTarget) {
+                    chain.tableOffset = static_cast<uint32_t>(mpa.tableOffset);
+                    chain.mapperOffset = static_cast<uint32_t>(mpa.mapperOffset);
+                    chain.tableSize = static_cast<uint32_t>(mpa.tableSize);
+                }
+                chains.push_back(chain);
+            }
         }
 
         rmHNRESSBOHost.template set<dex>(TARGET_RM_HNRE_MAX_ITERATION, perturbator.maxIteration);

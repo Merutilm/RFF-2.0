@@ -361,7 +361,8 @@ namespace merutilm::rff2 {
     template<Number Num>
     void MB2Perturbator<Num>::moveToNextChain(complex<Num> &dz, size_t &chainIndex, size_t &level) const {
         const HNREReferenceChain<Num> &chain = reference.hnreReferenceChains[chainIndex];
-        const size_t nextLevel = reference.hnreReferenceChains[chainIndex + 1].levelCol;
+        // the same row can be repeated in the higher levels, so only the difference of the level is used
+        const size_t nextLevel = level + reference.hnreReferenceChains[chainIndex + 1].levelCol - chain.levelCol;
         complex<Num> z = chain.lastZ + dz;
 
         for (; level < nextLevel; ++level) {

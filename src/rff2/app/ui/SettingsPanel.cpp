@@ -426,85 +426,46 @@ namespace merutilm::rff2 {
         return !isSearching() || contains(label) || (currentCard != nullptr && contains(currentCard));
     }
 
-    bool SettingsPanel::beginCard(const char *title, const std::function<bool()> &header) {
+    void SettingsPanel::beginCard(const char *title, const std::function<void()> &header) {
         ImGui::PushID(title);
         ++cardDepth;
         if (cardDepth > 1) {
             if (!isSearching())
                 ImGui::SeparatorText(title);
-            return true;
+            return;
         }
 
         currentCard = title;
         cardOpened = false;
         if (isSearching())
-            return true;
+            return;
 
         ImGui::PushStyleColor(ImGuiCol_ChildBg, Constants::UI::CARD_COLOR);
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10);
-
-        // the size follows the content, except while it is opened or closed by the animation
-        CardState &state = cards[title];
-        const float titleHeight = ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y * 2;
-        const bool moving = animations.isRunning(&state.openness);
-        const float cardHeight =
-                moving ? std::lerp(titleHeight, std::max(titleHeight, state.height), state.openness) : 0;
-        ImGui::BeginChild("##card", {0, cardHeight},
-                          (moving ? 0 : ImGuiChildFlags_AutoResizeY) | ImGuiChildFlags_AlwaysUseWindowPadding,
+        ImGui::BeginChild("##card", {0, 0}, ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding,
                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         ImGui::PopStyleVar();
         ImGui::PopStyleColor();
+        cardOpened = true;
 
-        // the items in the title are above the title, and they can change the state of the card
         const ImVec2 begin = ImGui::GetCursorPos();
-        const float height = ImGui::GetFrameHeight();
-        const bool defaultState = !header || header();
+        if (header)
+            header();
 
         ImGui::SetCursorPos(begin);
-        const bool clicked = ImGui::InvisibleButton("##title", {ImGui::GetContentRegionAvail().x, height});
-        const bool hovered = ImGui::IsItemHovered();
+        const float height = ImGui::GetFrameHeight();
+        ImGui::Dummy({ImGui::GetContentRegionAvail().x, height});
         const ImVec2 min = ImGui::GetItemRectMin();
-        if (clicked)
-            state.selected = !state.opened;
-        const bool opened = state.selected.value_or(defaultState);
-
-        if (state.openness < 0)
-            state.openness = opened ? 1.0f : 0.0f;
-        else if (opened != state.opened)
-            animations.animateTo(state.openness, opened ? 1.0f : 0.0f, Ease::IN_OUT_CUBIC);
-        state.opened = opened;
-
-        ImDrawList *draw = ImGui::GetWindowDrawList();
-        const ImU32 color = ImGui::GetColorU32(hovered || opened ? ImGuiCol_Text : ImGuiCol_TextDisabled);
-        const ImVec2 arrow = {min.x + 6, min.y + height / 2};
-        const float angle = state.openness * std::numbers::pi_v<float> / 2; // right : closed, down : opened
-        const auto rotate = [&](const float x, const float y) {
-            return ImVec2(arrow.x + x * std::cos(angle) - y * std::sin(angle),
-                          arrow.y + x * std::sin(angle) + y * std::cos(angle));
-        };
-        draw->AddTriangleFilled(rotate(-3, -5), rotate(4, 0), rotate(-3, 5), color);
-        draw->AddText({min.x + 20, min.y + (height - ImGui::GetTextLineHeight()) / 2}, color, title);
-
-        cardOpened = true;
-        if (opened || animations.isRunning(&state.openness)) {
-            ImGui::Spacing();
-            return true;
-        }
-        endCard();
-        return false;
+        ImGui::GetWindowDrawList()->AddText({min.x, min.y + (height - ImGui::GetTextLineHeight()) / 2},
+                                            ImGui::GetColorU32(ImGuiCol_Text), title);
+        ImGui::Spacing();
     }
 
     void SettingsPanel::endCard() {
         --cardDepth;
         if (cardDepth == 0) {
-            if (cardOpened && !isSearching()) {
-                CardState &state = cards[currentCard];
-                if (state.opened) {
-                    const ImGuiStyle &style = ImGui::GetStyle();
-                    state.height = ImGui::GetCursorPosY() - style.ItemSpacing.y + style.WindowPadding.y;
-                }
+            if (cardOpened && !isSearching())
                 ImGui::EndChild();
-            }
             cardOpened = false;
             currentCard = nullptr;
         }
@@ -542,6 +503,20 @@ namespace merutilm::rff2 {
         draw->AddCircleFilled({std::lerp(min.x + 2 + radius, min.x + width - 2 - radius, state.position), y},
                               radius - 2.5f, ImGui::GetColorU32(ImGuiCol_Text));
         return clicked;
+    }
+
+    void SettingsPanel::clearEditedValues(const void *settings, const size_t size) {
+        std::erase_if(editedValues, [&](const auto &edited) { return isInside(edited.first, settings, size); });
+    }
+
+    void SettingsPanel::restoreEditedValues(void *settings, const void *source, const size_t size) const {
+        for (const auto &[value, valueSize]: editedValues) {
+            if (isInside(value, settings, size)) {
+                const auto offset = static_cast<const char *>(value) - static_cast<const char *>(settings);
+                std::memcpy(static_cast<char *>(settings) + offset, static_cast<const char *>(source) + offset,
+                            valueSize);
+            }
+        }
     }
 
     // ------------------------------------------------------------------------------------------------------------ row
@@ -594,10 +569,13 @@ namespace merutilm::rff2 {
         return true;
     }
 
-    bool SettingsPanel::endRow(const void *value, const bool changed) {
+    bool SettingsPanel::endRow(const void *value, const size_t size, const bool changed) {
         ImGui::PopID();
         if (changed && value != nullptr) {
             const Settings &settings = *reinterpret_cast<const Settings *>(settingsBegin);
+            if (isInside(value, &settings.shader, sizeof(ShaderSettings)))
+                editedValues.insert_or_assign(value, size);
+
             const bool required = isInside(value, &settings.fractal, sizeof(FractalSettings)) ||
                                   isInside(value, &settings.render.computeShader, sizeof(RndComputeShader));
             // they do not change the current image
@@ -656,7 +634,7 @@ namespace merutilm::rff2 {
             *value = !*value;
             changed = true;
         }
-        return endRow(value, changed);
+        return endRow(value, sizeof(bool), changed);
     }
 
     bool SettingsPanel::sliderFloat(const char *label, float *value, const float min, const float max,
@@ -703,10 +681,11 @@ namespace merutilm::rff2 {
                                         const ImGuiSliderFlags flags) {
         bool changed = false;
         // two values are adjacent in the settings
-        if (!beginRow(label, begin, end == begin + 1 ? sizeof(float) * 2 : sizeof(float), changed))
+        const size_t size = end == begin + 1 ? sizeof(float) * 2 : sizeof(float);
+        if (!beginRow(label, begin, size, changed))
             return false;
         changed |= ImGui::DragFloatRange2("##value", begin, end, speed, min, max, format, formatMax, flags);
-        return endRow(begin, changed);
+        return endRow(begin, size, changed);
     }
 
     bool SettingsPanel::inputFloat(const char *label, float *value) {
@@ -734,7 +713,7 @@ namespace merutilm::rff2 {
         bool changed = false;
         if (!beginRow(label, nullptr, 0, changed))
             return false;
-        return endRow(nullptr, ImGui::InputText("##value", value));
+        return endRow(nullptr, 0, ImGui::InputText("##value", value));
     }
 
     bool SettingsPanel::colorEdit3(const char *label, float *value, const ImGuiColorEditFlags flags) {

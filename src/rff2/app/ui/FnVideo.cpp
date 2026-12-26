@@ -24,8 +24,7 @@ namespace merutilm::rff2 {
 
     void FnVideo::dataSettings(RFF2 &app, SettingsPanel &panel) {
 
-        if (!panel.beginCard("Keyframes"))
-            return;
+        panel.beginCard("Keyframes");
         auto &[defaultZoomIncrement, isStatic] = app.getSettings().video.data;
 
         if (panel.inputDouble("Zoom Increment", &defaultZoomIncrement)) {
@@ -43,8 +42,7 @@ namespace merutilm::rff2 {
     }
     void FnVideo::animationSettings(RFF2 &app, SettingsPanel &panel) {
 
-        if (!panel.beginCard("Animation"))
-            return;
+        panel.beginCard("Animation");
         auto &[overZoom, showText, mps, paletteSmoothing] = app.getSettings().video.animation;
         panel.inputFloat("Over Zoom", &overZoom);
         panel.help("Zoom the final video data.");
@@ -64,8 +62,7 @@ namespace merutilm::rff2 {
     }
     void FnVideo::exportSettings(RFF2 &app, SettingsPanel &panel) {
 
-        if (!panel.beginCard("Export"))
-            return;
+        panel.beginCard("Export");
         auto &[fps, quality] = app.getSettings().video.exportation;
         panel.inputFloat("FPS", &fps);
         panel.help("Set the fps of the video to export.");

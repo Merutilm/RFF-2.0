@@ -141,7 +141,7 @@ namespace merutilm::rff2 {
                 const int64_t refExp10 = Perturbator::getExp10WithSettings(frt.reference, frt.general.logZoom);
                 if (app.createAppropriateRenderData(s.render.computeShader.use, frt.general.logZoom, startTime,
                                                     frt, dcMax,
-                                                    refExp10, // TODO change calcTotalLength to matching period
+                                                    refExp10,
                                                     app.getCurrentRenderData()->getReference()->calcTotalLength()) == RFFResults::SUCCESS) {
 
                     settings.fractal.reference.reuse = true;
@@ -197,8 +197,7 @@ namespace merutilm::rff2 {
 
 
     void FnExplore::minibrot(RFF2 &app, SettingsPanel &panel) {
-        if (!panel.beginCard("Minibrot"))
-            return;
+        panel.beginCard("Minibrot");
         reuseReference(app, panel);
         moveCursorToCenter(app, panel);
         locateMinibrot(app, panel);

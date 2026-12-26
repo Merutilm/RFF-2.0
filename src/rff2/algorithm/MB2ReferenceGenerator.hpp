@@ -4,6 +4,8 @@
 //
 
 #pragma once
+#include <algorithm>
+
 #include "../app/FnListeners.hpp"
 #include "../calc/templates.hpp"
 #include "../constants/FractalConstants.hpp"
@@ -49,7 +51,7 @@ namespace merutilm::rff2 {
         // if the requests are empty: no HNRE, using full orbit calculation
         std::vector<HNREReferenceChain<Num>> hnreReferenceChains;
         std::vector<size_t> levelChains; // the first chain of each finished row
-        HNREPeriodMat hnrePeriodRequests;
+        const HNREPeriodMat hnrePeriodRequests;
         HNREPeriodMat periodMat;
         const dex interferenceTolerance;
         const bool levelCanGoDown;
@@ -115,15 +117,6 @@ namespace merutilm::rff2 {
     private:
         [[nodiscard]] RFFResult generateRows();
 
-        /**
-         * Whether the last captured period is not repeated, and the view is much larger than the captured Minibrot. It
-         * has no advantage, and the image is distorted.
-         */
-        [[nodiscard]] bool isLastCaptureTooDeep() const;
-
-        /** Generates the last captured row again as the highest row. The other rows are not changed. */
-        [[nodiscard]] RFFResult regenerateWithoutLastCapture();
-
         [[nodiscard]] RFFResult generateRow(std::span<const itt::ref> request, size_t initialCapacity);
 
         [[nodiscard]] RFFResult processRow(std::span<const itt::ref> request, size_t initialCapacity,
@@ -132,6 +125,12 @@ namespace merutilm::rff2 {
         void initRow();
 
         void finishRow();
+
+        /** Whether the row is only one step, which is the entire period of the lower row. */
+        [[nodiscard]] bool isSingleStep() const {
+            return !levelChains.empty() && rowPeriod.back() == 1 &&
+                   std::ranges::count(rowPeriod, 0) == static_cast<int64_t>(levelChains.size());
+        }
 
         void openChain(size_t initialCapacity);
 
@@ -348,51 +347,17 @@ namespace merutilm::rff2 {
     RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::generate() {
         cOrig = refSettings.center.create_variant(exp10);
         cTrans = cOrig;
-        if (const RFFResult result = generateRows(); result != RFFResults::SUCCESS)
-            return result;
-        while (isLastCaptureTooDeep()) {
-            if (const RFFResult result = regenerateWithoutLastCapture(); result != RFFResults::SUCCESS)
-                return result;
-        }
-        return RFFResults::SUCCESS;
+        return generateRows();
     }
 
     template<Number Num, FnListeners::FnRefCalc FnRefCalc>
     RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::generateRows() {
         for (size_t i = 0; i < hnrePeriodRequests.levels(); ++i) {
-            const std::span request = std::as_const(hnrePeriodRequests).getLevelPeriod(i);
+            const std::span request = hnrePeriodRequests.getLevelPeriod(i);
             if (const RFFResult result = generateRow(request, request.back()); result != RFFResults::SUCCESS)
                 return result;
             if (HNREPeriodMat::isSmaller(rowPeriod, request))
                 return RFFResults::SUCCESS;
-        }
-        return generateRow({}, highestHNRERefInitialCapacity);
-    }
-
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
-    bool MB2ReferenceGenerator<Num, FnRefCalc>::isLastCaptureTooDeep() const {
-        if (levelChains.size() < 2)
-            return false;
-        const HNREDataBase &highest = hnreData(levelChains.size() - 1);
-        return highest.mergedPeriod == hnreData(levelChains.size() - 2).mergedPeriod &&
-               highest.levelDcMax > dex(Constants::Fractal::HNRE_MAX_DC_RADIUS);
-    }
-
-    template<Number Num, FnListeners::FnRefCalc FnRefCalc>
-    RFFResult MB2ReferenceGenerator<Num, FnRefCalc>::regenerateWithoutLastCapture() {
-        levelChains.pop_back();
-        periodMat.removeLast();
-
-        // restore the state before the captured row
-        const size_t firstChainIndex = levelChains.back();
-        const HNREDataBase &captured = hnreReferenceChains[firstChainIndex];
-        cTrans = captured.inputC;
-        dcMaxAdjusted = captured.levelDcMax;
-        hnreReferenceChains.erase(hnreReferenceChains.begin() + static_cast<int64_t>(firstChainIndex), hnreReferenceChains.end());
-        levelChains.pop_back();
-        periodMat.removeLast();
-        while (hnrePeriodRequests.levels() > levelChains.size()) {
-            hnrePeriodRequests.removeLast();
         }
         return generateRow({}, highestHNRERefInitialCapacity);
     }
@@ -412,6 +377,14 @@ namespace merutilm::rff2 {
             hnreReferenceChains.erase(hnreReferenceChains.begin() + static_cast<int64_t>(firstChainIndex), hnreReferenceChains.end());
             if (const RFFResult result = processRow(period, initialCapacity, false); result != RFFResults::SUCCESS)
                 return result;
+        }
+
+        const bool highest = request.empty() || HNREPeriodMat::isSmaller(rowPeriod, request);
+        if (highest && isSingleStep()) {
+            // It has no advantage, and the image is distorted if the view is much larger than the captured Minibrot.
+            // The lower row has the same period, so it is used as the highest row.
+            hnreReferenceChains.erase(hnreReferenceChains.begin() + static_cast<int64_t>(firstChainIndex), hnreReferenceChains.end());
+            return RFFResults::SUCCESS;
         }
 
         finishRow();

@@ -151,7 +151,8 @@ namespace merutilm::rff2 {
         mpaData->mpaSettings = mpaSettings;
         for (const HNREReferenceChain<Num> &chain: reference.hnreReferenceChains) {
             // dc of the lower levels of the loop never exceeds the size of the minibrot
-            const Num dcMax = loop ? static_cast<Num>(maxRadius / chain.dcTransform.norm()) : chain.dcMaxAdjusted;
+            const Num dcMax = loop ? static_cast<Num>(maxRadius / reference.hnreData(chain.levelCol).dcTransform.norm())
+                                   : chain.dcMaxAdjusted;
             mpaData->originalHNREList.push_back(createHNREData(chain, dcMax));
         }
 
@@ -159,8 +160,12 @@ namespace merutilm::rff2 {
             // only the highest level can be larger than the minibrot
             const size_t highest = loopChains.back();
             mpaData->loopedHNREList.resize(reference.chainCount());
-            mpaData->loopedHNREList[highest] =
-                    createHNREData(reference.hnreReferenceChains[highest], static_cast<Num>(loopDcMax.back()));
+            const size_t levelRow = reference.hnreReferenceChains[highest].levelRow;
+            for (size_t i = highest; i < reference.levelRowEndChainIndices(levelRow); ++i) {
+                const HNREReferenceChain<Num> &chain = reference.hnreReferenceChains[i];
+                if (chain.levelCol == levelRow)
+                    mpaData->loopedHNREList[i] = createHNREData(chain, static_cast<Num>(loopDcMax.back()));
+            }
         }
 
         std::vector<HNREMPAData<Num> *> targets;

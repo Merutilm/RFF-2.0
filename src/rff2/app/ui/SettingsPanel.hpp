@@ -50,13 +50,6 @@ namespace merutilm::rff2 {
                 PageInfo{"Video", "Keyframes and export"},
         };
 
-        struct CardState {
-            std::optional<bool> selected; // whether the user opened or closed the card
-            bool opened = false;
-            float openness = -1; // 0 : closed, 1 : opened, negative : not displayed yet
-            float height = 0; // when it is opened
-        };
-
         struct SwitchState {
             bool value;
             float position; // 0 : off, 1 : on
@@ -94,8 +87,9 @@ namespace merutilm::rff2 {
         bool recomputeRequired = false;
         uint64_t recomputeCount = 0;
 
-        std::unordered_map<std::string, CardState> cards;
         std::unordered_map<ImGuiID, SwitchState> switches;
+        // the address and the size of the values changed while the effect is turned off
+        std::unordered_map<const void *, size_t> editedValues;
         std::unordered_map<std::string, ScrollState> scrolls;
         std::string wheelScroll; // the innermost scroll under the mouse, only this one is moved by the wheel
         std::string hoveredScroll;
@@ -116,17 +110,17 @@ namespace merutilm::rff2 {
         [[nodiscard]] bool isSearching() const { return !search.empty(); }
         /**
          * Starts the card. If it is already started, only the title of the section is displayed.
-         * @param header draws the additional items in the title, and returns whether the card is opened by default
-         * @return false if the card is closed, then endCard() must not be called
+         * @param header draws the additional items in the title
          */
-        bool beginCard(const char *title, const std::function<bool()> &header = {});
+        void beginCard(const char *title, const std::function<void()> &header = {});
         void endCard();
         /**
-         * The switch and the presets of the effect. The settings are kept while it is turned off.
+         * The switch and the presets of the effect. The settings are kept while it is turned off,
+         * and the values changed in the meantime are used when it is turned on again.
          * @param P the first preset is the disabled state, the second one is used if there are no settings to restore
          */
         template<typename P, typename App, typename T>
-        std::function<bool()> effectHeader(App &app, T &settings, bool used,
+        std::function<void()> effectHeader(App &app, T &settings, bool used,
                                            void (*disable)(std::type_identity_t<T> &));
         bool toggleSwitch(const char *id, bool value);
         template<typename App, typename... P>
@@ -180,21 +174,41 @@ namespace merutilm::rff2 {
         void renderCards(RFF2 &app, Page target);
         static void drawIcon(ImDrawList *draw, Page target, ImVec2 center, float radius, ImU32 color);
 
+        // the values changed while the effect is turned off
+        void clearEditedValues(const void *settings, size_t size);
+        /**
+         * Copies only the edited values.
+         * @param source the copy of the settings, which has the edited values
+         */
+        void restoreEditedValues(void *settings, const void *source, size_t size) const;
+
         // card and row
         [[nodiscard]] bool matches(const char *label) const;
         void openCardWindow(const char *title);
         /** @param value used to compare with the default settings, if it is a part of the settings */
         bool beginRow(const char *label, void *value, size_t size, bool &changed);
-        bool endRow(const void *value, bool changed);
+        bool endRow(const void *value, size_t size, bool changed);
         template<typename Widget>
         bool row(const char *label, void *value, size_t size, Widget widget);
     };
 
     template<typename P, typename App, typename T>
-    std::function<bool()> SettingsPanel::effectHeader(App &app, T &settings, const bool used,
+    std::function<void()> SettingsPanel::effectHeader(App &app, T &settings, const bool used,
                                                       void (*disable)(std::type_identity_t<T> &)) {
+        static_assert(std::is_trivially_copyable_v<T>);
         return [this, &app, &settings, used, disable] {
             static std::optional<T> stored; // the settings before it is turned off
+            static bool usedBefore = false; // of the previous frame
+
+            // the change which turned it off is not the one to keep
+            if (used || usedBefore)
+                clearEditedValues(&settings, sizeof(T));
+            usedBefore = used;
+
+            // it can also be turned off by dragging the value to 0, then the values before dragging are restored
+            if (used && !ImGui::IsAnyItemActive())
+                stored = settings;
+
             const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
             const ImVec2 begin = ImGui::GetCursorPos();
             const float switchWidth = ImGui::GetFrameHeight() * Constants::UI::SWITCH_WIDTH_RATIO;
@@ -204,14 +218,17 @@ namespace merutilm::rff2 {
                 if (used) {
                     stored = settings;
                     disable(settings);
-                } else if (stored) {
-                    settings = *stored;
                 } else {
-                    const P preset(static_cast<typename P::Type>(1));
-                    app.applyPreset(preset);
+                    const T edited = settings;
+                    if (stored) {
+                        settings = *stored;
+                    } else {
+                        const P preset(static_cast<typename P::Type>(1));
+                        app.applyPreset(preset);
+                    }
+                    restoreEditedValues(&settings, &edited, sizeof(T));
                 }
                 app.getRequests().requestShader();
-                cards[currentCard].selected.reset(); // opened if it is used
             }
 
             const float width = ImGui::CalcTextSize("Presets").x + ImGui::GetStyle().FramePadding.x * 2;
@@ -224,12 +241,10 @@ namespace merutilm::rff2 {
                     if (ImGui::Selectable(P::NAMES[i])) {
                         const P preset(static_cast<typename P::Type>(i));
                         app.applyPreset(preset);
-                        cards[currentCard].selected.reset();
                     }
                 }
                 ImGui::EndPopup();
             }
-            return used;
         };
     }
 
@@ -258,7 +273,7 @@ namespace merutilm::rff2 {
         ImGui::BeginGroup();
         (add(presets), ...);
         ImGui::EndGroup();
-        endRow(nullptr, false);
+        endRow(nullptr, 0, false);
     }
 
     template<typename Widget>
@@ -267,7 +282,7 @@ namespace merutilm::rff2 {
         if (!beginRow(label, value, size, changed))
             return false;
         changed |= widget();
-        return endRow(value, changed);
+        return endRow(value, size, changed);
     }
 
     template<typename Enum>

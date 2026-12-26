@@ -65,7 +65,8 @@ void rebase(inout NumBatchStagingData state, NumComplex z, inout uint level, boo
 // the next chain can be processed in the other level
 void move_to_next_chain(inout NumBatchStagingData state, NumComplex z, inout uint level) {
     num_complex_try_normalize(state.dz);
-    uint next_level = hnre_chains.chains[state.chain_index + 1].level_col;
+    // the same row can be repeated in the higher levels, so only the difference of the level is used
+    uint next_level = level + hnre_chains.chains[state.chain_index + 1].level_col - hnre_chains.chains[state.chain_index].level_col;
     for (; level < next_level; ++level) {
         state.dz = to_upper_level(state.dz, level);
         z = to_upper_level(z, level);

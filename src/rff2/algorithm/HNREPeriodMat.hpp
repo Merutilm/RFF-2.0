@@ -17,17 +17,17 @@ namespace merutilm::rff2 {
         std::vector<itt::ref> periodMat;
         size_t generatedLevels = 0;
         HNREOmittedPeriods omittedPeriods;
-        dex unit = dex::ONE; // the product of omittedPeriods
+        dex unit = dex::ONE; // the entire period of omittedPeriods
 
     public:
         HNREPeriodMat() = default;
 
         /**
-         * The levels below the lowest one are omitted, so a single iteration of the lowest level is the product of them.
+         * The levels below the lowest one are omitted, so a single iteration of the lowest level is the entire period of them.
          * @param omittedPeriods the periods of the omitted levels
          */
         explicit HNREPeriodMat(HNREOmittedPeriods &&omittedPeriods) :
-            omittedPeriods(std::move(omittedPeriods)), unit(this->omittedPeriods.calcProduct()) {}
+            omittedPeriods(std::move(omittedPeriods)), unit(this->omittedPeriods.calcPeriod()) {}
 
         /** Restores the matrix from raw data. The result is empty if the size is mismatched. */
         explicit HNREPeriodMat(std::vector<itt::ref> &&raw, const size_t levels) {

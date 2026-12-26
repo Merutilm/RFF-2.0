@@ -20,8 +20,7 @@ namespace merutilm::rff2 {
         static std::array resolutionTemp{width, height};
         static float clarityMultiplierTemp = clarityMultiplier;
         static bool valueChanged = false;
-        if (!panel.beginCard("Resolution"))
-            return;
+        panel.beginCard("Resolution");
 
         FnPreset::resolution(app, panel);
         if (panel.inputScalarN("Window Size", ImGuiDataType_U32, resolutionTemp.data(), 2)) {
@@ -66,8 +65,7 @@ namespace merutilm::rff2 {
 
     void FnRender::setRenderProperties(RFF2 &app, SettingsPanel &panel) {
 
-        if (!panel.beginCard("Performance"))
-            return;
+        panel.beginCard("Performance");
         float &fps = app.getSettings().render.display.fps;
 
         constexpr uint32_t minThreads = 1;
@@ -98,8 +96,7 @@ namespace merutilm::rff2 {
         if (!app.engine->getCore().getPhysicalDeviceLoader().getPhysicalDeviceFeatures().shaderInt64)
             return;
 
-        if (!panel.beginCard("Compute Shader"))
-            return;
+        panel.beginCard("Compute Shader");
 
         auto &[use, preferredBatchDuration, allowedGlitchPixelCount, completelyIgnoreMpa, automaticAcceptMpaBatches,
                interpolateIsolated] = app.getSettings().render.computeShader;

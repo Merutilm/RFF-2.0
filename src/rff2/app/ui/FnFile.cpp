@@ -106,28 +106,27 @@ namespace merutilm::rff2 {
                 ImGui::SameLine();
         };
 
-        if (panel.beginCard("Location")) {
-            saveLocation(app, panel, half());
-            sameLine();
-            loadLocation(app, panel, -FLT_MIN);
-            panel.endCard();
-        }
-        if (panel.beginCard("Shader")) {
-            saveShader(app, panel, half());
-            sameLine();
-            loadShader(app, panel, -FLT_MIN);
-            panel.endCard();
-        }
-        if (panel.beginCard("Map")) {
-            saveMap(app, panel, half());
-            sameLine();
-            loadMap(app, panel, -FLT_MIN);
-            panel.endCard();
-        }
-        if (panel.beginCard("Image & Backup")) {
-            saveImage(app, panel, -FLT_MIN);
-            autoSaveBackup(app, panel);
-            panel.endCard();
-        }
+        panel.beginCard("Location");
+        saveLocation(app, panel, half());
+        sameLine();
+        loadLocation(app, panel, -FLT_MIN);
+        panel.endCard();
+
+        panel.beginCard("Shader");
+        saveShader(app, panel, half());
+        sameLine();
+        loadShader(app, panel, -FLT_MIN);
+        panel.endCard();
+
+        panel.beginCard("Map");
+        saveMap(app, panel, half());
+        sameLine();
+        loadMap(app, panel, -FLT_MIN);
+        panel.endCard();
+
+        panel.beginCard("Image & Backup");
+        saveImage(app, panel, -FLT_MIN);
+        autoSaveBackup(app, panel);
+        panel.endCard();
     }
 } // namespace merutilm::rff2

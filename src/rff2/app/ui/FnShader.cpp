@@ -35,11 +35,7 @@ namespace merutilm::rff2 {
 
     void FnShader::palette(RFF2 &app, SettingsPanel &panel) {
 
-        if (!panel.beginCard("Palette", [&] {
-                FnPreset::palette(app);
-                return true;
-            }))
-            return;
+        panel.beginCard("Palette", [&] { FnPreset::palette(app); });
 
         ShdPaletteSettings &palette = app.getSettings().shader.palette;
         auto &[colors, interiorColor, iterationColoring, singleIterationColoring, iterationInterval, offsetRatio,
@@ -147,11 +143,10 @@ namespace merutilm::rff2 {
     }
     void FnShader::stripe(RFF2 &app, SettingsPanel &panel) {
 
-        if (!panel.beginCard("Stripe", panel.effectHeader<ShdStripePresets>(
-                                               app, app.getSettings().shader.stripe,
-                                               app.getSettings().shader.stripe.stripeType != ShdStripeType::NONE,
-                                               [](auto &s) { s.stripeType = ShdStripeType::NONE; })))
-            return;
+        panel.beginCard("Stripe", panel.effectHeader<ShdStripePresets>(
+                                          app, app.getSettings().shader.stripe,
+                                          app.getSettings().shader.stripe.stripeType != ShdStripeType::NONE,
+                                          [](auto &s) { s.stripeType = ShdStripeType::NONE; }));
         auto &[stripeType, firstInterval, secondInterval, opacity, offset, animationSpeed, iterationColoring,
                autoInterval, firstIntervalCycles, secondIntervalCycles, lineWidth] = app.getSettings().shader.stripe;
 
@@ -230,14 +225,13 @@ namespace merutilm::rff2 {
     }
     void FnShader::surface(RFF2 &app, SettingsPanel &panel) {
 
-        if (!panel.beginCard("Surface", panel.effectHeader<ShdSurfacePresets>(
-                                                app, app.getSettings().shader.surface,
-                                                app.getSettings().shader.surface.depth != 0, [](auto &s) {
-                                                    s.depth = 0;
-                                                    s.distortionStrength = 0;
-                                                    s.waveStrength = 0;
-                                                })))
-            return;
+        panel.beginCard("Surface", panel.effectHeader<ShdSurfacePresets>(
+                                           app, app.getSettings().shader.surface,
+                                           app.getSettings().shader.surface.depth != 0, [](auto &s) {
+                                               s.depth = 0;
+                                               s.distortionStrength = 0;
+                                               s.waveStrength = 0;
+                                           }));
         auto &[depth, shadowBrightness, shadowOpacity, lightZenith, lightAzimuth, lightSharpness, lightStrength,
                distortionStrength, reflectionRatio, refractionRatio, waveFrequency, waveOffset, waveSpeed,
                waveStrength, autoInterval, iridescenceStrength, iridescenceThickness, iridescenceVariation,
@@ -298,9 +292,7 @@ namespace merutilm::rff2 {
         if (panel.sliderFloat("Wave Frequency", &waveFrequency, 0.1f, 2)) {
             app.getRequests().requestShader();
         }
-        std::array wo = {waveOffset.x, waveOffset.y};
-        if (panel.sliderFloat2("Wave Offset", wo.data(), 0, 1)) {
-            waveOffset = {wo[0], wo[1]};
+        if (panel.sliderFloat2("Wave Offset", &waveOffset.x, 0, 1)) {
             app.getRequests().requestShader();
         }
         if (panel.sliderFloat("Wave Speed", &waveSpeed, 0, 4)) {
@@ -344,11 +336,10 @@ namespace merutilm::rff2 {
 
     void FnShader::edgeGlow(RFF2 &app, SettingsPanel &panel) {
 
-        if (!panel.beginCard("Edge Glow",
-                             panel.effectHeader<ShdEdgeGlowPresets>(app, app.getSettings().shader.edgeGlow,
-                                                                    app.getSettings().shader.edgeGlow.isUsed(),
-                                                                    [](auto &s) { s.strength = 0; })))
-            return;
+        panel.beginCard("Edge Glow",
+                        panel.effectHeader<ShdEdgeGlowPresets>(app, app.getSettings().shader.edgeGlow,
+                                                               app.getSettings().shader.edgeGlow.isUsed(),
+                                                               [](auto &s) { s.strength = 0; }));
         auto &[strength, depth, sharpness, color, autoInterval] = app.getSettings().shader.edgeGlow;
 
         if (panel.sliderFloat("Strength", &strength, 0, 2)) {
@@ -378,11 +369,10 @@ namespace merutilm::rff2 {
     }
     void FnShader::color(RFF2 &app, SettingsPanel &panel) {
 
-        if (!panel.beginCard("Color",
-                             panel.effectHeader<ShdColorPresets>(
-                                     app, app.getSettings().shader.color, isColorUsed(app.getSettings().shader.color),
-                                     [](auto &s) { s = ShdColorPresets(ShdColorPresets::Type::DISABLED).genColor(); })))
-            return;
+        panel.beginCard("Color",
+                        panel.effectHeader<ShdColorPresets>(
+                                app, app.getSettings().shader.color, isColorUsed(app.getSettings().shader.color),
+                                [](auto &s) { s = ShdColorPresets(ShdColorPresets::Type::DISABLED).genColor(); }));
         auto &[gamma, exposure, hue, saturation, brightness, contrast] = app.getSettings().shader.color;
 
         if (panel.sliderFloat("Gamma", &gamma, 0.5f, 1.5f)) {
@@ -413,10 +403,9 @@ namespace merutilm::rff2 {
     }
     void FnShader::fog(RFF2 &app, SettingsPanel &panel) {
 
-        if (!panel.beginCard("Fog", panel.effectHeader<ShdFogPresets>(app, app.getSettings().shader.fog,
-                                                                      app.getSettings().shader.fog.opacity > 0,
-                                                                      [](auto &s) { s.opacity = 0; })))
-            return;
+        panel.beginCard("Fog", panel.effectHeader<ShdFogPresets>(app, app.getSettings().shader.fog,
+                                                                 app.getSettings().shader.fog.opacity > 0,
+                                                                 [](auto &s) { s.opacity = 0; }));
         auto &[radius, opacity] = app.getSettings().shader.fog;
 
         if (panel.sliderFloat("Radius", &radius, 0, 1)) {
@@ -433,10 +422,9 @@ namespace merutilm::rff2 {
 
     void FnShader::bloom(RFF2 &app, SettingsPanel &panel) {
 
-        if (!panel.beginCard("Bloom", panel.effectHeader<ShdBloomPresets>(app, app.getSettings().shader.bloom,
-                                                                          app.getSettings().shader.bloom.intensity > 0,
-                                                                          [](auto &s) { s.intensity = 0; })))
-            return;
+        panel.beginCard("Bloom", panel.effectHeader<ShdBloomPresets>(app, app.getSettings().shader.bloom,
+                                                                     app.getSettings().shader.bloom.intensity > 0,
+                                                                     [](auto &s) { s.intensity = 0; }));
         auto &[threshold, radius, softness, intensity, saturation] = app.getSettings().shader.bloom;
 
         if (panel.sliderFloat("Threshold", &threshold, 0, 1)) {
@@ -466,11 +454,10 @@ namespace merutilm::rff2 {
 
     void FnShader::lightRays(RFF2 &app, SettingsPanel &panel) {
 
-        if (!panel.beginCard("Light Rays",
-                             panel.effectHeader<ShdLightRaysPresets>(app, app.getSettings().shader.lightRays,
-                                                                     app.getSettings().shader.lightRays.intensity > 0,
-                                                                     [](auto &s) { s.intensity = 0; })))
-            return;
+        panel.beginCard("Light Rays",
+                        panel.effectHeader<ShdLightRaysPresets>(app, app.getSettings().shader.lightRays,
+                                                                app.getSettings().shader.lightRays.intensity > 0,
+                                                                [](auto &s) { s.intensity = 0; }));
         auto &[intensity, length, decay, center] = app.getSettings().shader.lightRays;
 
         if (panel.sliderFloat("Intensity", &intensity, 0, 4)) {
@@ -495,11 +482,10 @@ namespace merutilm::rff2 {
 
     void FnShader::toneMapping(RFF2 &app, SettingsPanel &panel) {
 
-        if (!panel.beginCard("Tone Mapping",
-                             panel.effectHeader<ShdToneMappingPresets>(app, app.getSettings().shader.toneMapping,
-                                                                       app.getSettings().shader.toneMapping.knee < 1,
-                                                                       [](auto &s) { s.knee = 1; })))
-            return;
+        panel.beginCard("Tone Mapping",
+                        panel.effectHeader<ShdToneMappingPresets>(app, app.getSettings().shader.toneMapping,
+                                                                  app.getSettings().shader.toneMapping.knee < 1,
+                                                                  [](auto &s) { s.knee = 1; }));
         auto &[knee] = app.getSettings().shader.toneMapping;
 
         if (panel.sliderFloat("Knee", &knee, 0, 1)) {
@@ -519,10 +505,8 @@ namespace merutilm::rff2 {
                 enabled = !enabled;
                 app.getRequests().requestShader();
             }
-            return enabled;
         };
-        if (!panel.beginCard("Noise Reduction", header))
-            return;
+        panel.beginCard("Noise Reduction", header);
         auto &[unused, similarCountThreshold, differenceThreshold] = app.getSettings().shader.noiseReduction;
 
         constexpr uint32_t min = 0;
@@ -540,8 +524,7 @@ namespace merutilm::rff2 {
     void FnShader::fractal3D(RFF2 &app, SettingsPanel &panel) {
 
 
-        if (!panel.beginCard("3D"))
-            return;
+        panel.beginCard("3D");
         auto &[use, altitude, rotation, distance, baseIteration, divisor] = app.getSettings().shader.fractal3D;
 
         panel.checkbox("Use", &use);
@@ -589,8 +572,7 @@ namespace merutilm::rff2 {
         const bool insertable = levels.size() < Constants::Fractal::MAX_PALETTE_LEVELS &&
                                 palette.countLayers() < Constants::Fractal::MAX_PALETTE_LAYERS;
 
-        if (!panel.beginCard("Levels"))
-            return;
+        panel.beginCard("Levels");
         std::optional<size_t> moved; // the lower one of two levels to be swapped
         if (ImGui::BeginTable("##LevelButtons", 5, ImGuiTableFlags_SizingStretchSame)) {
             const auto button = [](const char *label, const bool enabled) {
@@ -739,8 +721,7 @@ namespace merutilm::rff2 {
                                      std::min(layerCount - level.getPowerCount(), Constants::Fractal::MAX_PALETTE_LAYERS);
         bool changed = false;
 
-        if (!panel.beginCard("Selected Level"))
-            return;
+        panel.beginCard("Selected Level");
         panel.text("Level %zu", index + 1);
         if (index > 0 || palette.loopLevels) {
             int multiplier = static_cast<int>(level.periodMultiplier);
@@ -877,8 +858,7 @@ namespace merutilm::rff2 {
                                            keys.begin()) + order;
         };
 
-        if (!panel.beginCard("Gradient"))
-            return false;
+        panel.beginCard("Gradient");
         bool changed = panel.dropdown("Color Space", &gradient.colorSpace);
         bool removed = false;
 
@@ -1001,8 +981,7 @@ namespace merutilm::rff2 {
         if (panel.isSearching())
             return false; // they depend on the selected level, so they are not available outside of the page
         ShdPaletteWave &wave = palette.levels[level].wave;
-        if (!panel.beginCard("Wave"))
-            return false;
+        panel.beginCard("Wave");
         const auto colors = palette.getLevelColors(level);
         ImGuiUtils::ColorBar("##wave", {-FLT_MIN, Constants::UI::GRADIENT_BAR_HEIGHT},
                              [&](const float position) { return PaletteGenerator::getColor(colors, position); });
@@ -1044,8 +1023,7 @@ namespace merutilm::rff2 {
         if (panel.isSearching())
             return; // they depend on the selected level, so they are not available outside of the page
         ShdPaletteSettings &palette = app.getSettings().shader.palette;
-        if (!panel.beginCard("Colors"))
-            return;
+        panel.beginCard("Colors");
         const std::span<glm::vec4> colors = std::span(palette.colors)
                                                     .subspan(palette.levels[level].colorOffset,
                                                              palette.getLevelColorCount(level));

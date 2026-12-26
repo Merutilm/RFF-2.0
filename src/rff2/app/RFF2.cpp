@@ -870,8 +870,7 @@ namespace merutilm::rff2 {
                             this->settings.fractal.hnre.lockLocationForHNRELoop = false;
                             s.fractal.hnre.lockLocationForHNRELoop = false;
                             vkh::logger::log_err("The captured periods cannot be repeated! All of them must be used at "
-                                                 "the current zoom without going down to the lower level, and the last one "
-                                                 "must be located at the nucleus.");
+                                                 "the current zoom, and the last one must be located at the nucleus.");
                         }
                         if (s.fractal.reference.reuse && !s.fractal.hnre.lockLocationForHNRELoop &&
                             isReferenceTooDeep(s)) {
@@ -1133,13 +1132,13 @@ namespace merutilm::rff2 {
             }
 
             renderer->rg0->iterationPalette->setPerturbationMainIterator(PerturbationMainIterator::GPU);
-            if (floatDat && reference.hnreCount() == 1) {
+            if (floatDat && renderData->isSingleLevel()) {
                 fillIterationComputeShader(renderer->computeIterateFloat, startTime, s);
             } else if (floatDat && special) {
                 fillIterationComputeShader(renderer->computeHNREIterateFloat, startTime, s);
             } else if (floatDat) {
                 fillIterationComputeShader(renderer->computeHNREGeneralIterateFloat, startTime, s);
-            } else if (fexDat && reference.hnreCount() == 1) {
+            } else if (fexDat && renderData->isSingleLevel()) {
                 fillIterationComputeShader(renderer->computeIterateFex, startTime, s);
             } else if (fexDat && special) {
                 fillIterationComputeShader(renderer->computeHNREIterateFex, startTime, s);
